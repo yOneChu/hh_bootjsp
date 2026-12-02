@@ -77,6 +77,19 @@ public class LogicRelationController {
         }
     }
 
+    /** 영업사양 Graphify : 기준 PID 가 쓰는 사양마다 그 사양을 읽는 PID / KEY 로 넣는 PID (상위 / 하위 / 무관) */
+    @PostMapping("/subae/specUsage")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> specUsage(@RequestBody SpecOriginRequest req) {
+        try {
+            List<String> codes = req.codes() == null ? List.of() : req.codes();
+            if (codes.size() > 3000) codes = codes.subList(0, 3000);
+            return ResponseEntity.ok(logicRelationService.specUsage(req.pid(), codes, Boolean.TRUE.equals(req.refresh())));
+        } catch (Exception e) {
+            return error(e);
+        }
+    }
+
     private static ResponseEntity<Map<String, Object>> error(Exception e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("message", e.getMessage());

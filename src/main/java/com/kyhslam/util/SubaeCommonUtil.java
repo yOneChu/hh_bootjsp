@@ -1025,7 +1025,6 @@ public class SubaeCommonUtil {
                         PE.PRODUCTOUID IN (SELECT VFOID FROM ouid)
                     """;
 
-
             if (partNo != null && !"".equals(partNo)) {
                 if (partNo.contains("*")) {
                     partNo = partNo.replace("*", "%");

@@ -91,6 +91,39 @@ public class PIDSimulatorUpController {
     }
 
     /**
+     * @apiNote Graphify 팝업 : 실행한 PID 를 가운데 두고 상위(호출하는) / 하위(호출되는) PID 를 그래프로 보여준다.
+     *          호출 관계는 /subae/logicRelationData (최신 로직 정적 분석), 이번 실행 여부는 시뮬레이터(opener) 결과에서 읽는다.
+     *          opener 없이 ?pid=&project= 로 열어도 동작한다.
+     * @return
+     */
+    @GetMapping("/pidSimulatorGraphify")
+    public String pidSimulatorGraphifyView() {
+        //http://localhost:8070/simulateup/pidSimulatorGraphify?pid=D375A
+        return "thymeleaf/pid/pidSimulatorGraphify";
+    }
+
+    /**
+     * @apiNote 영업사양 Graphify 팝업 : 실행한 PID 가 쓰는 사양마다 그 사양을 읽는 / KEY 로 넣는 다른 PID 를 그래프로 보여준다.
+     *          사양 목록과 값은 시뮬레이터(opener) 결과에서, 사용처는 /subae/specUsage (최신 로직 정적 분석) 에서 읽는다.
+     * @return
+     */
+    @GetMapping("/pidSimulatorSpecGraphify")
+    public String pidSimulatorSpecGraphifyView() {
+        //http://localhost:8070/simulateup/pidSimulatorSpecGraphify
+        return "thymeleaf/pid/pidSimulatorSpecGraphify";
+    }
+
+    /**
+     * @apiNote 라인분석 Graphify 팝업 : 시뮬레이터(opener)의 TRUE 라인을 입력 사양 → 라인 → 결과값 흐름 그래프로 보여준다 (서버 호출 없음)
+     * @return
+     */
+    @GetMapping("/pidSimulatorLineGraphify")
+    public String pidSimulatorLineGraphifyView() {
+        //http://localhost:8070/simulateup/pidSimulatorLineGraphify
+        return "thymeleaf/pid/pidSimulatorLineGraphify";
+    }
+
+    /**
      * @apiNote 최신 버전 비교 팝업 : 시뮬레이터 화면(opener)의 버전 지정 실행 결과와 전체 최신 버전 실행 결과의 최종 OUTPUT 비교
      * @return
      */

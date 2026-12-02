@@ -774,6 +774,12 @@
                 <svg class="ico" aria-hidden="true"><use href="#i-book"/></svg><span>특성코드 사전</span></button>
             <button type="button" id="btnMindMap" title="실행한 PID 가 CALL 로 호출한 하위 PID 의 호출 관계도를 새 창으로 봅니다">
                 <svg class="ico" aria-hidden="true"><use href="#i-tree"/></svg><span>호출 관계도(Mind-Map)</span></button>
+            <button type="button" id="btnGraphify" title="실행한 PID 를 가운데 두고, 이 PID 를 부르는 상위 PID 와 이 PID 가 부르는 하위 PID 를 그래프로 새 창에서 봅니다">
+                <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="4" cy="6" r="2"/><circle cx="4" cy="18" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="20" cy="13" r="2"/><circle cx="17" cy="20" r="1.6"/><path d="M5.8 6.9 9.4 10.6M5.8 17.1l3.6-3.7M14.8 10.9l3.4-4.6M15 12.3l3 .5M14 14.6l2.3 3.9"/></svg><span>Graphify</span></button>
+            <button type="button" id="btnSpecGraphify" title="실행한 PID 가 쓰는 영업사양마다, 그 사양을 다른 어떤 PID 가 읽고 / KEY 로 값을 넣는지 그래프로 새 창에서 봅니다 (실행 후)">
+                <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8.5 15.5 12 12 15.5 8.5 12z"/><circle cx="4" cy="5" r="1.8"/><circle cx="20" cy="5" r="1.8"/><circle cx="4" cy="19" r="1.8"/><circle cx="20" cy="19" r="1.8"/><path d="M5.4 6.3 10 10.3M18.6 6.3 14 10.3M5.4 17.7l4.6-4M18.6 17.7l-4.6-4"/></svg><span>영업사양 Graphify</span></button>
+            <button type="button" id="btnLineGraphify" title="TRUE 로 실행된 라인을 입력 사양 → 라인 → 결과값 흐름 그래프로 새 창에서 봅니다 (실행 후)">
+                <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h3l3 6h3M12 12h3l3-6h3M12 12h3l3 6h3"/><circle cx="12" cy="12" r="1.6"/></svg><span>라인분석 Graphify</span></button>
             <button type="button" id="btnEffectMap" style="display:none" title="PID 마다 직접 쓰는 영업사양과 CALL 하위 PID 에서 쓰는 영업사양을 표로 봅니다">
                 <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg><span>영업사양 영향도</span></button>
             <button type="button" id="btnSalesMap" style="display:none" title="PID 가 쓰는 영업사양(상→하)과 영업사양이 영향을 주는 PID(하→상)를 흐름도로 봅니다">
@@ -959,6 +965,12 @@
     const MINDMAP_POPUP_URL = '/simulateup/pidSimulatorMindMap';
     const EFFECTMAP_POPUP_URL = '/simulateup/pidSimulatorEffectMap';
     const SALESMAP_POPUP_URL = '/simulateup/pidSimulatorSalesMap';
+    // 상위 / 하위 PID 그래프 (Graphify) 팝업
+    const GRAPHIFY_POPUP_URL = '/simulateup/pidSimulatorGraphify';
+    // 영업사양 사용처 그래프 (영업사양 Graphify) 팝업
+    const SPEC_GRAPHIFY_POPUP_URL = '/simulateup/pidSimulatorSpecGraphify';
+    // TRUE 라인 흐름 그래프 (라인분석 Graphify) 팝업
+    const LINE_GRAPHIFY_POPUP_URL = '/simulateup/pidSimulatorLineGraphify';
     // 버전 지정 실행 ↔ 전체 최신 실행의 최종 OUTPUT 비교 팝업
     const COMPARE_POPUP_URL = '/simulateup/pidSimulatorCompare';
     // 라인 상세 조건의 사양명(CODE -> CODENAME)
@@ -974,6 +986,9 @@
     let mindMapPopup = null;
     let effectMapPopup = null;
     let salesMapPopup = null;
+    let graphifyPopup = null;
+    let specGraphifyPopup = null;
+    let lineGraphifyPopup = null;
     let comparePopup = null;
     // 특성코드(대문자) -> 사양명(CODENAME). 라인 상세의 조건 표시용
     const specNames = new Map();
@@ -1883,6 +1898,9 @@
         syncMindMapPopup();
         syncEffectMapPopup();
         syncSalesMapPopup();
+        syncGraphifyPopup();
+        syncSpecGraphifyPopup();
+        syncLineGraphifyPopup();
         syncComparePopup();
     }
 
@@ -1970,6 +1988,178 @@
     function syncSalesMapPopup() {
         try {
             if (salesMapPopup && !salesMapPopup.closed && typeof salesMapPopup.syncFromOpener === 'function') salesMapPopup.syncFromOpener();
+        } catch (e) { /* 팝업 로딩 중이면 팝업이 스스로 읽어감 */ }
+    }
+
+    // ---------- Graphify 팝업 (데이터는 getPidCallMap + 서버의 정적 호출 관계) ----------
+    // 실행 전이면 주소창의 PID 로 연다 (팝업이 상위 / 하위 관계만 그린다)
+    function openGraphifyPopup() {
+        if (graphifyPopup && !graphifyPopup.closed) {
+            graphifyPopup.focus();
+            syncGraphifyPopup();
+            return;
+        }
+        const pid = (state.result && state.result.pid) || $('pid').value.trim();
+        const project = (state.query && state.query.project) || $('project').value.trim();
+        const qs = new URLSearchParams();
+        if (pid) qs.set('pid', pid);
+        if (project) qs.set('project', project);
+        graphifyPopup = window.open(GRAPHIFY_POPUP_URL + (qs.toString() ? '?' + qs : ''), 'pidSimulUpGraphify', 'width=1500,height=920,resizable=yes,scrollbars=yes');
+        if (!graphifyPopup) alert('팝업이 차단되었습니다. 브라우저에서 이 사이트의 팝업을 허용해 주세요.');
+    }
+
+    function syncGraphifyPopup() {
+        try {
+            if (graphifyPopup && !graphifyPopup.closed && typeof graphifyPopup.syncFromOpener === 'function') graphifyPopup.syncFromOpener();
+        } catch (e) { /* 팝업 로딩 중이면 팝업이 스스로 읽어감 */ }
+    }
+
+    // ---------- 영업사양 Graphify / 라인분석 Graphify 공통 ----------
+    // (이 화면에는 '사양 출처' 기능이 없어서 사양 코드 정리 / 라인 이동을 여기 따로 둔다)
+    function sgCode(raw) {
+        let s = nvl(raw).trim().toUpperCase();
+        if (!s || s === '-') return null;
+        if (s.endsWith('_CODE_NAME') && s.length > 10) s = s.slice(0, -10);
+        return /^[A-Z0-9_]+$/.test(s) ? s : null;
+    }
+    function sgRefs(text, fn) {
+        const t = nvl(text);
+        if (t.indexOf('{') < 0) return;
+        const re = /\{([^{}]+)\}/g;
+        let m;
+        while ((m = re.exec(t))) { const c = sgCode(m[1]); if (c) fn(c); }
+    }
+
+    // ---------- 영업사양 Graphify 팝업 ----------
+    // 팝업(pidSimulatorSpecGraphify)이 호출: 실행한 PID 가 쓰는 사양과 이번 실행의 값 (실행 전이면 null)
+    //  - 서버가 PID 별 사양 사용(specUsages)을 주면 그것을, 아니면 결과 라인의 SPEC / {CODE} 를 센다
+    window.getPidSpecGraph = function () {
+        const r = state.result;
+        if (!r) return null;
+        const q = state.query || {};
+        const root = nvl(r.pid).trim().toUpperCase();
+        const elvEnt = r.elvEnt || {};
+        const specs = new Map();
+        const usage = Array.isArray(r.specUsages) ? r.specUsages.find((u) => nvl(u.pid).trim().toUpperCase() === root) : null;
+        if (usage && Array.isArray(usage.specs)) {
+            usage.specs.forEach((s) => {
+                const code = sgCode(s.code);
+                if (!code || !(s.cond || s.ref)) return;
+                specs.set(code, { code, cond: s.cond || 0, ref: s.ref || 0, write: s.write || 0, runCount: s.runCount || 0, inBase: !!s.inBase, baseValue: s.baseValue });
+            });
+        } else {
+            const get = (code) => {
+                if (!specs.has(code)) specs.set(code, { code, cond: 0, ref: 0, write: 0, runCount: 0, inBase: null, baseValue: null });
+                return specs.get(code);
+            };
+            state.rows.forEach((row) => {
+                const ran = classify(row) !== 'unread';
+                (row.specList || []).forEach((sp, j) => {
+                    const c = sgCode(sp);
+                    if (c) { const o = get(c); o.cond++; if (ran) o.runCount++; }
+                    sgRefs((row.conList || [])[j], (x) => { const o = get(x); o.ref++; if (ran) o.runCount++; });
+                });
+                (row.valList || []).forEach((v) => sgRefs(v, (x) => { const o = get(x); o.ref++; if (ran) o.runCount++; }));
+                (row.keyList || []).forEach((k) => { const c = sgCode(k); if (c && c !== 'CALL' && specs.has(c)) specs.get(c).write++; });
+            });
+        }
+        specs.forEach((s) => {
+            s.finalValue = elvEnt[s.code] !== undefined && elvEnt[s.code] !== null ? nvl(elvEnt[s.code]) : null;
+            s.name = specNames.get(s.code) || '';
+        });
+        return {
+            project: nvl(q.project) || nvl(r.projectNo),
+            projectNo: r.projectNo,
+            projectTitle: r.projectTitle,
+            root: { pid: root, name: r.pidName, javaMethod: !!r.javaMethod },
+            specs: Array.from(specs.values()).filter((s) => s.cond || s.ref),
+            source: usage ? 'run' : 'logic',
+        };
+    };
+
+    function openSpecGraphifyPopup() {
+        if (!state.result) { alert('먼저 PID 를 실행하세요. 영업사양 Graphify 는 실행 결과의 사양 목록으로 그립니다.'); return; }
+        if (specGraphifyPopup && !specGraphifyPopup.closed) {
+            specGraphifyPopup.focus();
+            syncSpecGraphifyPopup();
+            return;
+        }
+        specGraphifyPopup = window.open(SPEC_GRAPHIFY_POPUP_URL, 'pidSimulUpSpecGraphify', 'width=1500,height=920,resizable=yes,scrollbars=yes');
+        if (!specGraphifyPopup) alert('팝업이 차단되었습니다. 브라우저에서 이 사이트의 팝업을 허용해 주세요.');
+    }
+
+    function syncSpecGraphifyPopup() {
+        try {
+            if (specGraphifyPopup && !specGraphifyPopup.closed && typeof specGraphifyPopup.syncFromOpener === 'function') specGraphifyPopup.syncFromOpener();
+        } catch (e) { /* 팝업 로딩 중이면 팝업이 스스로 읽어감 */ }
+    }
+
+    // ---------- 라인분석 Graphify 팝업 ----------
+    // 팝업(pidSimulatorLineGraphify)이 호출: 실행 결과 라인 전체(조건 / 비교 결과 / 실제 값 / KEY = VAL / OUTPUT / CALL 후 resultMap)
+    window.getPidLineGraph = function () {
+        const r = state.result;
+        if (!r) return null;
+        const q = state.query || {};
+        return {
+            project: nvl(q.project) || nvl(r.projectNo),
+            root: {
+                pid: nvl(r.pid).trim().toUpperCase(), name: r.pidName, javaMethod: !!r.javaMethod, floor: r.floor,
+                runVersion: r.testVersion ? 'TEST' : r.runVersion, latestVersion: r.latestVersion,
+            },
+            rows: state.rows.map((row, idx) => ({
+                idx,
+                no: row.line_no || idx + 1,
+                addr: nvl(row.ADDR).trim(),
+                goto: nvl(row.GOTO).trim(),
+                remarks: nvl(row.REMARKS).trim(),
+                st: classify(row),
+                conds: (row.specList || []).map((s, j) => ({
+                    spec: nvl(s).trim(),
+                    con: nvl((row.conList || [])[j]),
+                    cmp: nvl((row.compareResultList || [])[j]),
+                    val: actualValue(row, j),
+                })).filter((c) => c.spec || c.con.trim()),
+                results: (row.keyList || []).map((k, j) => ({ key: nvl(k).trim(), val: nvl((row.valList || [])[j]) })).filter((x) => x.key),
+                output: row.outputText || '',
+                resultMap: row.resultMap || null,
+            })),
+            finalMap: r.resultMap || {},
+            elvEnt: r.elvEnt || {},
+        };
+    };
+
+    // 팝업에서 라인을 고르면 결과 표의 그 라인으로 이동 (jumpToAddr 와 같은 방식)
+    window.jumpSimRow = function (idx) {
+        let tr = rowEl(idx);
+        if (!tr) {
+            resetFilterUI();
+            renderTable();
+            tr = rowEl(idx);
+        }
+        if (!tr) return;
+        const offset = tr.getBoundingClientRect().top - area.getBoundingClientRect().top;
+        area.scrollTop = area.scrollTop + offset - area.clientHeight / 3;
+        selectRow(tr);
+        tr.classList.remove('flash');
+        void tr.offsetWidth;
+        tr.classList.add('flash');
+        try { window.focus(); } catch (e) { /* 무시 */ }
+    };
+
+    function openLineGraphifyPopup() {
+        if (!state.result) { alert('먼저 PID 를 실행하세요. 라인분석 Graphify 는 실행 결과의 TRUE 라인으로 그립니다.'); return; }
+        if (lineGraphifyPopup && !lineGraphifyPopup.closed) {
+            lineGraphifyPopup.focus();
+            syncLineGraphifyPopup();
+            return;
+        }
+        lineGraphifyPopup = window.open(LINE_GRAPHIFY_POPUP_URL, 'pidSimulUpLineGraphify', 'width=1500,height=920,resizable=yes,scrollbars=yes');
+        if (!lineGraphifyPopup) alert('팝업이 차단되었습니다. 브라우저에서 이 사이트의 팝업을 허용해 주세요.');
+    }
+
+    function syncLineGraphifyPopup() {
+        try {
+            if (lineGraphifyPopup && !lineGraphifyPopup.closed && typeof lineGraphifyPopup.syncFromOpener === 'function') lineGraphifyPopup.syncFromOpener();
         } catch (e) { /* 팝업 로딩 중이면 팝업이 스스로 읽어감 */ }
     }
 
@@ -2350,6 +2540,9 @@
     $('btnMindMap').addEventListener('click', openMindMapPopup);
     $('btnEffectMap').addEventListener('click', openEffectMapPopup);
     $('btnSalesMap').addEventListener('click', openSalesMapPopup);
+    $('btnGraphify').addEventListener('click', openGraphifyPopup);
+    $('btnSpecGraphify').addEventListener('click', openSpecGraphifyPopup);
+    $('btnLineGraphify').addEventListener('click', openLineGraphifyPopup);
     $('btnBlockQty')?.addEventListener('click', runBlockQty); // 수량 계산 버튼은 이 화면에서 제외
 
     // 공사번호 / PID 의 영문 소문자는 입력하는 대로 대문자로 바꾼다 (커서 위치 유지, 한글 조합 중에는 건드리지 않음)

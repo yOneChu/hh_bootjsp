@@ -60,6 +60,7 @@ public class LogicRelationService {
             try {
                 graph(false);
                 keyIndex(false);
+                useIndex(false);
             } catch (Exception e) {
                 log.warn("PID 관계 / KEY 색인 미리 읽기 실패 (첫 요청 때 다시 읽습니다): {}", e.getMessage());
             }
@@ -86,6 +87,18 @@ public class LogicRelationService {
 
     private volatile KeyIndex keyIndex;
     private final Object keyLock = new Object();
+    /** 영업사양 Graphify : 사양을 읽는 PID 색인 (사양 -> (PID -> [SPEC 조건에 쓴 횟수, {CODE} 로 참조한 횟수])) */
+    private static final class UseIndex {
+        final Map<String, Map<String, int[]>> byCode = new HashMap<>();
+        long loadedAt;
+    }
+
+    private volatile UseIndex useIndex;
+    private final Object useLock = new Object();
+    private final AtomicBoolean useRefreshing = new AtomicBoolean();
+    /** 영업사양 Graphify 가 돌려주는 PID 최대 수 (상위 / 하위 PID 를 먼저, 그다음 공유 사양이 많은 PID 순) */
+    private static final int MAX_USE_PIDS = 4000;
+
     /** 사양 하나에 돌려주는 선언 PID 최대 수 (흔한 KEY 는 수백 개 PID 가 쓰기도 한다) */
     private static final int MAX_DECL = 60;
 
@@ -278,6 +291,169 @@ public class LogicRelationService {
         k.loadedAt = System.currentTimeMillis();
         log.info("KEY 선언 색인 로딩 완료: KEY {}건, {}ms", k.byKey.size(), k.loadedAt - started);
         return k;
+    }
+
+    /** 사양 사용 색인. 갱신 방식은 graph() 와 같다 */
+    private UseIndex useIndex(boolean refresh) {
+        UseIndex u = useIndex;
+        if (!refresh && u != null) {
+            if (System.currentTimeMillis() - u.loadedAt >= TTL_MS)
+                refreshInBackground(useRefreshing, "logic-use-index-refresh", () -> {
+                    synchronized (useLock) {
+                        useIndex = loadUseIndex();
+                    }
+                });
+            return u;
+        }
+        synchronized (useLock) {
+            u = useIndex;
+            if (!refresh && u != null)
+                return u;
+            u = loadUseIndex();
+            useIndex = u;
+            return u;
+        }
+    }
+
+    /** 최신 버전 로직의 SPEC / CON / VAL 칸을 모두 읽어 '사양 -> 그 사양을 읽는 PID' 색인을 만든다 */
+    private UseIndex loadUseIndex() {
+        long started = System.currentTimeMillis();
+        UseIndex u = new UseIndex();
+
+        StringBuilder cols = new StringBuilder();
+        for (int i = 1; i <= COLS; i++)
+            cols.append(", d.SPEC").append(i).append(", d.CON").append(i).append(", d.VAL").append(i);
+        Connection con = null;
+        PreparedStatement pstmt = null;
+        ResultSet rs = null;
+        try {
+            con = PLMDBPool.getConnection();
+            pstmt = con.prepareStatement(
+                    "SELECT h.PID" + cols
+                            + " FROM variant_d d, variant_h h, variant_id id"
+                            + " WHERE h.HOUID = id.LAST_HOUID AND h.HOUID = d.HOUID");
+            pstmt.setFetchSize(2000);
+            rs = pstmt.executeQuery();
+            Map<String, int[]> line = new HashMap<>();
+            while (rs.next()) {
+                String pid = norm(rs.getString("PID"));
+                if (pid.isEmpty())
+                    continue;
+                line.clear();
+                for (int i = 1; i <= COLS; i++) {
+                    String spec = specCode(rs.getString("SPEC" + i));
+                    if (spec != null && PID_NAME.matcher(spec).matches())
+                        line.computeIfAbsent(spec, k -> new int[2])[0]++;
+                    countRefs(rs.getString("CON" + i), line);
+                    countRefs(rs.getString("VAL" + i), line);
+                }
+                for (Map.Entry<String, int[]> e : line.entrySet()) {
+                    int[] c = u.byCode.computeIfAbsent(e.getKey(), k -> new HashMap<>()).computeIfAbsent(pid, k -> new int[2]);
+                    c[0] += e.getValue()[0];
+                    c[1] += e.getValue()[1];
+                }
+            }
+        } catch (Exception e) {
+            log.error("사양 사용 색인 로딩 실패", e);
+            throw new IllegalStateException("PID 로직의 사양 사용을 읽지 못했습니다. (" + e.getMessage() + ")", e);
+        } finally {
+            PLMDBConnection.disconnect(con, pstmt, rs);
+        }
+        u.loadedAt = System.currentTimeMillis();
+        log.info("사양 사용 색인 로딩 완료: 사양 {}건, {}ms", u.byCode.size(), u.loadedAt - started);
+        return u;
+    }
+
+    /**
+     * 영업사양 Graphify : 기준 PID 가 쓰는 사양마다 그 사양을 읽는(SPEC 조건 / {CODE} 참조) PID 와
+     * KEY 로 값을 넣는 PID, 그리고 그 PID 가 기준 PID 의 상위 / 하위 / 무관 중 어디인지.
+     * 로직을 실행하지 않는 정적 분석 (각 PID 최신 버전 로직 기준)
+     *
+     * pids[].uses 는 [사양 순번(codes 의 위치), 조건 횟수, 참조 횟수, KEY 횟수] 목록
+     */
+    public Map<String, Object> specUsage(String pidParam, List<String> codes, boolean refresh) {
+        String root = norm(pidParam);
+        Graph g = graph(refresh);
+        KeyIndex ki = keyIndex(refresh);
+        UseIndex ui = useIndex(refresh);
+
+        Map<String, Integer> downDepth = depths(root, g.down, new HashMap<>());
+        Map<String, Integer> upDepth = depths(root, g.up, new HashMap<>());
+
+        List<Map<String, Object>> codeList = new ArrayList<>();
+        // PID -> (사양 순번 -> [조건, 참조, KEY])
+        Map<String, Map<Integer, int[]>> byPid = new HashMap<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (String raw : codes) {
+            String code = specCode(raw);
+            if (code == null || !PID_NAME.matcher(code).matches() || !seen.add(code))
+                continue;
+            int idx = codeList.size();
+            Map<String, int[]> users = ui.byCode.getOrDefault(code, Collections.emptyMap());
+            Map<String, Integer> writers = ki.byKey.getOrDefault(code, Collections.emptyMap());
+            String name = masterDataCache.getSpecName(code);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("code", code);
+            m.put("name", name);
+            m.put("master", !name.isEmpty());
+            m.put("users", users.size());
+            m.put("writers", writers.size());
+            codeList.add(m);
+            for (Map.Entry<String, int[]> e : users.entrySet()) {
+                int[] c = byPid.computeIfAbsent(e.getKey(), k -> new HashMap<>()).computeIfAbsent(idx, k -> new int[3]);
+                c[0] += e.getValue()[0];
+                c[1] += e.getValue()[1];
+            }
+            for (Map.Entry<String, Integer> e : writers.entrySet())
+                byPid.computeIfAbsent(e.getKey(), k -> new HashMap<>()).computeIfAbsent(idx, k -> new int[3])[2] += e.getValue();
+        }
+
+        List<Map<String, Object>> pids = new ArrayList<>();
+        Map<String, Integer> relCount = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<Integer, int[]>> e : byPid.entrySet()) {
+            String p = e.getKey();
+            Map<String, Object> info = nodeInfo(g, p);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("pid", p);
+            m.put("name", info.get("name"));
+            m.put("exists", info.get("exists"));
+            if (p.equals(root)) {
+                m.put("rel", "self");
+                m.put("depth", 0);
+            } else if (downDepth.containsKey(p)) {
+                m.put("rel", "down");
+                m.put("depth", downDepth.get(p));
+            } else if (upDepth.containsKey(p)) {
+                m.put("rel", "up");
+                m.put("depth", upDepth.get(p));
+            } else {
+                m.put("rel", "other");
+                m.put("depth", 0);
+            }
+            List<int[]> uses = new ArrayList<>();
+            e.getValue().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .forEach(x -> uses.add(new int[]{x.getKey(), x.getValue()[0], x.getValue()[1], x.getValue()[2]}));
+            m.put("uses", uses);
+            relCount.merge((String) m.get("rel"), 1, Integer::sum);
+            pids.add(m);
+        }
+        pids.sort((a, b) -> {
+            int c = Integer.compare(relRank((String) a.get("rel")), relRank((String) b.get("rel")));
+            if (c != 0) return c;
+            c = Integer.compare(((List<?>) b.get("uses")).size(), ((List<?>) a.get("uses")).size());
+            return c != 0 ? c : ((String) a.get("pid")).compareTo((String) b.get("pid"));
+        });
+        boolean truncated = pids.size() > MAX_USE_PIDS;
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("root", root);
+        result.put("found", g.info.containsKey(root));
+        result.put("loadedAt", Math.min(g.loadedAt, Math.min(ki.loadedAt, ui.loadedAt)));
+        result.put("codes", codeList);
+        result.put("pids", truncated ? new ArrayList<>(pids.subList(0, MAX_USE_PIDS)) : pids);
+        result.put("relCount", relCount);
+        result.put("truncated", truncated);
+        return result;
     }
 
     /**
