@@ -1,0 +1,954 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>라인분석 Graphify</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+    <style>
+        /* ===== 토큰 : Graphify 계열과 같은 청사진 바탕
+           왼쪽에서 오른쪽으로 값이 흐른다 : 입력 사양(보라 마름모) → TRUE 라인(초록 점) / CALL(하늘 점) → 만든 값(호박 사각)
+           어떤 점을 고르면 그 값이 만들어진 근거(위쪽 흐름)와 영향(아래쪽 흐름)만 밝아진다 */
+        :root {
+            --bg: #0f1b2e;
+            --bg-grid: #1a2a44;
+            --panel: #13223a;
+            --panel-2: #182a46;
+            --line: #263b5e;
+            --line-strong: #35507a;
+            --text: #e8eef8;
+            --text-2: #b9c7dc;
+            --muted: #8ea2c0;
+            --in: #b7a4ff;
+            --true: #4ade80;
+            --false: #f87171;
+            --unread: #3a4a66;
+            --call: #5cc8f5;
+            --key: #f5b54a;
+            --focus: #9cd8ff;
+            --radius-s: 6px;
+            --radius-m: 10px;
+        }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        html, body { height: 100%; margin: 0; }
+        body {
+            background: var(--bg); color: var(--text);
+            font: 400 13px/1.5 "Pretendard Variable", Pretendard, -apple-system, "Malgun Gothic", sans-serif;
+            font-variant-numeric: tabular-nums;
+            display: grid; grid-template-rows: auto 1fr; overflow: hidden;
+        }
+        button, input { font: inherit; color: inherit; }
+        button { cursor: pointer; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+        header {
+            display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+            padding: 10px 16px; border-bottom: 1px solid var(--line); background: #0c1626;
+        }
+        .brand { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+        .brand h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; }
+        .focus-pid { font-size: 15px; font-weight: 700; white-space: nowrap; }
+        .focus-name { color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+        .counts { display: flex; gap: 14px; color: var(--muted); font-size: 12.5px; }
+        .counts b { color: var(--text); font-weight: 700; margin-left: 3px; }
+        .counts .c-true b { color: var(--true); }
+        .controls { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .search { position: relative; }
+        .search input {
+            width: 200px; height: 32px; padding: 0 10px 0 30px; border-radius: var(--radius-s);
+            background: var(--panel); border: 1px solid var(--line); outline: none;
+        }
+        .search input:focus { border-color: var(--focus); }
+        .search input::placeholder { color: var(--muted); }
+        .search .ico { position: absolute; left: 9px; top: 8px; color: var(--muted); }
+        .btn {
+            display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
+            border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--panel); color: var(--text-2); font-size: 12.5px; white-space: nowrap;
+        }
+        .btn:hover:not(:disabled) { color: #fff; border-color: var(--line-strong); }
+        .btn[aria-pressed="true"] { background: #1f3558; border-color: #4a6a99; color: #fff; }
+        .btn:disabled { opacity: .45; cursor: default; }
+
+        main { display: grid; grid-template-columns: 1fr 400px; min-height: 0; }
+        .stage { position: relative; min-width: 0; overflow: hidden; }
+        canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+        canvas.dragging { cursor: grabbing; }
+        canvas.over-node { cursor: pointer; }
+
+        .legend {
+            position: absolute; left: 14px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 6px 16px;
+            padding: 8px 12px; border-radius: var(--radius-m); background: rgba(12, 22, 38, .86); border: 1px solid var(--line);
+            color: var(--text-2); font-size: 12px; max-width: calc(100% - 28px);
+        }
+        .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+        .legend .hint { color: var(--muted); }
+        .sw { width: 11px; height: 11px; flex: none; display: inline-block; border-radius: 50%; }
+        .sw.in { background: var(--in); border-radius: 2px; transform: rotate(45deg) scale(.85); }
+        .sw.line { background: var(--true); }
+        .sw.call { background: var(--call); box-shadow: 0 0 0 2px rgba(92,200,245,.35); }
+        .sw.key { background: var(--key); border-radius: 3px; }
+        .sw.final { background: var(--key); border-radius: 3px; box-shadow: 0 0 0 2px #fff; }
+
+        .tip {
+            position: absolute; pointer-events: none; z-index: 3; max-width: 340px;
+            padding: 7px 10px; border-radius: var(--radius-s); background: #091222; border: 1px solid var(--line-strong);
+            font-size: 12px; line-height: 1.45; box-shadow: 0 6px 20px rgba(0,0,0,.35); white-space: pre-line;
+        }
+        .tip b { font-size: 13px; }
+        .tip .t2 { color: var(--text-2); }
+        .tip .t3 { color: var(--muted); }
+
+        .state { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; background: var(--bg); }
+        .state h2 { margin: 0 0 6px; font-size: 16px; }
+        .state p { margin: 0; color: var(--text-2); max-width: 50ch; }
+
+        /* ===== 오른쪽 ===== */
+        aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; min-height: 0; }
+        .sec { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+        .sec:last-child { border-bottom: 0; }
+        .sec h3 { margin: 0 0 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+        .head .big { font-size: 22px; font-weight: 800; letter-spacing: -.01em; word-break: break-all; }
+        .head .big.in { color: var(--in); }
+        .head .big.line { color: var(--true); }
+        .head .big.call { color: var(--call); }
+        .head .big.key { color: var(--key); }
+        .head .name { color: var(--text-2); margin-top: 2px; }
+        .summary { margin: 10px 0 0; color: var(--text-2); }
+        .summary b { color: #fff; }
+        .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .actions .btn.primary { background: #1f5f8b; border-color: #2f7fb5; color: #fff; }
+
+        /* 실행 지도 : 라인 하나 = 칸 하나 */
+        .strip { display: flex; flex-wrap: wrap; gap: 2px; }
+        .strip button { width: 10px; height: 18px; padding: 0; border: 0; border-radius: 2px; background: var(--unread); }
+        .strip button.true { background: var(--true); }
+        .strip button.false { background: rgba(248,113,113,.55); }
+        .strip button.call { background: var(--call); }
+        .strip button.blank { background: #22324d; }
+        .strip button.sel { outline: 2px solid #fff; outline-offset: 1px; }
+        .strip-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--muted); font-size: 11.5px; }
+        .strip-legend i { display: inline-block; width: 9px; height: 12px; border-radius: 2px; margin-right: 5px; vertical-align: -2px; }
+
+        .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+        .plist button {
+            width: 100%; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: start; gap: 8px; text-align: left;
+            padding: 5px 8px; border: 0; border-radius: var(--radius-s); background: transparent;
+        }
+        .plist button:hover { background: var(--panel-2); }
+        .plist .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; }
+        .plist .dot.in { border-radius: 1px; transform: rotate(45deg) scale(.9); background: var(--in); }
+        .plist .dot.line { background: var(--true); }
+        .plist .dot.call { background: var(--call); }
+        .plist .dot.key { background: var(--key); border-radius: 2px; }
+        .plist .dot.false { background: var(--false); }
+        .plist .p { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+        .plist .p small { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; white-space: pre-line; max-height: 3.2em; overflow: hidden; }
+        .plist .n { color: var(--muted); font-size: 11.5px; white-space: nowrap; padding-top: 1px; }
+
+        /* 조건 표 */
+        table.conds { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        table.conds th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); }
+        table.conds td { padding: 5px 6px; border-bottom: 1px solid #1c2d4a; vertical-align: top; word-break: break-all; }
+        table.conds td.ok { color: var(--true); font-weight: 700; }
+        table.conds td.ng { color: var(--false); font-weight: 700; }
+        table.conds .spec-btn { border: 0; background: transparent; padding: 0; color: var(--in); font-weight: 600; text-align: left; }
+        .kv { display: grid; gap: 6px; }
+        .kv .row { padding: 7px 9px; border-radius: var(--radius-s); background: var(--panel-2); }
+        .kv .row .k { font-weight: 700; color: var(--key); }
+        .kv .row .v { white-space: pre-wrap; word-break: break-all; color: #fff; }
+        .kv .row .f { color: var(--muted); font-size: 11.5px; white-space: pre-wrap; word-break: break-all; }
+
+        /* 근거 추적 : 위에서 아래로 시간 순 */
+        .trace { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: grid; gap: 10px; }
+        .trace li { position: relative; }
+        .trace li::before { content: ""; position: absolute; left: -20px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--true); border: 2px solid var(--panel); }
+        .trace li.last::before { background: var(--key); }
+        .trace .t-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+        .trace .t-head button { border: 0; background: transparent; padding: 0; color: var(--true); font-weight: 700; }
+        .trace .t-val { white-space: pre-wrap; word-break: break-all; color: #fff; margin-top: 2px; }
+        .trace .t-why { color: var(--muted); font-size: 12px; margin-top: 2px; }
+        .trace .t-why button { border: 0; background: transparent; padding: 0; color: var(--in); font-size: 12px; }
+        .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(245,181,74,.16); color: var(--key); }
+        .badge.g { background: rgba(74,222,128,.14); color: var(--true); }
+
+        .note { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+        .empty-note { color: var(--muted); margin: 0; }
+        .more { margin-top: 6px; border: 0; background: transparent; color: var(--call); padding: 2px 8px; font-size: 12px; }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+        @media (max-width: 900px) {
+            body { overflow: auto; }
+            main { grid-template-columns: 1fr; grid-template-rows: 60vh auto; }
+            aside { border-left: 0; border-top: 1px solid var(--line); }
+            .controls { margin-left: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">
+        <h1>라인분석 Graphify</h1>
+        <span class="focus-pid" id="hPid">-</span>
+        <span class="focus-name" id="hName"></span>
+    </div>
+    <div class="counts" aria-live="polite">
+        <span class="c-true">TRUE 라인<b id="cTrue">0</b></span>
+        <span>입력 사양<b id="cIn">0</b></span>
+        <span>만든 값<b id="cKey">0</b></span>
+    </div>
+    <div class="controls">
+        <label class="search">
+            <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+            <span class="sr-only">사양, 라인, 값 찾기</span>
+            <input type="search" id="q" placeholder="사양 / 라인 / 값 찾기  ( / )" spellcheck="false" autocomplete="off">
+        </label>
+        <button type="button" class="btn" id="btnCalls" aria-pressed="false" title="결과를 아무 라인도 읽지 않는 CALL(하위 PID) 라인도 보여줍니다">CALL 전부 보기</button>
+        <button type="button" class="btn" id="btnLayout" aria-pressed="true" title="켜면 값이 흐르는 순서대로 왼쪽에서 오른쪽으로 놓습니다. 끄면 자유 배치">흐름 정렬</button>
+        <button type="button" class="btn" id="btnFit" title="전체 보기 (F)">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>전체 보기</button>
+        <button type="button" class="btn" id="btnReload" title="시뮬레이터의 지금 실행 결과로 다시 그립니다">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>다시 읽기</button>
+    </div>
+</header>
+
+<main>
+    <div class="stage" id="stage">
+        <canvas id="cv" role="img" aria-label="TRUE 라인 흐름 그래프. 오른쪽 목록에서도 같은 사양, 라인, 값을 고를 수 있습니다"></canvas>
+        <div class="tip" id="tip" hidden></div>
+        <div class="legend">
+            <span><i class="sw in"></i>입력 사양 (실제 값)</span>
+            <span><i class="sw line"></i>TRUE 라인</span>
+            <span><i class="sw call"></i>CALL 하위 PID</span>
+            <span><i class="sw key"></i>라인이 만든 값</span>
+            <span><i class="sw final"></i>최종 결과</span>
+            <span class="hint">점을 누르면 그 값의 근거와 영향만 밝아집니다</span>
+        </div>
+        <div class="state" id="state" hidden>
+            <div><h2 id="stTitle"></h2><p id="stText"></p></div>
+        </div>
+    </div>
+    <aside id="side" aria-live="polite"></aside>
+</main>
+
+<script>
+(() => {
+    'use strict';
+
+    const SIM_URL = '/simulateup/pidSimulatorUp';
+    const BAND = 220;
+    const LIST_MAX = 30;
+
+    const $ = (id) => document.getElementById(id);
+    const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const C = {
+        bg: css('--bg'), grid: css('--bg-grid'), text: css('--text'), text2: css('--text-2'), muted: css('--muted'),
+        in: css('--in'), line: css('--true'), call: css('--call'), key: css('--key'), false: css('--false'),
+    };
+    const KIND_COLOR = { in: C.in, line: C.line, call: C.call, key: C.key };
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const FONT = '"Pretendard Variable", Pretendard, sans-serif';
+    const short = (s, n) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+    // 줄바꿈은 살리고 길이만 자른다 (값 본문 표시용)
+    const clip = (s, n) => { s = String(s == null ? '' : s).replace(/\n+$/, ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+    const shown = (v) => (v === undefined || v === null ? '' : v === '' ? '(빈 값)' : String(v));
+    const REF = /\{([^{}]+)\}/g;
+    const INTERNAL_KEY = /^OUTPUT\d+$/;
+
+    const S = {
+        data: null, root: '',
+        nodes: new Map(), edges: [],
+        lines: [],            // 라인 노드 (실행 순서)
+        vis: [], visEdges: [], visSet: new Set(),
+        maxRank: 0,
+        showAllCalls: false, flow: true,
+        sel: null, hover: null,
+        query: '', hits: new Set(),
+        more: '',
+    };
+
+    // ---------- 읽기 ----------
+    function readOpener() {
+        try {
+            const op = window.opener;
+            if (op && !op.closed && typeof op.getPidLineGraph === 'function') return { ok: true, data: op.getPidLineGraph() };
+        } catch (e) { /* 다른 출처이거나 닫힘 */ }
+        return { ok: false, data: null };
+    }
+
+    // OUTPUT 'KEY = 값' 에서 KEY 별 값 (값이 여러 줄이어도 다음 KEY 앞까지)
+    function lineValues(row) {
+        const out = row.output || '';
+        const res = new Map();
+        const marks = [];
+        let pos = 0;
+        row.results.forEach((r) => {
+            if (r.key === 'CALL') return;
+            const pat = r.key + ' = ';
+            let i = out.indexOf(pat, pos);
+            while (i > 0 && out[i - 1] !== '\n') i = out.indexOf(pat, i + 1);
+            if (i < 0) return;
+            marks.push({ k: r.key, i });
+            pos = i + pat.length;
+        });
+        marks.forEach((m, j) => {
+            const s = m.i + m.k.length + 3, e = j + 1 < marks.length ? marks[j + 1].i : out.length;
+            res.set(m.k, out.slice(s, e).replace(/\n$/, ''));
+        });
+        return res;
+    }
+
+    function build(data) {
+        const nodes = new Map(), edges = [], lines = [];
+        const node = (id, o) => { if (!nodes.has(id)) nodes.set(id, Object.assign({ id, ins: [], outs: [], x: 0, y: 0, vx: 0, vy: 0, fx: null, fy: null, r: 6, rank: 0 }, o)); return nodes.get(id); };
+        const link = (s, t, o) => { if (s.outs.some((e) => e.t === t)) return; const e = Object.assign({ s, t }, o); edges.push(e); s.outs.push(e); t.ins.push(e); return e; };
+        const producer = new Map();      // KEY -> 지금까지 마지막으로 만든 라인 노드
+        let lastMap = {};
+
+        const inputNode = (code, val) => {
+            const n = node('i:' + code, { kind: 'in', code, value: val, lines: [] });
+            if ((n.value === undefined || n.value === '') && val !== undefined && val !== '') n.value = val;
+            return n;
+        };
+        const keyNode = (code) => node('k:' + code, { kind: 'key', code, writes: [] });
+
+        data.rows.forEach((row) => {
+            if (row.st !== 'true') return;
+            const isCall = row.results.some((r) => r.key === 'CALL');
+            // 읽는 값 : 조건 SPEC, 조건 / VAL 의 {코드}
+            const reads = new Map();
+            row.conds.forEach((c, j) => {
+                if (c.spec) reads.set(c.spec, Object.assign(reads.get(c.spec) || {}, { cond: c, j }));
+                String(c.con).replace(REF, (m, r) => { r = r.trim(); if (r) reads.set(r, reads.get(r) || { ref: true }); return m; });
+            });
+            row.results.forEach((r) => {
+                if (r.key === 'CALL') return;
+                String(r.val).replace(REF, (m, x) => { x = x.trim(); if (x) reads.set(x, reads.get(x) || { ref: true }); return m; });
+            });
+            // 만드는 값
+            const vals = lineValues(row);
+            const writes = new Map();
+            if (isCall) {
+                const rm = row.resultMap || {};
+                Object.keys(rm).forEach((k) => { if (!INTERNAL_KEY.test(k) && (!(k in lastMap) || lastMap[k] !== rm[k])) writes.set(k, rm[k]); });
+                lastMap = Object.assign({}, rm);
+            } else {
+                row.results.forEach((r) => { if (r.key !== 'CALL') writes.set(r.key, vals.has(r.key) ? vals.get(r.key) : undefined); });
+                writes.forEach((v, k) => { if (v !== undefined) lastMap[k] = v; });
+            }
+            if (!reads.size && !writes.size && !isCall) return;   // INIT / MAIN / 빈 라인
+
+            const callTarget = isCall ? (row.results.find((r) => r.key === 'CALL') || {}).val : '';
+            const ln = node('l:' + row.idx, {
+                kind: isCall ? 'call' : 'line', row, callTarget: String(callTarget || '').trim(),
+                accum: [], produced: isCall ? writes : null, values: vals,
+            });
+            lines.push(ln);
+
+            let rank = 1;
+            // 자기 값에 이어 붙임 : VAL 이 자기 KEY 를 {KEY} 로 읽음 (CMT={CMT}{L_CMT}). 같은 라인에서 먼저 넣고 읽는 L_CMT 는 아님
+            if (!isCall) row.results.forEach((r) => { if (r.key !== 'CALL' && String(r.val).includes('{' + r.key + '}') && producer.has(r.key)) ln.accum.push(r.key); });
+            reads.forEach((info, code) => {
+                if (writes.has(code) && !isCall) return;             // 이 라인이 넣는 값을 다시 읽음 (그래프에는 안 그림)
+                let src;
+                const p = producer.get(code);
+                if (p) {
+                    const k = keyNode(code);
+                    if (p.kind === 'call' && !k.writes.length) { k.writes.push({ line: p, value: p.produced.get(code) }); link(p, k, { kind: 'write' }); k.rank = Math.max(k.rank, p.rank + 1); }
+                    src = k;
+                } else {
+                    src = inputNode(code, info.cond ? info.cond.val : undefined);
+                    src.lines.push(ln);
+                }
+                link(src, ln, { kind: 'read', cond: info.cond || null });
+                rank = Math.max(rank, src.rank + 1);
+            });
+            ln.rank = rank;
+            writes.forEach((v, code) => {
+                producer.set(code, ln);
+                if (isCall) return;                       // CALL 이 만든 값은 나중에 누가 읽을 때만 그린다
+                const k = keyNode(code);
+                k.writes.push({ line: ln, value: v });
+                link(ln, k, { kind: 'write' });
+                k.rank = Math.max(k.rank, ln.rank + 1);
+            });
+        });
+
+        // 값 노드의 최종 값과 '최종 결과'(아무도 읽지 않음) 표시
+        nodes.forEach((n) => {
+            if (n.kind === 'key') {
+                n.final = data.finalMap && n.code in data.finalMap ? data.finalMap[n.code] : (n.writes.length ? n.writes[n.writes.length - 1].value : undefined);
+                n.sink = !n.outs.length;
+            }
+            if (n.kind === 'in') {
+                if (n.value === undefined) n.value = data.elvEnt && n.code in data.elvEnt ? data.elvEnt[n.code] : (data.finalMap ? data.finalMap[n.code] : undefined);
+                n.sales = !!(data.elvEnt && n.code in data.elvEnt);
+            }
+        });
+        S.nodes = nodes; S.edges = edges; S.lines = lines;
+    }
+
+    // ---------- 보이는 것 ----------
+    function refresh(relayout) {
+        const before = S.visSet;
+        S.vis = Array.from(S.nodes.values()).filter((n) => n.kind !== 'call' || S.showAllCalls || n.ins.length || n.outs.length);
+        S.visSet = new Set(S.vis);
+        S.visEdges = S.edges.filter((e) => S.visSet.has(e.s) && S.visSet.has(e.t));
+        if (S.sel && !S.visSet.has(S.sel)) S.sel = null;
+        S.maxRank = Math.max(0, ...S.vis.map((n) => n.rank));
+        // 크기 : 연결이 많을수록 크게, 최종 결과는 조금 더 크게
+        S.vis.forEach((n) => {
+            const deg = n.ins.length + n.outs.length;
+            n.r = n.kind === 'in' ? Math.min(12, 6 + Math.sqrt(n.lines.length) * 1.8)
+                : n.kind === 'key' ? (n.sink ? 9 : 7) + Math.min(4, n.writes.length)
+                    : Math.min(11, 5.5 + Math.sqrt(deg) * 1.3);
+        });
+        // 처음 자리 : 단계(rank) 줄, 같은 줄 안에서는 실행 순서
+        const count = new Map();
+        const order = (n) => (n.kind === 'line' || n.kind === 'call' ? n.row.idx : n.kind === 'key' ? (n.writes[0] ? n.writes[0].line.row.idx : 0) : (n.outs[0] ? n.outs[0].t.row.idx : 0));
+        S.vis.slice().sort((a, b) => order(a) - order(b)).forEach((n) => {
+            if (before.has(n) && !relayout) return;
+            const i = count.get(n.rank) || 0;
+            count.set(n.rank, i + 1);
+            n.x = n.rank * BAND + (Math.random() - .5) * 20;
+            n.y = i * 34;
+            n.vx = n.vy = 0; n.fx = n.fy = null;
+        });
+        // 줄마다 가운데 맞춤
+        if (relayout) count.forEach((c, rank) => S.vis.forEach((n) => { if (n.rank === rank) n.y -= (c - 1) * 17; }));
+        renderHeader();
+        $('btnCalls').setAttribute('aria-pressed', String(S.showAllCalls));
+        renderSide();
+        if (relayout) { settle(); fit(false); } else heat(.5);
+    }
+
+    // ---------- 힘 ----------
+    const sim = { alpha: 0, raf: 0 };
+    function tick() {
+        const a = sim.alpha, nodes = S.vis;
+        S.visEdges.forEach((e) => {
+            const s = e.s, t = e.t, dx = t.x - s.x, dy = t.y - s.y;
+            if (S.flow) { const f = dy * .04 * a; s.vy += f; t.vy -= f; }
+            else { const d = Math.hypot(dx, dy) || 1, f = (d - 90) / d * .05 * a; s.vx += dx * f; s.vy += dy * f; t.vx -= dx * f; t.vy -= dy * f; }
+        });
+        const CELL = 110, grid = new Map();
+        nodes.forEach((n) => { const k = Math.floor(n.x / CELL) + ',' + Math.floor(n.y / CELL); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(n); });
+        const K = 1200 * a;
+        nodes.forEach((n) => {
+            const cx = Math.floor(n.x / CELL), cy = Math.floor(n.y / CELL);
+            for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+                const cell = grid.get(gx + ',' + gy);
+                if (!cell) continue;
+                for (const m of cell) {
+                    if (m === n) continue;
+                    let dx = n.x - m.x, dy = n.y - m.y, d2 = dx * dx + dy * dy;
+                    if (d2 > CELL * CELL) continue;
+                    if (d2 < 1) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = 1; }
+                    const f = K / d2 * .5;
+                    n.vx += dx * f * (S.flow ? .3 : 1); n.vy += dy * f;
+                    const min = n.r + m.r + 14;
+                    if (d2 < min * min) { const d = Math.sqrt(d2), p = (min - d) / d * .3; n.vx += dx * p * (S.flow ? .2 : 1); n.vy += dy * p; }
+                }
+            }
+        });
+        nodes.forEach((n) => {
+            if (S.flow) n.vx += (n.rank * BAND - n.x) * .25 * a;
+            else n.vx += (S.maxRank * BAND / 2 - n.x) * .003 * a;
+            n.vy += -n.y * .004 * a;
+        });
+        nodes.forEach((n) => {
+            if (n.fx != null) { n.x = n.fx; n.y = n.fy; n.vx = n.vy = 0; return; }
+            n.vx *= .55; n.vy *= .55;
+            n.x += Math.max(-30, Math.min(30, n.vx));
+            n.y += Math.max(-30, Math.min(30, n.vy));
+        });
+        sim.alpha *= .982;
+    }
+    function heat(a) {
+        sim.alpha = Math.max(sim.alpha, a);
+        if (reduceMotion) { settle(); return; }
+        if (!sim.raf) sim.raf = requestAnimationFrame(loop);
+    }
+    function loop() {
+        sim.raf = 0;
+        if (sim.alpha > .004) { tick(); draw(); sim.raf = requestAnimationFrame(loop); } else draw();
+    }
+    function settle() {
+        sim.alpha = 1;
+        for (let i = 0; i < 260 && sim.alpha > .004; i++) tick();
+        sim.alpha = reduceMotion ? 0 : .06;
+        draw();
+        if (!reduceMotion && !sim.raf) sim.raf = requestAnimationFrame(loop);
+    }
+
+    // ---------- 보기 ----------
+    const cv = $('cv'), ctx = cv.getContext('2d');
+    const view = { k: 1, x: 0, y: 0, w: 0, h: 0, dpr: 1 };
+    function resize() {
+        const r = $('stage').getBoundingClientRect();
+        view.dpr = window.devicePixelRatio || 1;
+        view.w = r.width; view.h = r.height;
+        cv.width = Math.round(r.width * view.dpr); cv.height = Math.round(r.height * view.dpr);
+        draw();
+    }
+    const toScreen = (x, y) => { const sx = x * view.k + view.x, sy = y * view.k + view.y; return [sx, sy]; };
+    const toWorld = (sx, sy) => { const x = (sx - view.x) / view.k, y = (sy - view.y) / view.k; return [x, y]; };
+    function animateTo(target, ms) {
+        if (reduceMotion) { Object.assign(view, target); draw(); return; }
+        const from = { k: view.k, x: view.x, y: view.y }, t0 = performance.now();
+        const step = (now) => {
+            const p = Math.max(0, Math.min(1, (now - t0) / ms)), e = 1 - Math.pow(1 - p, 3);
+            view.k = from.k + (target.k - from.k) * e; view.x = from.x + (target.x - from.x) * e; view.y = from.y + (target.y - from.y) * e;
+            draw();
+            if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+    }
+    function fit(animate) {
+        if (!S.vis.length || !view.w) return;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        S.vis.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); });
+        const padX = 130, padY = 60, legend = 46, top = 30;
+        const k = Math.max(.08, Math.min(1.5, Math.min((view.w - padX * 2) / Math.max(1, x1 - x0), (view.h - padY * 2 - legend - top) / Math.max(1, y1 - y0))));
+        const target = { k, x: view.w / 2 - (x0 + x1) / 2 * k, y: top + (view.h - legend - top) / 2 - (y0 + y1) / 2 * k };
+        if (animate) animateTo(target, 380); else { Object.assign(view, target); draw(); }
+    }
+    function centerOn(n) {
+        const k = Math.max(view.k, .9);
+        animateTo({ k, x: view.w / 2 - n.x * k, y: (view.h - 46) / 2 - n.y * k }, 340);
+    }
+
+    // 고른 점의 근거(위쪽 흐름)와 영향(아래쪽 흐름)
+    function lineage(n) {
+        const up = new Set([n]), down = new Set([n]);
+        const walk = (start, dir, set) => {
+            const q = [start];
+            while (q.length) {
+                const cur = q.shift();
+                (dir === 'up' ? cur.ins : cur.outs).forEach((e) => {
+                    const o = dir === 'up' ? e.s : e.t;
+                    if (!set.has(o) && S.visSet.has(o)) { set.add(o); q.push(o); }
+                });
+            }
+        };
+        walk(n, 'up', up); walk(n, 'down', down);
+        return { up, down, all: new Set([...up, ...down]) };
+    }
+
+    function shape(n, r) {
+        ctx.beginPath();
+        if (n.kind === 'in') { ctx.moveTo(n.x, n.y - r); ctx.lineTo(n.x + r, n.y); ctx.lineTo(n.x, n.y + r); ctx.lineTo(n.x - r, n.y); ctx.closePath(); }
+        else if (n.kind === 'key') { const s = r * .9; if (ctx.roundRect) ctx.roundRect(n.x - s, n.y - s, s * 2, s * 2, 3); else ctx.rect(n.x - s, n.y - s, s * 2, s * 2); }
+        else ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+    }
+
+    function nodeLabel(n) {
+        if (n.kind === 'in') return n.code + (n.value !== undefined ? ' = ' + short(shown(n.value), 16) : '');
+        if (n.kind === 'key') return n.code;
+        if (n.kind === 'call') return 'L' + n.row.no + ' ' + n.callTarget;
+        return 'L' + n.row.no;
+    }
+    function nodeSub(n) {
+        if (n.kind === 'line') return short(n.row.remarks || (n.row.addr ? 'ADDR ' + n.row.addr : ''), 28);
+        if (n.kind === 'key') return n.final !== undefined ? short(shown(n.final), 30) : '';
+        return '';
+    }
+
+    function draw() {
+        const W = view.w, H = view.h, dpr = view.dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+        const gs = 32 * view.k;
+        if (gs > 9) {
+            ctx.fillStyle = C.grid;
+            const ox = ((view.x % gs) + gs) % gs, oy = ((view.y % gs) + gs) % gs;
+            for (let x = ox; x < W; x += gs) for (let y = oy; y < H; y += gs) ctx.fillRect(x - .75, y - .75, 1.5, 1.5);
+        }
+        if (!S.vis.length) return;
+
+        // 단계 줄 이름
+        if (S.flow) {
+            ctx.font = '600 12px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+            for (let r = 0; r <= S.maxRank; r++) {
+                const [sx] = toScreen(r * BAND, 0);
+                if (sx < -BAND || sx > W + BAND) continue;
+                if (r % 2) { ctx.fillStyle = 'rgba(255,255,255,.018)'; ctx.fillRect(sx - BAND * view.k / 2, 0, BAND * view.k, H); }
+                ctx.fillStyle = r === 0 ? 'rgba(183,164,255,.8)' : 'rgba(185,199,220,.55)';
+                ctx.fillText(r === 0 ? '입력 사양' : r + '단계', sx, 10);
+            }
+        }
+
+        const f = S.hover || S.sel;
+        const lin = f ? lineage(f) : null;
+        const searching = S.query.length > 0, hit = S.hits;
+        const lw = (w) => w / Math.max(.6, view.k);
+
+        ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
+        S.visEdges.forEach((e) => {
+            const on = lin && lin.all.has(e.s) && lin.all.has(e.t) && ((lin.up.has(e.s) && lin.up.has(e.t)) || (lin.down.has(e.s) && lin.down.has(e.t)));
+            const dim = (lin && !on) || (searching && !(hit.has(e.s) || hit.has(e.t)));
+            const col = e.kind === 'write' ? KIND_COLOR[e.s.kind] : (e.s.kind === 'in' ? C.in : C.key);
+            ctx.globalAlpha = dim ? .05 : on ? .95 : .32;
+            ctx.strokeStyle = col; ctx.lineWidth = lw(on ? 2 : 1.2);
+            ctx.beginPath(); ctx.moveTo(e.s.x, e.s.y);
+            if (S.flow) { const mx = (e.s.x + e.t.x) / 2; ctx.bezierCurveTo(mx, e.s.y, mx, e.t.y, e.t.x, e.t.y); }
+            else ctx.lineTo(e.t.x, e.t.y);
+            ctx.stroke();
+            if ((view.k > .6 || on) && !dim) {
+                const ang = S.flow ? (e.t.x >= e.s.x ? 0 : Math.PI) : Math.atan2(e.t.y - e.s.y, e.t.x - e.s.x);
+                const ax = e.t.x - Math.cos(ang) * (e.t.r + 3), ay = e.t.y - Math.sin(ang) * (e.t.r + 3), L = 7 / Math.max(.7, view.k);
+                ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(ax, ay);
+                ctx.lineTo(ax - Math.cos(ang - .45) * L, ay - Math.sin(ang - .45) * L);
+                ctx.lineTo(ax - Math.cos(ang + .45) * L, ay - Math.sin(ang + .45) * L);
+                ctx.closePath(); ctx.fill();
+            }
+        });
+
+        S.vis.forEach((n) => {
+            const on = !lin || lin.all.has(n);
+            const matched = !searching || hit.has(n);
+            ctx.globalAlpha = on && matched ? 1 : .12;
+            const col = KIND_COLOR[n.kind];
+            if (n === S.sel) { ctx.strokeStyle = col; ctx.lineWidth = lw(2); shape(n, n.r + 6 / Math.max(.5, view.k)); ctx.stroke(); }
+            shape(n, n.r);
+            ctx.fillStyle = col; ctx.fill();
+            if (n.kind === 'call') { ctx.strokeStyle = 'rgba(92,200,245,.4)'; ctx.lineWidth = lw(3); shape(n, n.r + 3); ctx.stroke(); }
+            if (n.kind === 'key' && n.sink) { ctx.strokeStyle = '#fff'; ctx.lineWidth = lw(2); shape(n, n.r + 2.5); ctx.stroke(); }
+            if (n.kind === 'in' && !n.sales) { ctx.fillStyle = C.bg; shape(n, n.r * .45); ctx.fill(); }
+        });
+
+        // 글자
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        const rank = (n) => (n === f ? 0 : hit.has(n) ? 1 : lin && lin.all.has(n) ? 2 : n.kind === 'key' && n.sink ? 3 : n.kind === 'in' ? 4 : 5);
+        const placed = [];
+        S.vis.slice().sort((a, b) => rank(a) - rank(b) || b.r - a.r).forEach((n) => {
+            const on = !lin || lin.all.has(n);
+            const matched = searching && hit.has(n);
+            if (searching && !matched && n !== f) return;
+            if (lin && !on) return;
+            if (!lin && !searching && view.k < .35 && rank(n) > 3) return;
+            const [sx, sy] = toScreen(n.x, n.y);
+            if (sx < -140 || sx > W + 140 || sy < -40 || sy > H + 40) return;
+            const big = n === f;
+            ctx.font = (big ? '700 13px ' : '600 11.5px ') + FONT;
+            const label = nodeLabel(n), sub = (big || view.k >= .8 || (lin && on)) ? nodeSub(n) : '';
+            const w = Math.max(ctx.measureText(label).width, sub ? Math.min(220, sub.length * 6.4) : 0);
+            const ty = sy + n.r * view.k + 5;
+            const box = { x0: sx - w / 2 - 4, x1: sx + w / 2 + 4, y0: ty - 2, y1: ty + (sub ? 32 : 16) };
+            if (rank(n) > 1 && placed.some((b) => b.x0 < box.x1 && box.x0 < b.x1 && b.y0 < box.y1 && box.y0 < b.y1)) return;
+            placed.push(box);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = 'rgba(15,27,46,.82)';
+            ctx.fillRect(box.x0, ty - 1, box.x1 - box.x0, sub ? 32 : 16);
+            ctx.fillStyle = n.kind === 'in' ? C.in : n.kind === 'key' ? C.key : big ? '#fff' : C.text;
+            ctx.fillText(label, sx, ty);
+            if (sub) { ctx.font = '400 11px ' + FONT; ctx.fillStyle = C.muted; ctx.fillText(sub, sx, ty + 16); }
+        });
+        ctx.globalAlpha = 1;
+    }
+
+    // ---------- 마우스 ----------
+    let drag = null;
+    function pick(sx, sy) {
+        const [x, y] = toWorld(sx, sy);
+        let best = null, bd = Infinity;
+        for (const n of S.vis) { const d = Math.hypot(n.x - x, n.y - y); if (d < n.r + 5 / view.k && d < bd) { bd = d; best = n; } }
+        return best;
+    }
+    const local = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener('pointerdown', (e) => {
+        const [sx, sy] = local(e);
+        cv.setPointerCapture(e.pointerId);
+        drag = { n: pick(sx, sy), sx, sy, vx: view.x, vy: view.y, moved: false };
+        cv.classList.add('dragging');
+    });
+    cv.addEventListener('pointermove', (e) => {
+        const [sx, sy] = local(e);
+        if (drag) {
+            if (Math.hypot(sx - drag.sx, sy - drag.sy) > 3) drag.moved = true;
+            if (!drag.moved) return;
+            hideTip();
+            if (drag.n) { const [x, y] = toWorld(sx, sy); drag.n.fx = x; drag.n.fy = y; heat(.2); }
+            else { view.x = drag.vx + sx - drag.sx; view.y = drag.vy + sy - drag.sy; draw(); }
+            return;
+        }
+        const n = pick(sx, sy);
+        cv.classList.toggle('over-node', !!n);
+        if (n !== S.hover) { S.hover = n; draw(); }
+        if (n) showTip(n, sx, sy); else hideTip();
+    });
+    const endDrag = () => {
+        if (!drag) return;
+        const d = drag; drag = null;
+        cv.classList.remove('dragging');
+        if (d.n) { d.n.fx = d.n.fy = null; heat(.12); }
+        if (!d.moved) select(d.n, false);
+    };
+    cv.addEventListener('pointerup', endDrag);
+    cv.addEventListener('pointercancel', endDrag);
+    cv.addEventListener('pointerleave', () => { if (!drag && S.hover) { S.hover = null; hideTip(); draw(); } });
+    cv.addEventListener('dblclick', (e) => { const n = pick(...local(e)); if (n && n.row) jumpRow(n.row.idx); });
+    cv.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const [sx, sy] = local(e);
+        const k = Math.max(.06, Math.min(4, view.k * Math.exp(-e.deltaY * .0015)));
+        view.x = sx - (sx - view.x) * (k / view.k); view.y = sy - (sy - view.y) * (k / view.k); view.k = k;
+        draw();
+    }, { passive: false });
+
+    function showTip(n, sx, sy) {
+        const t = $('tip');
+        let h;
+        if (n.kind === 'in') h = `<b>${esc(n.code)}</b>\n<span class="t2">값 ${esc(short(shown(n.value), 80) || '(모름)')}</span>\n<span class="t3">${n.sales ? '영업사양' : '이 PID 밖에서 온 값'}, TRUE 라인 ${n.lines.length}개의 조건</span>`;
+        else if (n.kind === 'key') h = `<b>${esc(n.code)}</b>\n<span class="t2">${esc(short(shown(n.final), 120))}</span>\n<span class="t3">${n.writes.length}번 넣음${n.sink ? ', 최종 결과' : ', 뒤 라인이 읽음'}</span>`;
+        else h = `<b>L${n.row.no}${n.row.addr ? ' (' + esc(n.row.addr) + ')' : ''}</b>${n.row.remarks ? '\n<span class="t2">' + esc(short(n.row.remarks, 80)) + '</span>' : ''}`
+            + `\n<span class="t3">${n.kind === 'call' ? 'CALL ' + esc(n.callTarget) : '조건 ' + n.row.conds.length + '개, 결과 ' + n.outs.length + '개'}  더블클릭하면 결과 표로</span>`;
+        t.innerHTML = h;
+        t.hidden = false;
+        t.style.left = Math.min(view.w - t.offsetWidth - 8, sx + 14) + 'px';
+        t.style.top = Math.min(view.h - t.offsetHeight - 8, sy + 14) + 'px';
+    }
+    function hideTip() { $('tip').hidden = true; }
+
+    function jumpRow(idx) {
+        try { if (window.opener && !window.opener.closed && typeof window.opener.jumpSimRow === 'function') window.opener.jumpSimRow(idx); }
+        catch (e) { /* 시뮬레이터가 닫힘 */ }
+    }
+
+    // ---------- 고르기 ----------
+    function select(n, center) {
+        S.sel = n || null;
+        S.more = '';
+        draw();
+        renderSide();
+        if (n && center) centerOn(n);
+    }
+    function selectId(id) {
+        const n = S.nodes.get(id);
+        if (!n) return;
+        if (!S.visSet.has(n)) { S.showAllCalls = true; refresh(false); }
+        select(n, true);
+    }
+
+    // ---------- 머리 ----------
+    function renderHeader() {
+        const d = S.data;
+        $('hPid').textContent = S.root;
+        $('hName').textContent = d.root.name || '';
+        let tru = 0, ins = 0, keys = 0;
+        d.rows.forEach((r) => { if (r.st === 'true' && (r.conds.length || r.results.length)) tru++; });
+        S.nodes.forEach((n) => { if (n.kind === 'in') ins++; if (n.kind === 'key') keys++; });
+        $('cTrue').textContent = tru; $('cIn').textContent = ins; $('cKey').textContent = keys;
+        document.title = S.root + ' 라인분석 Graphify';
+    }
+
+    // ---------- 오른쪽 ----------
+    const item = (id, kind, title, sub, right) => `<li><button type="button" data-id="${esc(id)}"><span class="dot ${kind}" aria-hidden="true"></span>`
+        + `<span class="p">${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="n">${right || ''}</span></button></li>`;
+    function listMore(items, key) {
+        const open = S.more === key, list = open ? items : items.slice(0, LIST_MAX);
+        return `<ul class="plist">${list.join('')}</ul>` + (items.length > LIST_MAX ? `<button type="button" class="more" data-more="${key}">${open ? '접기' : '나머지 ' + (items.length - LIST_MAX) + '개 더 보기'}</button>` : '');
+    }
+    const lineId = (row) => 'l:' + row.idx;
+    const condText = (c) => `${c.spec || ''} ${c.con || ''}`.trim();
+
+    function stripHtml() {
+        const sel = S.sel && S.sel.row ? S.sel.row.idx : -1;
+        return '<div class="strip" role="group" aria-label="라인별 실행 결과">' + S.data.rows.map((r) => {
+            const blank = !r.conds.length && !r.results.length;
+            const isCall = r.results.some((x) => x.key === 'CALL');
+            const cls = blank ? 'blank' : r.st === 'true' ? (isCall ? 'call' : 'true') : r.st === 'false' ? 'false' : '';
+            return `<button type="button" class="${cls}${r.idx === sel ? ' sel' : ''}" data-row="${r.idx}" title="L${r.no} ${r.st === 'true' ? 'TRUE' : r.st === 'false' ? 'FALSE' : '미실행'}${r.remarks ? ' : ' + esc(short(r.remarks, 50)) : ''}" aria-label="L${r.no}"></button>`;
+        }).join('') + '</div><div class="strip-legend"><span><i style="background:var(--true)"></i>TRUE</span><span><i style="background:var(--call)"></i>TRUE (CALL)</span>'
+            + '<span><i style="background:rgba(248,113,113,.55)"></i>FALSE</span><span><i style="background:var(--unread)"></i>미실행</span><span><i style="background:#22324d"></i>빈 라인</span></div>';
+    }
+
+    function renderSide() {
+        if (!S.data) { $('side').innerHTML = ''; return; }
+        const n = S.sel;
+        if (!n) return renderOverview();
+        if (n.kind === 'in') return renderInput(n);
+        if (n.kind === 'key') return renderKey(n);
+        return renderLine(n);
+    }
+
+    function renderOverview() {
+        const d = S.data;
+        const st = { true: 0, false: 0, unread: 0 };
+        d.rows.forEach((r) => { if (r.conds.length || r.results.length) st[r.st] = (st[r.st] || 0) + 1; });
+        let h = `<div class="sec head"><div class="big">${esc(S.root)}</div>${d.root.name ? `<div class="name">${esc(d.root.name)}</div>` : ''}`
+            + `<p class="summary">내용이 있는 ${st.true + st.false + st.unread}줄 중 <b>${st.true}줄 TRUE</b>, ${st.false}줄 FALSE, ${st.unread}줄 미실행</p></div>`;
+        h += `<div class="sec"><h3>실행 지도 (칸을 누르면 그 라인)</h3>${stripHtml()}</div>`;
+
+        const sinks = Array.from(S.nodes.values()).filter((x) => x.kind === 'key' && x.sink).sort((a, b) => a.writes[0].line.row.idx - b.writes[0].line.row.idx);
+        h += '<div class="sec"><h3>최종 결과 (누르면 왜 그 값인지)</h3>';
+        h += sinks.length ? listMore(sinks.map((k) => item(k.id, 'key', k.code, short(shown(k.final), 90), k.writes.length > 1 ? k.writes.length + '번 넣음' : 'L' + k.writes[0].line.row.no)), 'sinks') : '<p class="empty-note">TRUE 라인이 만든 결과값이 없습니다.</p>';
+        h += '</div>';
+
+        const ins = Array.from(S.nodes.values()).filter((x) => x.kind === 'in').sort((a, b) => b.lines.length - a.lines.length || a.code.localeCompare(b.code));
+        h += '<div class="sec"><h3>TRUE 를 만든 입력 사양 (많이 쓰인 순)</h3>';
+        h += ins.length ? listMore(ins.map((x) => item(x.id, 'in', x.code + ' = ' + short(shown(x.value), 30), x.sales ? '' : '이 PID 밖에서 온 값', x.lines.length + '라인')), 'ins') : '<p class="empty-note">조건이 있는 TRUE 라인이 없습니다.</p>';
+        h += '</div>';
+
+        // 한 조건 차이로 FALSE : 조건이 둘 이상이고 그중 하나만 틀린 라인
+        const near = d.rows.filter((r) => r.st === 'false' && r.conds.length > 1 && r.conds.filter((c) => c.cmp === 'F').length === 1);
+        const one = d.rows.filter((r) => r.st === 'false' && r.conds.length === 1 && r.conds[0].cmp === 'F');
+        h += `<div class="sec"><h3>한 조건 차이로 FALSE 인 라인 ${near.length}개</h3>`;
+        h += near.length ? listMore(near.map((r) => {
+            const c = r.conds.find((x) => x.cmp === 'F');
+            return `<li><button type="button" data-row="${r.idx}"><span class="dot false" aria-hidden="true"></span><span class="p">L${r.no} ${esc(condText(c))}<small>실제 값 ${esc(short(shown(c.val), 60) || '(없음)')}${r.remarks ? '\n' + esc(short(r.remarks, 60)) : ''}</small></span><span class="n">결과 표</span></button></li>`;
+        }), 'near') : '<p class="empty-note">조건이 여러 개인데 하나만 틀린 라인은 없습니다.</p>';
+        if (one.length) h += `<p class="note">조건이 하나뿐인 FALSE 라인 ${one.length}개는 위 실행 지도에서 볼 수 있습니다.</p>`;
+        h += '</div>';
+        $('side').innerHTML = h;
+    }
+
+    function renderInput(n) {
+        let h = `<div class="sec head"><div class="big in">${esc(n.code)}</div><p class="summary">값 <b>${esc(shown(n.value) || '(모름)')}</b></p>`
+            + `<p class="note">${n.sales ? '실행 후 최종 영업사양에 있는 값입니다.' : '이 PID 의 TRUE 라인이나 CALL 이 만든 값이 아닙니다 (영업사양에도 없음).'}</p></div>`;
+        h += '<div class="sec"><h3>이 사양으로 TRUE 가 된 라인</h3>' + listMore(n.lines.map((ln) => {
+            const c = ln.row.conds.find((x) => x.spec === n.code);
+            return item(ln.id, ln.kind, 'L' + ln.row.no + (ln.kind === 'call' ? ' CALL ' + ln.callTarget : ''), (c ? '조건 ' + condText(c) : '{' + n.code + '} 로 읽음') + (ln.row.remarks ? '\n' + short(ln.row.remarks, 60) : ''), '');
+        }), 'lines') + '</div>';
+        // 영향 : 이 사양에서 이어지는 최종 결과
+        const down = lineage(n).down;
+        const sinks = Array.from(down).filter((x) => x.kind === 'key' && x.sink);
+        if (sinks.length) h += '<div class="sec"><h3>이 사양이 영향을 준 최종 결과</h3>' + listMore(sinks.map((k) => item(k.id, 'key', k.code, short(shown(k.final), 80), '')), 'sinks') + '</div>';
+        h += `<div class="sec actions"><button type="button" class="btn" data-act="clear">선택 해제</button></div>`;
+        $('side').innerHTML = h;
+    }
+
+    function whyLine(ln) {
+        const conds = ln.row.conds.filter((c) => c.spec);
+        if (ln.kind === 'call') return 'CALL ' + esc(ln.callTarget) + ' 의 결과';
+        if (!conds.length) return '조건 없음 (항상 실행)';
+        return '조건 ' + conds.map((c) => `<button type="button" data-id="${esc((S.nodes.has('i:' + c.spec) ? 'i:' : 'k:') + c.spec)}">${esc(c.spec)}</button> ${esc(c.con)}${c.val !== undefined ? ' (실제 ' + esc(short(shown(c.val), 24)) + ')' : ''}`).join(', ');
+    }
+
+    function renderKey(n) {
+        let h = `<div class="sec head"><div class="big key">${esc(n.code)}</div>${n.sink ? '<span class="badge">최종 결과</span>' : '<span class="badge g">뒤 라인이 읽는 중간값</span>'}</div>`;
+        h += `<div class="sec"><h3>지금 값</h3><div class="kv"><div class="row"><div class="v">${esc(shown(n.final))}</div></div></div></div>`;
+        // 왜 이 값인가 : 넣은 순서대로, 마지막이 최종
+        h += '<div class="sec"><h3>왜 이 값인가 (넣은 순서, 마지막이 최종)</h3><ol class="trace">';
+        n.writes.forEach((w, i) => {
+            const ln = w.line;
+            const acc = ln.accum && ln.accum.includes(n.code);
+            h += `<li class="${i === n.writes.length - 1 ? 'last' : ''}"><div class="t-head"><button type="button" data-id="${ln.id}">L${ln.row.no}</button>`
+                + `${ln.row.remarks ? `<span class="t-why">${esc(short(ln.row.remarks, 50))}</span>` : ''}${acc ? '<span class="badge g">앞 값에 이어 붙임</span>' : ''}</div>`
+                + (w.value !== undefined ? `<div class="t-val">${esc(clip(shown(w.value), 400))}</div>` : '')
+                + `<div class="t-why">${whyLine(ln)}</div></li>`;
+        });
+        h += '</ol></div>';
+        const readers = n.outs.map((e) => e.t);
+        if (readers.length) h += '<div class="sec"><h3>이 값을 읽는 라인</h3>' + listMore(readers.map((ln) => item(ln.id, ln.kind, 'L' + ln.row.no, short(ln.row.remarks, 60), '')), 'readers') + '</div>';
+        h += `<div class="sec actions"><button type="button" class="btn" data-act="clear">선택 해제</button></div>`;
+        $('side').innerHTML = h;
+    }
+
+    function renderLine(n) {
+        const r = n.row;
+        let h = `<div class="sec head"><div class="big ${n.kind}">L${r.no}${r.addr ? ' <span style="font-size:14px;color:var(--muted)">ADDR ' + esc(r.addr) + '</span>' : ''}</div>`
+            + (r.remarks ? `<div class="name">${esc(r.remarks)}</div>` : '')
+            + (r.goto ? `<p class="note">TRUE 라서 ${esc(r.goto)} 로 이동했습니다.</p>` : '') + '</div>';
+        h += `<div class="sec actions"><button type="button" class="btn primary" data-act="jump" data-row="${r.idx}">결과 표에서 보기</button>`
+            + (n.kind === 'call' && S.data.project ? `<button type="button" class="btn" data-act="sim" data-target="${esc(n.callTarget)}">${esc(n.callTarget)} 시뮬레이터에서 실행</button>` : '')
+            + `<button type="button" class="btn" data-act="clear">선택 해제</button></div>`;
+        if (r.conds.length) {
+            h += '<div class="sec"><h3>조건</h3><table class="conds"><thead><tr><th>사양</th><th>비교</th><th>실제 값</th><th></th></tr></thead><tbody>'
+                + r.conds.map((c) => {
+                    const id = c.spec ? ((S.nodes.has('i:' + c.spec) ? 'i:' : 'k:') + c.spec) : '';
+                    return `<tr><td>${c.spec ? `<button type="button" class="spec-btn" data-id="${esc(id)}">${esc(c.spec)}</button>` : ''}</td><td>${esc(c.con)}</td><td>${esc(short(shown(c.val), 60))}</td>`
+                        + `<td class="${c.cmp === 'T' ? 'ok' : c.cmp === 'F' ? 'ng' : ''}">${c.cmp === 'T' ? '맞음' : c.cmp === 'F' ? '틀림' : ''}</td></tr>`;
+                }).join('') + '</tbody></table></div>';
+        } else h += '<div class="sec"><p class="empty-note">조건이 없어 항상 실행되는 라인입니다.</p></div>';
+
+        if (n.kind === 'call') {
+            const produced = Array.from(n.produced.keys());
+            const used = n.outs.map((e) => e.t);
+            h += `<div class="sec"><h3>CALL 로 바뀐 값 ${produced.length}개${used.length ? `, 뒤 라인이 읽는 값 ${used.length}개` : ''}</h3>`
+                + (used.length ? listMore(used.map((k) => item(k.id, 'key', k.code, short(shown(k.final), 60), '')), 'used') : '<p class="empty-note">이 PID 의 뒤 TRUE 라인이 읽는 값은 없습니다.</p>')
+                + '</div>';
+        } else {
+            const outs = r.results.filter((x) => x.key !== 'CALL');
+            h += '<div class="sec"><h3>넣은 값</h3><div class="kv">' + outs.map((o) => {
+                const v = n.values.get(o.key);
+                return `<div class="row"><div class="k">${esc(o.key)}</div><div class="v">${esc(clip(shown(v), 600))}</div>${o.val && o.val !== v ? `<div class="f">식 ${esc(short(o.val, 200))}</div>` : ''}</div>`;
+            }).join('') + '</div>' + (n.accum.length ? `<p class="note">${esc(n.accum.join(', '))} 는 앞 라인이 넣은 값에 이어 붙였습니다.</p>` : '') + '</div>';
+        }
+        $('side').innerHTML = h;
+    }
+
+    $('side').addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.act === 'jump') return jumpRow(+b.dataset.row);
+        if (b.dataset.act === 'clear') return select(null);
+        if (b.dataset.act === 'sim') return window.open(SIM_URL + '?' + new URLSearchParams({ project: S.data.project, pid: b.dataset.target }), '_blank');
+        if (b.dataset.id) return selectId(b.dataset.id);
+        if (b.dataset.more) { S.more = S.more === b.dataset.more ? '' : b.dataset.more; return renderSide(); }
+        if (b.dataset.row !== undefined) {
+            const idx = +b.dataset.row;
+            const n = S.nodes.get('l:' + idx);
+            if (n) return selectId(n.id);
+            return jumpRow(idx);                      // FALSE / 빈 라인은 결과 표로
+        }
+    });
+
+    // ---------- 찾기 ----------
+    function computeHits() {
+        S.hits = new Set();
+        const q = S.query.toUpperCase();
+        if (!q) return;
+        S.nodes.forEach((n) => {
+            const text = n.kind === 'in' ? n.code + ' ' + shown(n.value) : n.kind === 'key' ? n.code + ' ' + shown(n.final)
+                : 'L' + n.row.no + ' ' + n.row.remarks + ' ' + n.row.addr + ' ' + n.callTarget + ' ' + n.row.conds.map(condText).join(' ');
+            if (text.toUpperCase().includes(q)) S.hits.add(n);
+        });
+    }
+    $('q').addEventListener('input', () => { S.query = $('q').value.trim(); computeHits(); draw(); });
+    $('q').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { const first = S.vis.find((n) => S.hits.has(n)); if (first) select(first, true); }
+        if (e.key === 'Escape') { $('q').value = ''; S.query = ''; computeHits(); draw(); $('q').blur(); }
+    });
+
+    // ---------- 단추 ----------
+    $('btnCalls').addEventListener('click', () => { S.showAllCalls = !S.showAllCalls; refresh(true); });
+    $('btnLayout').addEventListener('click', () => { S.flow = !S.flow; $('btnLayout').setAttribute('aria-pressed', String(S.flow)); sim.alpha = 0; settle(); fit(true); });
+    $('btnFit').addEventListener('click', () => fit(true));
+    $('btnReload').addEventListener('click', () => window.syncFromOpener());
+    document.addEventListener('keydown', (e) => {
+        if (e.target.closest('input')) return;
+        if (e.key === '/') { e.preventDefault(); $('q').focus(); }
+        else if (e.key === 'f' || e.key === 'F') fit(true);
+        else if (e.key === 'Escape' && S.sel) select(null);
+    });
+
+    function showState(title, text) { $('state').hidden = false; $('stTitle').textContent = title; $('stText').textContent = text; }
+
+    // 시뮬레이터가 다시 실행하면 호출한다
+    window.syncFromOpener = function () {
+        const res = readOpener();
+        if (!res.ok) return showState('시뮬레이터 화면을 찾을 수 없습니다', '이 화면은 PID 실행 시뮬레이터의 [라인분석 Graphify] 단추로 열어야 합니다. 시뮬레이터 창이 닫혔다면 다시 열어 주세요.');
+        if (!res.data) return showState('실행 결과가 없습니다', '시뮬레이터에서 PID 를 실행하면 TRUE 라인의 흐름을 보여줍니다.');
+        S.data = res.data;
+        S.root = res.data.root.pid;
+        if (res.data.root.javaMethod) return showState(S.root + ' 는 JAVA 로 실행되는 PID 입니다', '로직 라인이 없어 라인 흐름을 그릴 수 없습니다.');
+        build(res.data);
+        S.sel = null; S.hover = null; S.more = '';
+        computeHits();
+        if (!S.nodes.size) { renderHeader(); renderSide(); return showState('그릴 TRUE 라인이 없습니다', '조건이나 결과가 있는 라인 중 TRUE 인 라인이 없습니다. 오른쪽 실행 지도에서 라인별 결과를 볼 수 있습니다.'); }
+        $('state').hidden = true;
+        refresh(true);
+    };
+
+    new ResizeObserver(resize).observe($('stage'));
+    resize();
+    window.syncFromOpener();
+})();
+</script>
+</body>
+</html>

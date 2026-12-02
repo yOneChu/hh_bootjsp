@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>영업사양 Graphify</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+    <style>
+        /* ===== 토큰 : Graphify(호출 관계)와 같은 청사진 바탕. 사양은 보라 마름모, PID 는 관계 색의 점
+           가운데 = 실행 PID, 안쪽 고리 = 이 PID 가 쓰는 사양, 바깥 = 그 사양을 쓰는 다른 PID
+           다른 PID 는 이 PID 와 공유하는 사양이 많을수록 가운데 가까이 놓인다 */
+        :root {
+            --bg: #0f1b2e;
+            --bg-grid: #1a2a44;
+            --panel: #13223a;
+            --panel-2: #182a46;
+            --line: #263b5e;
+            --line-strong: #35507a;
+            --text: #e8eef8;
+            --text-2: #b9c7dc;
+            --muted: #8ea2c0;
+            --spec: #b7a4ff;
+            --spec-soft: rgba(183, 164, 255, .14);
+            --up: #f5b54a;
+            --down: #5cc8f5;
+            --other: #8593ab;
+            --write: #fb7185;
+            --root: #ffffff;
+            --focus: #9cd8ff;
+            --radius-s: 6px;
+            --radius-m: 10px;
+        }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        html, body { height: 100%; margin: 0; }
+        body {
+            background: var(--bg); color: var(--text);
+            font: 400 13px/1.5 "Pretendard Variable", Pretendard, -apple-system, "Malgun Gothic", sans-serif;
+            font-variant-numeric: tabular-nums;
+            display: grid; grid-template-rows: auto 1fr; overflow: hidden;
+        }
+        button, input, select { font: inherit; color: inherit; }
+        button { cursor: pointer; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+        header {
+            display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+            padding: 10px 16px; border-bottom: 1px solid var(--line); background: #0c1626;
+        }
+        .brand { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+        .brand h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; }
+        .focus-pid { font-size: 15px; font-weight: 700; white-space: nowrap; }
+        .focus-name { color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+        .counts { display: flex; gap: 14px; color: var(--muted); font-size: 12.5px; }
+        .counts b { color: var(--text); font-weight: 700; margin-left: 3px; }
+        .counts .c-spec b { color: var(--spec); }
+        .controls { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+        .search { position: relative; }
+        .search input {
+            width: 190px; height: 32px; padding: 0 10px 0 30px; border-radius: var(--radius-s);
+            background: var(--panel); border: 1px solid var(--line); outline: none;
+        }
+        .search input:focus { border-color: var(--focus); }
+        .search input::placeholder { color: var(--muted); }
+        .search .ico { position: absolute; left: 9px; top: 8px; color: var(--muted); }
+
+        .btn {
+            display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
+            border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--panel); color: var(--text-2); font-size: 12.5px; white-space: nowrap;
+        }
+        .btn:hover:not(:disabled) { color: #fff; border-color: var(--line-strong); }
+        .btn[aria-pressed="true"] { background: #1f3558; border-color: #4a6a99; color: #fff; }
+        .btn:disabled { opacity: .45; cursor: default; }
+        .btn .sw { width: 9px; height: 9px; }
+        .btn[aria-pressed="false"] .sw { opacity: .35; }
+
+        .seg { display: inline-flex; }
+        .seg .btn { border-radius: 0; margin-left: -1px; }
+        .seg .btn:first-child { border-radius: var(--radius-s) 0 0 var(--radius-s); margin-left: 0; }
+        .seg .btn:last-child { border-radius: 0 var(--radius-s) var(--radius-s) 0; }
+
+        .stepper { display: inline-flex; align-items: center; height: 32px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel); }
+        .stepper .lab { padding: 0 2px 0 10px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+        .stepper button { width: 26px; height: 30px; border: 0; background: transparent; color: var(--text-2); display: grid; place-items: center; }
+        .stepper button:hover:not(:disabled) { color: #fff; }
+        .stepper button:disabled { opacity: .35; cursor: default; }
+        .stepper output { min-width: 26px; text-align: center; font-weight: 700; font-size: 12.5px; }
+
+        main { display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+        .stage { position: relative; min-width: 0; overflow: hidden; }
+        canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+        canvas.dragging { cursor: grabbing; }
+        canvas.over-node { cursor: pointer; }
+
+        .legend {
+            position: absolute; left: 14px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 6px 16px;
+            padding: 8px 12px; border-radius: var(--radius-m); background: rgba(12, 22, 38, .86); border: 1px solid var(--line);
+            color: var(--text-2); font-size: 12px; max-width: calc(100% - 28px);
+        }
+        .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+        .legend .hint { color: var(--muted); }
+        .sw { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
+        .sw.root { background: var(--root); }
+        .sw.spec { background: var(--spec); border-radius: 2px; transform: rotate(45deg) scale(.85); }
+        .sw.up { background: var(--up); }
+        .sw.down { background: var(--down); }
+        .sw.other { background: var(--other); }
+        .sw.write { width: 18px; height: 0; border-radius: 0; border-top: 2px dashed var(--write); }
+
+        .tip {
+            position: absolute; pointer-events: none; z-index: 3; max-width: 300px;
+            padding: 7px 10px; border-radius: var(--radius-s); background: #091222; border: 1px solid var(--line-strong);
+            font-size: 12px; line-height: 1.45; box-shadow: 0 6px 20px rgba(0,0,0,.35);
+        }
+        .tip b { font-size: 13px; }
+        .tip .t2 { color: var(--text-2); }
+        .tip .t3 { color: var(--muted); }
+
+        .state { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; background: var(--bg); }
+        .state h2 { margin: 0 0 6px; font-size: 16px; }
+        .state h2.err { color: var(--write); }
+        .state p { margin: 0 0 14px; color: var(--text-2); max-width: 50ch; }
+        .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--spec); animation: spin .8s linear infinite; margin: 0 auto 12px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ===== 오른쪽 ===== */
+        aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; min-height: 0; }
+        .sec { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+        .sec:last-child { border-bottom: 0; }
+        .sec h3 { margin: 0 0 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+        .sec h3 .grow { flex: 1; }
+        .head .big { font-size: 22px; font-weight: 800; letter-spacing: -.01em; word-break: break-all; }
+        .head .big.spec { color: var(--spec); }
+        .head .name { color: var(--text-2); margin-top: 2px; }
+        .tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+        .tag.spec { background: var(--spec-soft); color: var(--spec); }
+        .tag.up { background: rgba(245,181,74,.14); color: var(--up); }
+        .tag.down { background: rgba(92,200,245,.14); color: var(--down); }
+        .tag.other { background: rgba(133,147,171,.16); color: #b6c1d4; }
+        .tag.self { background: rgba(255,255,255,.1); color: #fff; }
+        dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; }
+        dl.facts dt { color: var(--muted); }
+        dl.facts dd { margin: 0; word-break: break-all; }
+        .val { font-weight: 700; color: #fff; }
+        .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .actions .btn.primary { background: #1f5f8b; border-color: #2f7fb5; color: #fff; }
+
+        /* 사양별 영향 범위 : 이 화면의 핵심 표 */
+        .sort { display: inline-flex; gap: 2px; }
+        .sort button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 2px 6px; border-radius: 4px; }
+        .sort button[aria-pressed="true"] { color: #fff; background: var(--panel-2); }
+        .reach { display: grid; gap: 2px; }
+        .reach button {
+            display: grid; grid-template-columns: minmax(0, 1fr) 96px 38px; align-items: center; gap: 10px;
+            width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-s); background: transparent; text-align: left;
+        }
+        .reach button:hover { background: var(--panel-2); }
+        .reach .code { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .reach .code small { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+        .reach .code em { font-style: normal; color: #fff; }
+        .stack { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); }
+        .stack i { display: block; height: 100%; }
+        .stack .up { background: var(--up); }
+        .stack .down { background: var(--down); }
+        .stack .other { background: var(--other); }
+        .reach .n { text-align: right; font-weight: 700; }
+        .reach .internal .code { color: var(--text-2); }
+
+        .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+        .plist button {
+            width: 100%; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 8px; text-align: left;
+            padding: 5px 8px; border: 0; border-radius: var(--radius-s); background: transparent;
+        }
+        .plist button:hover { background: var(--panel-2); }
+        .plist .dot { width: 8px; height: 8px; border-radius: 50%; }
+        .plist .dot.spec { border-radius: 1px; transform: rotate(45deg) scale(.9); background: var(--spec); }
+        .plist .dot.up { background: var(--up); }
+        .plist .dot.down { background: var(--down); }
+        .plist .dot.other { background: var(--other); }
+        .plist .dot.self { background: var(--root); }
+        .plist .p { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .plist .p small { font-weight: 400; color: var(--muted); margin-left: 6px; }
+        .plist .n { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+        .plist .n .w { color: var(--write); }
+        .group-h { margin: 12px 0 4px; font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+        .group-h:first-of-type { margin-top: 0; }
+        .more { margin-top: 6px; border: 0; background: transparent; color: var(--down); padding: 2px 8px; font-size: 12px; }
+        .note { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+        .empty-note { color: var(--muted); margin: 0; }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+        @media (max-width: 900px) {
+            body { overflow: auto; }
+            main { grid-template-columns: 1fr; grid-template-rows: 60vh auto; }
+            aside { border-left: 0; border-top: 1px solid var(--line); }
+            .controls { margin-left: 0; }
+        }
+        @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">
+        <h1>영업사양 Graphify</h1>
+        <span class="focus-pid" id="hPid">-</span>
+        <span class="focus-name" id="hName"></span>
+    </div>
+    <div class="counts" aria-live="polite">
+        <span class="c-spec">사양<b id="cSpec">0</b></span>
+        <span>사용하는 PID<b id="cPid">0</b></span>
+        <span>보이는 PID<b id="cVis">0</b></span>
+    </div>
+    <div class="controls">
+        <label class="search">
+            <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+            <span class="sr-only">사양 또는 PID 찾기</span>
+            <input type="search" id="q" placeholder="사양 / PID 찾기  ( / )" spellcheck="false" autocomplete="off">
+        </label>
+        <div class="seg" role="group" aria-label="사양 범위">
+            <button type="button" class="btn" id="btnMaster" aria-pressed="true" title="특성코드 마스터에 있는 영업사양만 봅니다">영업사양만</button>
+            <button type="button" class="btn" id="btnAllSpec" aria-pressed="false" title="PID 결과값 등 영업사양이 아닌 사양도 같이 봅니다">모든 사양</button>
+        </div>
+        <div class="seg" role="group" aria-label="PID 관계">
+            <button type="button" class="btn" data-rel="up" aria-pressed="true" title="이 PID 를 CALL 하는 상위 PID"><i class="sw up"></i>상위</button>
+            <button type="button" class="btn" data-rel="down" aria-pressed="true" title="이 PID 가 CALL 하는 하위 PID"><i class="sw down"></i>하위</button>
+            <button type="button" class="btn" data-rel="other" aria-pressed="true" title="호출 관계가 없는 PID"><i class="sw other"></i>관계 없음</button>
+        </div>
+        <div class="stepper" role="group" aria-label="관계 없는 PID 의 최소 공유 사양 수" title="관계 없는 PID 는 이 PID 와 사양을 이만큼 이상 같이 쓰는 것만 보입니다">
+            <span class="lab">공유</span>
+            <button type="button" id="minDec" aria-label="최소 공유 사양 줄이기"><svg class="ico" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+            <output id="oMin">1</output>
+            <button type="button" id="minInc" aria-label="최소 공유 사양 늘리기"><svg class="ico" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+            <span class="lab" style="padding:0 10px 0 0">개 이상</span>
+        </div>
+        <button type="button" class="btn" id="btnWrite" aria-pressed="true" title="사양에 KEY 로 값을 넣는(바꾸는) PID 도 같이 봅니다"><i class="sw write" style="width:14px"></i>값을 넣는 PID</button>
+        <button type="button" class="btn" id="btnFit" title="전체 보기 (F)">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>전체 보기</button>
+        <button type="button" class="btn" id="btnReload" title="시뮬레이터 결과와 사양 사용처를 DB 에서 다시 읽습니다">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>다시 읽기</button>
+    </div>
+</header>
+
+<main>
+    <div class="stage" id="stage">
+        <canvas id="cv" role="img" aria-label="영업사양 사용처 그래프. 오른쪽 표에서도 같은 사양과 PID 를 고를 수 있습니다"></canvas>
+        <div class="tip" id="tip" hidden></div>
+        <div class="legend">
+            <span><i class="sw root"></i>실행 PID</span>
+            <span><i class="sw spec"></i>사양 (이 PID 가 읽음)</span>
+            <span><i class="sw up"></i>상위 PID</span>
+            <span><i class="sw down"></i>하위 PID</span>
+            <span><i class="sw other"></i>관계 없는 PID</span>
+            <span><i class="sw write"></i>KEY 로 값을 넣음</span>
+            <span class="hint">사양 고리에 가까운 PID 일수록 이 PID 와 같이 쓰는 사양이 많습니다</span>
+        </div>
+        <div class="state" id="state" hidden>
+            <div>
+                <div class="spinner" id="stSpin"></div>
+                <h2 id="stTitle"></h2>
+                <p id="stText"></p>
+                <button type="button" class="btn" id="stRetry" hidden>다시 시도</button>
+            </div>
+        </div>
+    </div>
+    <aside id="side" aria-live="polite"></aside>
+</main>
+
+<script>
+(() => {
+    'use strict';
+
+    const USAGE_API = '/subae/specUsage';
+    const SIM_URL = '/simulateup/pidSimulatorUp';
+    const OTHER_TARGET = 260;     // 관계 없는 PID 가 이 수를 넘지 않게 처음 '공유 n개 이상' 을 정한다
+    const LIST_MAX = 40;
+    // 영향 범위 표 정렬 (Thymeleaf 인라인 표기와 겹치지 않게 이중 대괄호 배열을 쓰지 않는다)
+    const SORTS = [{ k: 'reach', t: '많은 순' }, { k: 'near', t: '상위 / 하위 먼저' }, { k: 'code', t: '코드 순' }];
+
+    const $ = (id) => document.getElementById(id);
+    const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const C = {
+        bg: css('--bg'), grid: css('--bg-grid'), line: css('--line'), text: css('--text'), text2: css('--text-2'), muted: css('--muted'),
+        spec: css('--spec'), up: css('--up'), down: css('--down'), other: css('--other'), write: css('--write'), root: css('--root'),
+    };
+    const REL_COLOR = { up: C.up, down: C.down, other: C.other, self: C.root };
+    const REL_LABEL = { up: '상위', down: '하위', other: '관계 없음', self: '실행 PID' };
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const norm = (v) => String(v == null ? '' : v).trim().toUpperCase();
+    const FONT = '"Pretendard Variable", Pretendard, sans-serif';
+
+    const S = {
+        run: null,               // opener 의 getPidSpecGraph()
+        root: '', project: '',
+        specs: [],               // {code, name, master, users, writers, mine:{cond, ref, ...}, idx, node}
+        pids: new Map(),         // PID -> {pid, name, rel, depth, uses:[{spec, cond, ref, key}]}
+        relCount: {}, truncated: false,
+        masterOnly: true,
+        rels: { up: true, down: true, other: true },
+        minShared: 1, maxShared: 1,
+        showWrite: true,
+        sort: 'reach',
+        vis: [], links: [], visSet: new Set(),
+        sel: null, hover: null,
+        query: '', hits: new Set(),
+        more: '',
+        req: 0,
+    };
+
+    // ---------- opener ----------
+    function readOpener() {
+        try {
+            const op = window.opener;
+            if (op && !op.closed && typeof op.getPidSpecGraph === 'function') return { ok: true, data: op.getPidSpecGraph() };
+        } catch (e) { /* 다른 출처이거나 닫힘 */ }
+        return { ok: false, data: null };
+    }
+
+    async function load(refresh) {
+        const my = ++S.req;
+        const codes = S.run.specs.map((s) => s.code);
+        if (!codes.length) {
+            showState('empty', S.root + ' 가 읽는 사양이 없습니다', S.run.root.javaMethod ? 'JAVA 로 실행되는 PID 라 로직 라인에서 사양을 찾을 수 없습니다.' : '이 PID 로직의 SPEC 칸이나 {코드} 계산식에 사양이 없습니다.');
+            return;
+        }
+        showState('load', S.root + ' 의 사양 ' + codes.length + '개를 쓰는 PID 를 찾는 중', '처음 열 때는 전체 PID 로직을 훑느라 조금 걸릴 수 있습니다.');
+        try {
+            const res = await fetch(USAGE_API, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ pid: S.root, codes, refresh: !!refresh }),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(body.message || ('HTTP ' + res.status));
+            if (my !== S.req) return;
+            build(body);
+            hideState();
+        } catch (e) {
+            if (my !== S.req) return;
+            showState('err', '사양 사용처를 읽지 못했습니다', (e && e.message ? e.message : String(e)) + '. 서버를 재기동하지 않았다면 재기동 후 다시 시도해 주세요.', () => load(refresh));
+        }
+    }
+
+    function build(body) {
+        const mine = new Map(S.run.specs.map((s) => [s.code, s]));
+        S.specs = (body.codes || []).map((c, i) => {
+            const m = mine.get(c.code) || {};
+            return {
+                code: c.code, name: c.name || m.name || '', master: !!c.master, users: c.users || 0, writers: c.writers || 0,
+                mine: m, idx: i, kind: 'spec', pids: [], reach: { up: 0, down: 0, other: 0 },
+                x: 0, y: 0, vx: 0, vy: 0, fx: null, fy: null, r: 8,
+            };
+        });
+        S.pids = new Map();
+        (body.pids || []).forEach((p) => {
+            const node = {
+                pid: p.pid, name: p.name || '', rel: p.rel, depth: p.depth, exists: p.exists !== false, kind: 'pid',
+                uses: (p.uses || []).map((u) => ({ spec: S.specs[u[0]], cond: u[1], ref: u[2], key: u[3] })).filter((u) => u.spec),
+                x: 0, y: 0, vx: 0, vy: 0, fx: null, fy: null, r: 5,
+            };
+            if (node.rel === 'self') return;   // 실행 PID 는 가운데 점
+            S.pids.set(node.pid, node);
+            node.uses.forEach((u) => { u.spec.pids.push({ node, u }); });
+        });
+        S.specs.forEach((s) => s.pids.forEach(({ node, u }) => { if (u.cond || u.ref) s.reach[node.rel]++; }));
+        S.relCount = body.relCount || {};
+        S.truncated = !!body.truncated;
+        // 영업사양이 하나도 없으면 모든 사양으로 시작
+        if (!S.specs.some((s) => s.master)) S.masterOnly = false;
+        S.sel = null; S.hover = null; S.more = '';
+        autoMinShared();
+        computeHits();
+        refresh(true);
+    }
+
+    // 지금 범위의 사양 중 PID 가 공유하는 수
+    const activeSpecs = () => S.specs.filter((s) => !S.masterOnly || s.master);
+    function sharedOf(n) {
+        let k = 0;
+        n.uses.forEach((u) => { if ((!S.masterOnly || u.spec.master) && (S.showWrite || u.cond || u.ref)) k++; });
+        return k;
+    }
+
+    function autoMinShared() {
+        const counts = [];
+        let max = 1;
+        S.pids.forEach((n) => { const k = sharedOf(n); max = Math.max(max, k); if (n.rel === 'other' && k) counts.push(k); });
+        S.maxShared = max;
+        counts.sort((a, b) => b - a);
+        S.minShared = counts.length > OTHER_TARGET ? Math.max(1, counts[OTHER_TARGET - 1] + 1) : 1;
+        if (S.minShared > max) S.minShared = max;
+    }
+
+    // ---------- 보이는 것 ----------
+    function refresh(relayout) {
+        const specs = activeSpecs();
+        const specSet = new Set(specs);
+        const before = S.visSet;
+        const vis = [], links = [];
+        let total = 0;
+        S.pids.forEach((n) => {
+            const k = sharedOf(n);
+            n.shared = k;
+            if (!k) return;
+            total++;
+            if (!S.rels[n.rel]) return;
+            if (n.rel === 'other' && k < S.minShared) return;
+            vis.push(n);
+            n.uses.forEach((u) => {
+                if (!specSet.has(u.spec)) return;
+                const read = u.cond || u.ref;
+                if (!read && !S.showWrite) return;
+                links.push({ s: u.spec, t: n, u, write: !!u.key, read: !!read });
+            });
+        });
+        S.rootNode = S.rootNode || { kind: 'root', pid: S.root, x: 0, y: 0, vx: 0, vy: 0, fx: 0, fy: 0, r: 15 };
+        S.rootNode.pid = S.root;
+        S.vis = [S.rootNode, ...specs, ...vis];
+        S.links = links;
+        S.visSet = new Set(S.vis);
+        if (S.sel && !S.visSet.has(S.sel)) S.sel = null;
+
+        // 크기 : 사양은 쓰는 PID 수, PID 는 공유 사양 수
+        const ringR = ringRadius(specs.length);
+        S.ringR = ringR;
+        specs.forEach((s, i) => {
+            s.r = Math.min(20, 7 + Math.sqrt(s.users) * .55);
+            s.angle = (i / Math.max(1, specs.length)) * Math.PI * 2 - Math.PI / 2;
+            if (!before.has(s) || relayout) { s.x = Math.cos(s.angle) * ringR; s.y = Math.sin(s.angle) * ringR; s.vx = s.vy = 0; }
+        });
+        vis.forEach((n) => {
+            n.r = Math.min(10, 3.8 + n.shared * 1.1);
+            if (before.has(n) && !relayout) return;
+            // 처음 자리 : 쓰는 사양들의 평균 방향, 공유가 많을수록 안쪽
+            let ax = 0, ay = 0;
+            n.uses.forEach((u) => { if (specSet.has(u.spec)) { ax += Math.cos(u.spec.angle); ay += Math.sin(u.spec.angle); } });
+            const a = Math.atan2(ay, ax) + (Math.random() - .5) * .5;
+            const r = targetR(n) + (Math.random() - .5) * 40;
+            n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = n.vy = 0;
+        });
+        // 사양 순서 : 같은 PID 를 많이 공유하는 사양끼리 이웃하도록 한 번 정렬
+        if (relayout) orderSpecs(specs);
+
+        renderHeader(total, vis.length);
+        syncControls();
+        renderSide();
+        if (relayout) { settle(); fit(false); } else heat(.5);
+    }
+
+    const ringRadius = (n) => Math.max(150, n * 16);
+    // 고리 안쪽은 실행 PID 와 사양만 둔다. 다른 PID 는 고리 바깥에, 공유 사양이 많을수록 고리에 가깝게
+    const BAND_IN = 80, BAND_OUT = 300;
+    function targetR(n) {
+        const R = S.ringR || 200;
+        const t = Math.min(1, (n.shared - 1) / Math.max(1, Math.min(S.maxShared, 8) - 1));
+        return R + BAND_IN + (1 - t) * (BAND_OUT - BAND_IN);
+    }
+
+    // 이웃 사양끼리 공유 PID 가 많도록 욕심쟁이 순서 (사양이 적을 때만)
+    function orderSpecs(specs) {
+        if (specs.length < 4 || specs.length > 160) return;
+        const sets = new Map(specs.map((s) => [s, new Set(s.pids.map((p) => p.node))]));
+        const overlap = (a, b) => { let k = 0; const A = sets.get(a), B = sets.get(b); const [x, y] = A.size < B.size ? [A, B] : [B, A]; x.forEach((v) => { if (y.has(v)) k++; }); return k; };
+        const left = new Set(specs);
+        const order = [];
+        let cur = specs.slice().sort((a, b) => b.users - a.users)[0];
+        while (cur) {
+            order.push(cur); left.delete(cur);
+            let best = null, bv = -1;
+            left.forEach((s) => { const v = overlap(cur, s); if (v > bv) { bv = v; best = s; } });
+            cur = best;
+        }
+        const R = S.ringR;
+        order.forEach((s, i) => { s.angle = (i / order.length) * Math.PI * 2 - Math.PI / 2; s.x = Math.cos(s.angle) * R; s.y = Math.sin(s.angle) * R; });
+        S.vis.forEach((n) => {
+            if (n.kind !== 'pid') return;
+            let ax = 0, ay = 0;
+            n.uses.forEach((u) => { if (u.spec.angle !== undefined && S.visSet.has(u.spec)) { ax += Math.cos(u.spec.angle); ay += Math.sin(u.spec.angle); } });
+            const a = Math.atan2(ay, ax) + (Math.random() - .5) * .4, r = targetR(n);
+            n.x = Math.cos(a) * r; n.y = Math.sin(a) * r;
+        });
+    }
+
+    // ---------- 힘 ----------
+    const sim = { alpha: 0, raf: 0 };
+    function tick() {
+        const a = sim.alpha;
+        // 사양 ↔ PID 연결
+        S.links.forEach((l) => {
+            const s = l.s, t = l.t;
+            const dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy) || 1;
+            const f = (d - 50) / d * .02 * a;
+            t.vx -= dx * f; t.vy -= dy * f;
+            s.vx += dx * f * .15; s.vy += dy * f * .15;
+        });
+        // 밀어내기
+        const CELL = 90, grid = new Map(), nodes = S.vis;
+        nodes.forEach((n) => { const k = Math.floor(n.x / CELL) + ',' + Math.floor(n.y / CELL); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(n); });
+        const K = 700 * a;
+        nodes.forEach((n) => {
+            const cx = Math.floor(n.x / CELL), cy = Math.floor(n.y / CELL);
+            for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+                const cell = grid.get(gx + ',' + gy);
+                if (!cell) continue;
+                for (const m of cell) {
+                    if (m === n) continue;
+                    let dx = n.x - m.x, dy = n.y - m.y, d2 = dx * dx + dy * dy;
+                    if (d2 > CELL * CELL) continue;
+                    if (d2 < 1) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = 1; }
+                    const f = K / d2 * .5;
+                    n.vx += dx * f; n.vy += dy * f;
+                    const min = n.r + m.r + 6;
+                    if (d2 < min * min) { const d = Math.sqrt(d2), p = (min - d) / d * .3; n.vx += dx * p; n.vy += dy * p; }
+                }
+            }
+        });
+        // 반지름 : 사양은 고리 위, PID 는 공유 수에 맞는 거리
+        nodes.forEach((n) => {
+            if (n.kind === 'root') return;
+            const d = Math.hypot(n.x, n.y) || 1;
+            const want = n.kind === 'spec' ? S.ringR : targetR(n);
+            const f = (want - d) / d * (n.kind === 'spec' ? .2 : .25) * a;
+            n.vx += n.x * f; n.vy += n.y * f;
+            if (n.kind === 'spec') { n.vx += (Math.cos(n.angle) * S.ringR - n.x) * .05 * a; n.vy += (Math.sin(n.angle) * S.ringR - n.y) * .05 * a; }
+        });
+        const minR = S.ringR + 40;
+        nodes.forEach((n) => {
+            if (n.kind === 'root') { n.x = 0; n.y = 0; return; }
+            if (n.fx != null) { n.x = n.fx; n.y = n.fy; n.vx = n.vy = 0; return; }
+            // 사양은 고리 위 제자리에 고정 (끌 때만 움직임)
+            if (n.kind === 'spec') { n.x = Math.cos(n.angle) * S.ringR; n.y = Math.sin(n.angle) * S.ringR; n.vx = n.vy = 0; return; }
+            n.vx *= .55; n.vy *= .55;
+            n.x += Math.max(-30, Math.min(30, n.vx));
+            n.y += Math.max(-30, Math.min(30, n.vy));
+            // PID 는 고리 안으로 들어오지 않는다
+            const d = Math.hypot(n.x, n.y);
+            if (d < minR) { const s = minR / (d || 1); n.x = (d ? n.x : 1) * s; n.y *= s; }
+        });
+        sim.alpha *= .982;
+    }
+    function heat(a) {
+        sim.alpha = Math.max(sim.alpha, a);
+        if (reduceMotion) { settle(); return; }
+        if (!sim.raf) sim.raf = requestAnimationFrame(loop);
+    }
+    function loop() {
+        sim.raf = 0;
+        if (sim.alpha > .004) { tick(); draw(); sim.raf = requestAnimationFrame(loop); } else draw();
+    }
+    function settle() {
+        sim.alpha = 1;
+        const steps = S.vis.length > 1500 ? 140 : 280;
+        for (let i = 0; i < steps && sim.alpha > .004; i++) tick();
+        sim.alpha = reduceMotion ? 0 : .06;
+        draw();
+        if (!reduceMotion && !sim.raf) sim.raf = requestAnimationFrame(loop);
+    }
+
+    // ---------- 보기 ----------
+    const cv = $('cv'), ctx = cv.getContext('2d');
+    const view = { k: 1, x: 0, y: 0, w: 0, h: 0, dpr: 1 };
+    function resize() {
+        const r = $('stage').getBoundingClientRect();
+        view.dpr = window.devicePixelRatio || 1;
+        view.w = r.width; view.h = r.height;
+        cv.width = Math.round(r.width * view.dpr); cv.height = Math.round(r.height * view.dpr);
+        draw();
+    }
+    const toScreen = (x, y) => { const sx = x * view.k + view.x, sy = y * view.k + view.y; return [sx, sy]; };
+    const toWorld = (sx, sy) => { const x = (sx - view.x) / view.k, y = (sy - view.y) / view.k; return [x, y]; };
+
+    function animateTo(target, ms) {
+        if (reduceMotion) { Object.assign(view, target); draw(); return; }
+        const from = { k: view.k, x: view.x, y: view.y }, t0 = performance.now();
+        const step = (now) => {
+            const p = Math.max(0, Math.min(1, (now - t0) / ms)), e = 1 - Math.pow(1 - p, 3);
+            view.k = from.k + (target.k - from.k) * e; view.x = from.x + (target.x - from.x) * e; view.y = from.y + (target.y - from.y) * e;
+            draw();
+            if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+    }
+    function fit(animate) {
+        if (!S.vis.length || !view.w) return;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        S.vis.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); });
+        const padX = 110, padY = 60, legend = 46;
+        const k = Math.max(.08, Math.min(1.6, Math.min((view.w - padX * 2) / Math.max(1, x1 - x0), (view.h - padY * 2 - legend) / Math.max(1, y1 - y0))));
+        const target = { k, x: view.w / 2 - (x0 + x1) / 2 * k, y: (view.h - legend) / 2 - (y0 + y1) / 2 * k };
+        if (animate) animateTo(target, 380); else { Object.assign(view, target); draw(); }
+    }
+    function centerOn(n) {
+        const k = Math.max(view.k, .9);
+        animateTo({ k, x: view.w / 2 - n.x * k, y: (view.h - 46) / 2 - n.y * k }, 340);
+    }
+
+    // 고른 것과 이어진 것
+    function focusSet() {
+        const f = S.hover || S.sel;
+        if (!f) return null;
+        const set = new Set([f, S.rootNode]);
+        if (f.kind === 'spec') S.links.forEach((l) => { if (l.s === f) set.add(l.t); });
+        else if (f.kind === 'pid') S.links.forEach((l) => { if (l.t === f) set.add(l.s); });
+        else S.vis.forEach((n) => { if (n.kind === 'spec') set.add(n); });
+        return set;
+    }
+
+    function drawDiamond(x, y, r) {
+        ctx.beginPath();
+        ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath();
+    }
+
+    function draw() {
+        const W = view.w, H = view.h, dpr = view.dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+        const gs = 32 * view.k;
+        if (gs > 9) {
+            ctx.fillStyle = C.grid;
+            const ox = ((view.x % gs) + gs) % gs, oy = ((view.y % gs) + gs) % gs;
+            for (let x = ox; x < W; x += gs) for (let y = oy; y < H; y += gs) ctx.fillRect(x - .75, y - .75, 1.5, 1.5);
+        }
+        if (!S.vis.length) return;
+
+        const fs = focusSet();
+        const searching = S.query.length > 0;
+        const hit = S.hits;
+        const lw = (w) => w / Math.max(.6, view.k);
+
+        ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
+        // 안내 고리 : 사양 고리, 공유 1개 PID 고리
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = 'rgba(183,164,255,.16)'; ctx.lineWidth = lw(1);
+        ctx.setLineDash([2 / view.k, 6 / view.k]);
+        ctx.beginPath(); ctx.arc(0, 0, S.ringR, 0, Math.PI * 2); ctx.stroke();
+        // 공유 수 눈금 (고리에 가까울수록 공유가 많음)
+        ctx.strokeStyle = 'rgba(142,162,192,.12)';
+        ctx.beginPath(); ctx.arc(0, 0, S.ringR + BAND_IN, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, S.ringR + BAND_OUT, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 실행 PID → 사양 살
+        S.vis.forEach((n) => {
+            if (n.kind !== 'spec') return;
+            const on = !fs || fs.has(n);
+            ctx.globalAlpha = on ? (fs ? .7 : .28) : .05;
+            ctx.strokeStyle = C.spec; ctx.lineWidth = lw(1.2);
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(n.x, n.y); ctx.stroke();
+        });
+        // 사양 → PID
+        S.links.forEach((l) => {
+            const on = fs && fs.has(l.s) && fs.has(l.t) && (fs.has(S.hover || S.sel) && (l.s === (S.hover || S.sel) || l.t === (S.hover || S.sel)));
+            const dim = (fs && !on) || (searching && !(hit.has(l.s) || hit.has(l.t)));
+            const col = l.read ? REL_COLOR[l.t.rel] : C.write;
+            ctx.globalAlpha = dim ? .04 : on ? .9 : (l.t.rel === 'other' ? .07 : .22);
+            ctx.strokeStyle = col;
+            ctx.lineWidth = lw(on ? 1.6 : 1);
+            if (l.write) { ctx.strokeStyle = C.write; ctx.setLineDash([4 / view.k, 3 / view.k]); }
+            ctx.beginPath(); ctx.moveTo(l.s.x, l.s.y); ctx.lineTo(l.t.x, l.t.y); ctx.stroke();
+            ctx.setLineDash([]);
+        });
+
+        // 점
+        S.vis.forEach((n) => {
+            const on = !fs || fs.has(n);
+            const matched = !searching || hit.has(n);
+            ctx.globalAlpha = on && matched ? 1 : .13;
+            if (n.kind === 'root') {
+                ctx.fillStyle = 'rgba(255,255,255,.12)';
+                ctx.beginPath(); ctx.arc(0, 0, n.r + 9, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = C.root;
+                ctx.beginPath(); ctx.arc(0, 0, n.r, 0, Math.PI * 2); ctx.fill();
+                return;
+            }
+            if (n.kind === 'spec') {
+                if (n === S.sel) { ctx.strokeStyle = C.spec; ctx.lineWidth = lw(2); drawDiamond(n.x, n.y, n.r + 6 / Math.max(.5, view.k)); ctx.stroke(); }
+                drawDiamond(n.x, n.y, n.r);
+                ctx.fillStyle = n.master ? C.spec : C.bg; ctx.fill();
+                if (!n.master) { ctx.strokeStyle = C.spec; ctx.lineWidth = lw(2); ctx.stroke(); }
+                return;
+            }
+            const col = REL_COLOR[n.rel];
+            if (n.rel === 'other' && !fs && !searching) ctx.globalAlpha = .7;
+            if (n === S.sel) { ctx.strokeStyle = col; ctx.lineWidth = lw(2); ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 5 / Math.max(.5, view.k), 0, Math.PI * 2); ctx.stroke(); }
+            ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+            ctx.fillStyle = col; ctx.fill();
+            if (n.uses.some((u) => u.key && S.visSet.has(u.spec))) { ctx.strokeStyle = C.write; ctx.lineWidth = lw(1.6); ctx.stroke(); }
+        });
+
+        // 글자 : 중요도 순, 겹치면 건너뜀
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        const focus = S.hover || S.sel;
+        const rank = (n) => (n.kind === 'root' || n === focus ? 0 : hit.has(n) ? 1 : n.kind === 'spec' ? 2 : fs && fs.has(n) ? 3 : 10 - Math.min(6, n.shared));
+        const placed = [];
+        S.vis.slice().sort((a, b) => rank(a) - rank(b)).forEach((n) => {
+            const on = !fs || fs.has(n);
+            const matched = searching && hit.has(n);
+            // 평소에는 상위 / 하위 PID 이름만, 관계 없는 PID 는 확대했을 때만
+            const zoomOk = n.rel === 'other' ? view.k >= 1.2 : view.k >= .45;
+            const show = n.kind !== 'pid' || n === focus || matched || (fs && on) || (!fs && !searching && zoomOk);
+            if (!show) return;
+            if (searching && !matched && n.kind === 'pid') return;
+            const [sx, sy] = toScreen(n.x, n.y);
+            if (sx < -120 || sx > W + 120 || sy < -40 || sy > H + 40) return;
+            const big = n.kind === 'root' || n === focus;
+            ctx.font = (big ? '700 13px ' : n.kind === 'spec' ? '700 11.5px ' : '600 11px ') + FONT;
+            const label = n.kind === 'spec' ? n.code : n.pid;
+            const w = ctx.measureText(label).width;
+            const ty = sy + n.r * view.k + 5;
+            const sub = big && n.name ? n.name : '';
+            const box = { x0: sx - w / 2 - 4, x1: sx + w / 2 + 4, y0: ty - 2, y1: ty + (sub ? 34 : 16) };
+            if (rank(n) > 1 && placed.some((b) => b.x0 < box.x1 && box.x0 < b.x1 && b.y0 < box.y1 && box.y0 < b.y1)) return;
+            placed.push(box);
+            ctx.globalAlpha = fs && !on ? .3 : 1;
+            ctx.fillStyle = 'rgba(15,27,46,.8)';
+            ctx.fillRect(box.x0 + 1, ty - 1, w + 6, 16);
+            ctx.fillStyle = n.kind === 'spec' ? C.spec : big || matched ? '#fff' : C.text2;
+            ctx.fillText(label, sx, ty);
+            if (sub) {
+                ctx.font = '400 11.5px ' + FONT; ctx.fillStyle = C.muted;
+                ctx.fillText(sub.length > 26 ? sub.slice(0, 25) + '…' : sub, sx, ty + 18);
+            }
+        });
+        ctx.globalAlpha = 1;
+    }
+
+    // ---------- 마우스 ----------
+    let drag = null;
+    function pick(sx, sy) {
+        const [x, y] = toWorld(sx, sy);
+        let best = null, bd = Infinity;
+        for (const n of S.vis) {
+            const d = Math.hypot(n.x - x, n.y - y);
+            if (d < n.r + 5 / view.k && d < bd) { bd = d; best = n; }
+        }
+        return best;
+    }
+    const local = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener('pointerdown', (e) => {
+        const [sx, sy] = local(e);
+        cv.setPointerCapture(e.pointerId);
+        drag = { n: pick(sx, sy), sx, sy, vx: view.x, vy: view.y, moved: false };
+        cv.classList.add('dragging');
+    });
+    cv.addEventListener('pointermove', (e) => {
+        const [sx, sy] = local(e);
+        if (drag) {
+            if (Math.hypot(sx - drag.sx, sy - drag.sy) > 3) drag.moved = true;
+            if (!drag.moved) return;
+            hideTip();
+            if (drag.n && drag.n.kind !== 'root') { const [x, y] = toWorld(sx, sy); drag.n.fx = x; drag.n.fy = y; heat(.2); }
+            else { view.x = drag.vx + sx - drag.sx; view.y = drag.vy + sy - drag.sy; draw(); }
+            return;
+        }
+        const n = pick(sx, sy);
+        cv.classList.toggle('over-node', !!n);
+        if (n !== S.hover) { S.hover = n; draw(); }
+        if (n) showTip(n, sx, sy); else hideTip();
+    });
+    const endDrag = () => {
+        if (!drag) return;
+        const d = drag; drag = null;
+        cv.classList.remove('dragging');
+        if (d.n && d.n.kind !== 'root') { d.n.fx = d.n.fy = null; heat(.12); }
+        if (!d.moved) select(d.n && d.n.kind !== 'root' ? d.n : null, false);
+    };
+    cv.addEventListener('pointerup', endDrag);
+    cv.addEventListener('pointercancel', endDrag);
+    cv.addEventListener('pointerleave', () => { if (!drag && S.hover) { S.hover = null; hideTip(); draw(); } });
+    cv.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const [sx, sy] = local(e);
+        const k = Math.max(.06, Math.min(4, view.k * Math.exp(-e.deltaY * .0015)));
+        view.x = sx - (sx - view.x) * (k / view.k); view.y = sy - (sy - view.y) * (k / view.k); view.k = k;
+        draw();
+    }, { passive: false });
+
+    function showTip(n, sx, sy) {
+        const t = $('tip');
+        let h;
+        if (n.kind === 'root') h = `<b>${esc(S.root)}</b><div class="t2">${esc(S.run.root.name || '')}</div><div class="t3">사양 ${activeSpecs().length}개를 읽습니다</div>`;
+        else if (n.kind === 'spec') {
+            const v = valueOf(n);
+            h = `<b>${esc(n.code)}</b>${n.name ? `<div class="t2">${esc(n.name)}</div>` : ''}`
+                + (v ? `<div class="t2">이번 값 ${esc(v)}</div>` : '')
+                + `<div class="t3">읽는 PID ${n.users.toLocaleString()}개, 값을 넣는 PID ${n.writers.toLocaleString()}개</div>`;
+        } else {
+            h = `<b>${esc(n.pid)}</b>${n.name ? `<div class="t2">${esc(n.name)}</div>` : ''}`
+                + `<div class="t3">${relText(n)}, 같이 쓰는 사양 ${n.shared}개</div>`;
+        }
+        t.innerHTML = h;
+        t.hidden = false;
+        t.style.left = Math.min(view.w - t.offsetWidth - 8, sx + 14) + 'px';
+        t.style.top = Math.min(view.h - t.offsetHeight - 8, sy + 14) + 'px';
+    }
+    function hideTip() { $('tip').hidden = true; }
+
+    const relText = (n) => (n.rel === 'up' ? '상위 ' + n.depth + '단계' : n.rel === 'down' ? '하위 ' + n.depth + '단계' : '호출 관계 없음');
+    function valueOf(s) {
+        const m = s.mine || {};
+        const v = m.finalValue != null && m.finalValue !== '' ? m.finalValue : m.baseValue;
+        return v == null ? '' : String(v);
+    }
+
+    // ---------- 고르기 ----------
+    function select(n, center) {
+        S.sel = n || null;
+        S.more = '';
+        draw();
+        renderSide();
+        if (n && center) centerOn(n);
+    }
+    function selectByKey(kind, key) {
+        if (kind === 'spec') {
+            const s = S.specs.find((x) => x.code === key);
+            if (!s) return;
+            if (S.masterOnly && !s.master) { S.masterOnly = false; refresh(false); }
+            return select(s, true);
+        }
+        const n = S.pids.get(key);
+        if (!n) return;
+        let changed = false;
+        if (!S.rels[n.rel]) { S.rels[n.rel] = true; changed = true; }
+        if (n.rel === 'other' && sharedOf(n) < S.minShared) { S.minShared = Math.max(1, sharedOf(n)); changed = true; }
+        if (!sharedOf(n) && S.masterOnly) { S.masterOnly = false; changed = true; }
+        if (changed) refresh(false);
+        select(S.visSet.has(n) ? n : null, true);
+        if (!S.visSet.has(n)) renderPidPanel(n);
+    }
+
+    // ---------- 머리 / 조작 ----------
+    function renderHeader(total, visCount) {
+        $('hPid').textContent = S.root;
+        $('hName').textContent = S.run.root.name || '';
+        $('cSpec').textContent = activeSpecs().length;
+        $('cPid').textContent = total.toLocaleString() + (S.truncated ? '+' : '');
+        $('cVis').textContent = visCount.toLocaleString();
+        document.title = S.root + ' 영업사양 Graphify';
+    }
+    function syncControls() {
+        $('btnMaster').setAttribute('aria-pressed', String(S.masterOnly));
+        $('btnAllSpec').setAttribute('aria-pressed', String(!S.masterOnly));
+        $('btnMaster').disabled = !S.specs.some((s) => s.master);
+        document.querySelectorAll('[data-rel]').forEach((b) => b.setAttribute('aria-pressed', String(!!S.rels[b.dataset.rel])));
+        $('btnWrite').setAttribute('aria-pressed', String(S.showWrite));
+        $('oMin').textContent = S.minShared;
+        $('minDec').disabled = S.minShared <= 1;
+        $('minInc').disabled = S.minShared >= S.maxShared;
+    }
+
+    // ---------- 오른쪽 ----------
+    function pidItem(n, extra) {
+        return `<li><button type="button" data-pid="${esc(n.pid)}" title="${esc(n.name)}"><span class="dot ${n.rel}" aria-hidden="true"></span>`
+            + `<span class="p">${esc(n.pid)}<small>${esc(n.name)}</small></span><span class="n">${extra || ''}</span></button></li>`;
+    }
+    const useText = (u) => [u.cond ? '조건 ' + u.cond : '', u.ref ? '참조 ' + u.ref : '', u.key ? '<span class="w">KEY ' + u.key + '</span>' : ''].filter(Boolean).join(', ');
+
+    function listMore(items, key) {
+        const open = S.more === key;
+        const shown = open ? items : items.slice(0, LIST_MAX);
+        return `<ul class="plist">${shown.join('')}</ul>`
+            + (items.length > LIST_MAX ? `<button type="button" class="more" data-more="${key}">${open ? '접기' : '나머지 ' + (items.length - LIST_MAX).toLocaleString() + '개 더 보기'}</button>` : '');
+    }
+
+    function renderSide() {
+        const side = $('side');
+        if (!S.specs.length) { side.innerHTML = ''; return; }
+        const n = S.sel;
+        if (!n) return renderOverview();
+        if (n.kind === 'spec') return renderSpecPanel(n);
+        return renderPidPanel(n);
+    }
+
+    function renderOverview() {
+        const specs = activeSpecs().slice();
+        const reachOf = (s) => s.reach.up + s.reach.down + s.reach.other;
+        if (S.sort === 'reach') specs.sort((a, b) => reachOf(b) - reachOf(a) || a.code.localeCompare(b.code));
+        else if (S.sort === 'near') specs.sort((a, b) => (b.reach.up + b.reach.down) - (a.reach.up + a.reach.down) || reachOf(b) - reachOf(a));
+        else specs.sort((a, b) => a.code.localeCompare(b.code));
+        const max = Math.max(1, ...specs.map(reachOf));
+        const src = S.run.source === 'run' ? '이번 실행 기준' : '결과 라인 기준';
+        let h = `<div class="sec head"><div class="big">${esc(S.root)}</div>${S.run.root.name ? `<div class="name">${esc(S.run.root.name)}</div>` : ''}`
+            + `<span class="tag self">사양 ${specs.length}개를 읽음 (${src})</span></div>`;
+        h += `<div class="sec"><h3><span class="grow">사양마다 그 사양을 읽는 PID</span><span class="sort" role="group" aria-label="정렬">`
+            + SORTS.map((o) => `<button type="button" data-sort="${o.k}" aria-pressed="${S.sort === o.k}">${o.t}</button>`).join('')
+            + `</span></h3><div class="reach">`;
+        specs.forEach((s) => {
+            const tot = reachOf(s);
+            const v = valueOf(s);
+            const seg = (k) => (s.reach[k] ? `<i class="${k}" style="width:${s.reach[k] / max * 100}%"></i>` : '');
+            h += `<button type="button" data-spec="${esc(s.code)}" class="${s.master ? '' : 'internal'}" title="상위 ${s.reach.up}, 하위 ${s.reach.down}, 관계 없음 ${s.reach.other}">`
+                + `<span class="code">${esc(s.code)}${v ? ` = <em>${esc(v)}</em>` : ''}<small>${esc(s.name || (s.master ? '' : '영업사양 아님'))}</small></span>`
+                + `<span class="stack">${seg('up')}${seg('down')}${seg('other')}</span><span class="n">${tot.toLocaleString()}</span></button>`;
+        });
+        h += '</div><p class="note">막대 색은 읽는 PID 의 관계입니다 (호박색 상위, 하늘색 하위, 회색 관계 없음). 사용처는 각 PID 최신 버전 로직의 SPEC 칸과 {코드} 계산식을 조건과 무관하게 본 것입니다.</p>';
+        if (S.truncated) h += '<p class="note">사용하는 PID 가 너무 많아 상위 / 하위와 공유가 많은 PID 부터 4,000개만 읽었습니다.</p>';
+        h += '</div>';
+        $('side').innerHTML = h;
+    }
+
+    function renderSpecPanel(s) {
+        const v = valueOf(s), m = s.mine || {};
+        let h = `<div class="sec head"><div class="big spec">${esc(s.code)}</div>${s.name ? `<div class="name">${esc(s.name)}</div>` : ''}`
+            + `<span class="tag spec">${s.master ? '영업사양' : '영업사양 아님 (PID 결과값 등)'}</span></div>`;
+        const facts = [];
+        if (v) facts.push(['이번 값', `<span class="val">${esc(v)}</span>`]);
+        if (m.baseValue != null && m.finalValue != null && String(m.baseValue) !== String(m.finalValue)) facts.push(['실행 전 값', esc(m.baseValue)]);
+        facts.push([esc(S.root) + ' 에서', [m.cond ? '조건 ' + m.cond + '줄' : '', m.ref ? '참조 ' + m.ref + '줄' : '', m.write ? 'KEY ' + m.write + '줄' : ''].filter(Boolean).join(', ') || '-']);
+        facts.push(['읽는 PID', s.users.toLocaleString() + '개']);
+        facts.push(['값을 넣는 PID', s.writers.toLocaleString() + '개']);
+        h += `<div class="sec"><dl class="facts">${facts.map((f) => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('')}</dl></div>`;
+        h += `<div class="sec actions"><button type="button" class="btn" data-act="clear">선택 해제</button></div>`;
+
+        const readers = s.pids.filter((p) => p.u.cond || p.u.ref);
+        const writers = s.pids.filter((p) => p.u.key);
+        h += '<div class="sec"><h3>이 사양을 읽는 PID</h3>';
+        if (!readers.length) h += '<p class="empty-note">다른 PID 는 이 사양을 읽지 않습니다.</p>';
+        ['up', 'down', 'other'].forEach((rel) => {
+            const list = readers.filter((p) => p.node.rel === rel).sort((a, b) => (a.node.depth - b.node.depth) || a.node.pid.localeCompare(b.node.pid));
+            if (!list.length) return;
+            h += `<div class="group-h"><i class="sw ${rel}"></i>${REL_LABEL[rel]} ${list.length.toLocaleString()}개</div>`
+                + listMore(list.map((p) => pidItem(p.node, useText(p.u))), 'r' + rel);
+        });
+        h += '</div>';
+        if (writers.length) {
+            h += `<div class="sec"><h3>이 사양에 KEY 로 값을 넣는 PID ${writers.length.toLocaleString()}개</h3>`
+                + listMore(writers.sort((a, b) => a.node.pid.localeCompare(b.node.pid)).map((p) => pidItem(p.node, `<span class="w">KEY ${p.u.key}</span> ${REL_LABEL[p.node.rel]}`)), 'w') + '</div>';
+        }
+        $('side').innerHTML = h;
+    }
+
+    function renderPidPanel(n) {
+        const tagCls = n.rel;
+        let h = `<div class="sec head"><div class="big">${esc(n.pid)}</div>${n.name ? `<div class="name">${esc(n.name)}</div>` : ''}`
+            + `<span class="tag ${tagCls}">${relText(n)}</span></div>`;
+        h += '<div class="sec actions">';
+        if (S.project && n.exists) h += `<button type="button" class="btn primary" data-act="sim" data-target="${esc(n.pid)}">시뮬레이터에서 실행</button>`;
+        h += `<button type="button" class="btn" data-act="clear">선택 해제</button></div>`;
+        const uses = n.uses.slice().sort((a, b) => (b.spec.master - a.spec.master) || a.spec.code.localeCompare(b.spec.code));
+        h += `<div class="sec"><h3>${esc(S.root)} 와 같이 쓰는 사양 ${uses.length}개</h3><ul class="plist">`
+            + uses.map((u) => `<li><button type="button" data-spec="${esc(u.spec.code)}"><span class="dot spec" aria-hidden="true"></span>`
+                + `<span class="p">${esc(u.spec.code)}<small>${esc(u.spec.name)}</small></span><span class="n">${useText(u)}</span></button></li>`).join('')
+            + '</ul><p class="note">조건은 SPEC 칸에 쓴 줄 수, 참조는 {코드} 계산식으로 읽은 줄 수, KEY 는 값을 넣는 줄 수입니다.</p></div>';
+        $('side').innerHTML = h;
+    }
+
+    $('side').addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.spec) return selectByKey('spec', b.dataset.spec);
+        if (b.dataset.pid) return selectByKey('pid', b.dataset.pid);
+        if (b.dataset.sort) { S.sort = b.dataset.sort; return renderOverview(); }
+        if (b.dataset.more) { S.more = S.more === b.dataset.more ? '' : b.dataset.more; return renderSide(); }
+        if (b.dataset.act === 'clear') return select(null);
+        if (b.dataset.act === 'sim') window.open(SIM_URL + '?' + new URLSearchParams({ project: S.project, pid: b.dataset.target }), '_blank');
+    });
+
+    // ---------- 찾기 ----------
+    function computeHits() {
+        S.hits = new Set();
+        const q = S.query.toUpperCase();
+        if (!q) return;
+        S.specs.forEach((s) => { if (s.code.includes(q) || (s.name && s.name.toUpperCase().includes(q))) S.hits.add(s); });
+        S.pids.forEach((n) => { if (n.pid.includes(q) || (n.name && n.name.toUpperCase().includes(q))) S.hits.add(n); });
+    }
+    $('q').addEventListener('input', () => { S.query = $('q').value.trim(); computeHits(); draw(); });
+    $('q').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            const first = S.vis.find((n) => S.hits.has(n)) || Array.from(S.hits)[0];
+            if (first) selectByKey(first.kind, first.kind === 'spec' ? first.code : first.pid);
+        }
+        if (e.key === 'Escape') { $('q').value = ''; S.query = ''; computeHits(); draw(); $('q').blur(); }
+    });
+
+    // ---------- 단추 ----------
+    $('btnMaster').addEventListener('click', () => { if (S.masterOnly) return; S.masterOnly = true; autoMinShared(); refresh(true); });
+    $('btnAllSpec').addEventListener('click', () => { if (!S.masterOnly) return; S.masterOnly = false; autoMinShared(); refresh(true); });
+    document.querySelectorAll('[data-rel]').forEach((b) => b.addEventListener('click', () => { S.rels[b.dataset.rel] = !S.rels[b.dataset.rel]; refresh(false); }));
+    $('minDec').addEventListener('click', () => { S.minShared = Math.max(1, S.minShared - 1); refresh(false); });
+    $('minInc').addEventListener('click', () => { S.minShared = Math.min(S.maxShared, S.minShared + 1); refresh(false); });
+    $('btnWrite').addEventListener('click', () => { S.showWrite = !S.showWrite; refresh(false); });
+    $('btnFit').addEventListener('click', () => fit(true));
+    $('btnReload').addEventListener('click', () => start(true));
+    document.addEventListener('keydown', (e) => {
+        if (e.target.closest('input')) return;
+        if (e.key === '/') { e.preventDefault(); $('q').focus(); }
+        else if (e.key === 'f' || e.key === 'F') fit(true);
+        else if (e.key === 'Escape' && S.sel) select(null);
+    });
+
+    // ---------- 상태 ----------
+    function showState(kind, title, text, retry) {
+        $('state').hidden = false;
+        $('stSpin').hidden = kind !== 'load';
+        $('stTitle').textContent = title;
+        $('stTitle').className = kind === 'err' ? 'err' : '';
+        $('stText').textContent = text;
+        $('stRetry').hidden = !retry;
+        $('stRetry').onclick = retry || null;
+    }
+    function hideState() { $('state').hidden = true; }
+
+    function start(refreshDb) {
+        const res = readOpener();
+        if (!res.ok) { showState('empty', '시뮬레이터 화면을 찾을 수 없습니다', '이 화면은 PID 실행 시뮬레이터의 [영업사양 Graphify] 단추로 열어야 합니다. 시뮬레이터 창이 닫혔다면 다시 열어 주세요.'); return; }
+        if (!res.data) { showState('empty', '실행 결과가 없습니다', '시뮬레이터에서 PID 를 실행하면 그 PID 가 쓰는 사양의 사용처를 보여줍니다.'); return; }
+        S.run = res.data;
+        S.root = norm(res.data.root.pid);
+        S.project = res.data.project || '';
+        S.rootNode = null;
+        load(refreshDb);
+    }
+    // 시뮬레이터가 다시 실행하면 호출한다
+    window.syncFromOpener = () => start(false);
+
+    new ResizeObserver(resize).observe($('stage'));
+    resize();
+    start(false);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1087 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PID Graphify</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+    <style>
+        /* ===== 토큰 : 청사진(blueprint) 남색 바탕 위에 호출 방향을 두 색으로 =====
+           상위(이 PID 를 부르는 쪽) = 호박색, 하위(이 PID 가 부르는 쪽) = 하늘색, 실행 PID = 흰색
+           이번 실행에서 실제로 호출된 PID 는 속이 찬 점, 로직에만 적혀 있는 PID 는 속이 빈 고리 */
+        :root {
+            --bg: #0f1b2e;
+            --bg-grid: #1a2a44;
+            --panel: #13223a;
+            --panel-2: #182a46;
+            --line: #263b5e;
+            --line-strong: #35507a;
+            --text: #e8eef8;
+            --text-2: #b9c7dc;
+            --muted: #8ea2c0;
+            --up: #f5b54a;
+            --up-soft: rgba(245, 181, 74, .14);
+            --down: #5cc8f5;
+            --down-soft: rgba(92, 200, 245, .14);
+            --root: #ffffff;
+            --err: #f87171;
+            --focus: #9cd8ff;
+            --radius-s: 6px;
+            --radius-m: 10px;
+        }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        html, body { height: 100%; margin: 0; }
+        body {
+            background: var(--bg); color: var(--text);
+            font: 400 13px/1.5 "Pretendard Variable", Pretendard, -apple-system, "Malgun Gothic", sans-serif;
+            font-variant-numeric: tabular-nums;
+            display: grid; grid-template-rows: auto 1fr; overflow: hidden;
+        }
+        button, input { font: inherit; color: inherit; }
+        button { cursor: pointer; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+        /* ===== 머리 ===== */
+        header {
+            display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap;
+            padding: 10px 16px; border-bottom: 1px solid var(--line); background: #0c1626;
+        }
+        .brand { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+        .brand h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+        .brand h1 span { font-weight: 400; color: var(--muted); margin-left: 6px; font-size: 13px; }
+        .focus-pid { font-size: 15px; font-weight: 700; color: var(--root); white-space: nowrap; }
+        .focus-name { color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
+        .counts { display: flex; gap: 14px; color: var(--muted); font-size: 12.5px; }
+        .counts b { color: var(--text); font-weight: 700; margin-left: 3px; }
+        .counts .c-up b { color: var(--up); }
+        .counts .c-down b { color: var(--down); }
+        .controls { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+        .search { position: relative; }
+        .search input {
+            width: 200px; height: 32px; padding: 0 10px 0 30px; border-radius: var(--radius-s);
+            background: var(--panel); border: 1px solid var(--line); outline: none;
+        }
+        .search input:focus { border-color: var(--focus); }
+        .search input::placeholder { color: var(--muted); }
+        .search .ico { position: absolute; left: 9px; top: 8px; color: var(--muted); }
+
+        .stepper { display: inline-flex; align-items: center; height: 32px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel); }
+        .stepper .lab { padding: 0 4px 0 10px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+        .stepper .lab i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+        .stepper button { width: 26px; height: 30px; border: 0; background: transparent; color: var(--text-2); display: grid; place-items: center; }
+        .stepper button:hover:not(:disabled) { color: #fff; }
+        .stepper button:disabled { opacity: .35; cursor: default; }
+        .stepper output { min-width: 34px; text-align: center; font-weight: 700; font-size: 12.5px; }
+
+        .btn {
+            display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
+            border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--panel); color: var(--text-2); font-size: 12.5px; white-space: nowrap;
+        }
+        .btn:hover:not(:disabled) { color: #fff; border-color: var(--line-strong); }
+        .btn[aria-pressed="true"] { background: #1f3558; border-color: #4a6a99; color: #fff; }
+        .btn:disabled { opacity: .45; cursor: default; }
+
+        /* ===== 본문 : 그래프 + 오른쪽 정보 ===== */
+        main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+        .stage { position: relative; min-width: 0; overflow: hidden; }
+        canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+        canvas.dragging { cursor: grabbing; }
+        canvas.over-node { cursor: pointer; }
+
+        .legend {
+            position: absolute; left: 14px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 6px 16px;
+            padding: 8px 12px; border-radius: var(--radius-m); background: rgba(12, 22, 38, .86); border: 1px solid var(--line);
+            color: var(--text-2); font-size: 12px; max-width: calc(100% - 28px);
+        }
+        .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+        .sw { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+        .sw.root { background: var(--root); box-shadow: 0 0 0 3px rgba(255,255,255,.18); }
+        .sw.up { background: var(--up); }
+        .sw.down { background: var(--down); }
+        .sw.hollow { background: transparent; border: 2px solid var(--muted); }
+        .sw.err { background: transparent; border: 2px solid var(--err); }
+        .legend .hint { color: var(--muted); }
+
+        .tip {
+            position: absolute; pointer-events: none; z-index: 3; max-width: 280px;
+            padding: 7px 10px; border-radius: var(--radius-s); background: #091222; border: 1px solid var(--line-strong);
+            font-size: 12px; line-height: 1.45; box-shadow: 0 6px 20px rgba(0,0,0,.35);
+        }
+        .tip b { font-size: 13px; }
+        .tip .t-name { color: var(--text-2); }
+        .tip .t-rel { color: var(--muted); }
+
+        .state {
+            position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px;
+            background: var(--bg);
+        }
+        .state h2 { margin: 0 0 6px; font-size: 16px; }
+        .state p { margin: 0 0 14px; color: var(--text-2); max-width: 46ch; }
+        .state .err { color: var(--err); }
+        .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--down); animation: spin .8s linear infinite; margin: 0 auto 12px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ===== 오른쪽 정보 ===== */
+        aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; min-height: 0; }
+        .sec { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+        .sec:last-child { border-bottom: 0; }
+        .sec h3 { margin: 0 0 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+        .node-head .pid { font-size: 22px; font-weight: 800; letter-spacing: -.01em; word-break: break-all; }
+        .node-head .name { color: var(--text-2); margin-top: 2px; }
+        .rel-tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+        .rel-tag.up { background: var(--up-soft); color: var(--up); }
+        .rel-tag.down { background: var(--down-soft); color: var(--down); }
+        .rel-tag.root { background: rgba(255,255,255,.1); color: #fff; }
+        dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; }
+        dl.facts dt { color: var(--muted); }
+        dl.facts dd { margin: 0; }
+        dl.facts .err { color: var(--err); }
+        .path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+        .path .sep { color: var(--muted); }
+        .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .actions .btn.primary { background: #1f5f8b; border-color: #2f7fb5; color: #fff; }
+        .actions .btn.primary:hover { background: #24709f; }
+
+        .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+        .plist button {
+            width: 100%; display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px; text-align: left;
+            padding: 5px 8px; border: 0; border-radius: var(--radius-s); background: transparent;
+        }
+        .plist button:hover { background: var(--panel-2); }
+        .plist .dot { width: 8px; height: 8px; border-radius: 50%; }
+        .plist .dot.up { background: var(--up); }
+        .plist .dot.down { background: var(--down); }
+        .plist .dot.root { background: var(--root); }
+        .plist .dot.idle { background: transparent; border: 1.5px solid var(--muted); }
+        .plist .p { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .plist .p small { font-weight: 400; color: var(--muted); margin-left: 6px; }
+        .plist .n { color: var(--muted); font-size: 11.5px; }
+        .more { margin-top: 6px; border: 0; background: transparent; color: var(--down); padding: 2px 8px; font-size: 12px; }
+        .empty-note { color: var(--muted); margin: 0; }
+
+        /* 단계별 개요 (아무것도 고르지 않았을 때) */
+        .bands { display: grid; gap: 4px; }
+        .band-row {
+            display: grid; grid-template-columns: 82px 1fr 40px; align-items: center; gap: 10px;
+            width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-s); background: transparent; text-align: left;
+        }
+        .band-row:hover { background: var(--panel-2); }
+        .band-row .bl { color: var(--text-2); font-size: 12.5px; }
+        .band-row .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+        .band-row .bar i { display: block; height: 100%; border-radius: 4px; }
+        .band-row.up .bar i { background: var(--up); }
+        .band-row.down .bar i { background: var(--down); }
+        .band-row.root .bar i { background: var(--root); }
+        .band-row .bn { text-align: right; font-weight: 700; }
+        .band-row[aria-expanded="true"] { background: var(--panel-2); }
+        .band-list { padding: 4px 0 8px 18px; }
+        .note { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+        @media (max-width: 900px) {
+            body { overflow: auto; }
+            main { grid-template-columns: 1fr; grid-template-rows: 60vh auto; }
+            aside { border-left: 0; border-top: 1px solid var(--line); }
+            .controls { margin-left: 0; }
+            .search input { width: 160px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .spinner { animation-duration: 2s; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">
+        <h1>Graphify<span>상위 / 하위 PID</span></h1>
+        <span class="focus-pid" id="hPid">-</span>
+        <span class="focus-name" id="hName"></span>
+    </div>
+    <div class="counts" aria-live="polite">
+        <span class="c-up">상위<b id="cUp">0</b></span>
+        <span class="c-down">하위<b id="cDown">0</b></span>
+        <span>이번 실행<b id="cRun">-</b></span>
+    </div>
+    <div class="controls">
+        <label class="search">
+            <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+            <span class="sr-only">PID 찾기</span>
+            <input type="search" id="q" placeholder="PID 또는 이름 찾기  ( / )" spellcheck="false" autocomplete="off">
+        </label>
+        <div class="stepper" role="group" aria-label="상위 단계">
+            <span class="lab"><i style="background:var(--up)"></i>상위</span>
+            <button type="button" data-step="up" data-d="-1" aria-label="상위 단계 줄이기"><svg class="ico" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+            <output id="oUp">0</output>
+            <button type="button" data-step="up" data-d="1" aria-label="상위 단계 늘리기"><svg class="ico" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+        </div>
+        <div class="stepper" role="group" aria-label="하위 단계">
+            <span class="lab"><i style="background:var(--down)"></i>하위</span>
+            <button type="button" data-step="down" data-d="-1" aria-label="하위 단계 줄이기"><svg class="ico" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+            <output id="oDown">0</output>
+            <button type="button" data-step="down" data-d="1" aria-label="하위 단계 늘리기"><svg class="ico" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+        </div>
+        <button type="button" class="btn" id="btnRunOnly" aria-pressed="false" title="하위 PID 중 이번 실행에서 실제로 CALL 된 것만 남깁니다">실행된 하위만</button>
+        <button type="button" class="btn" id="btnLayout" aria-pressed="true" title="켜면 상위는 왼쪽, 하위는 오른쪽에 단계별로 놓습니다. 끄면 자유 배치">단계 정렬</button>
+        <button type="button" class="btn" id="btnFit" title="전체 보기 (F)">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>전체 보기</button>
+        <button type="button" class="btn" id="btnReload" title="시뮬레이터 결과와 PID 호출 관계를 DB 에서 다시 읽습니다">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>다시 읽기</button>
+    </div>
+</header>
+
+<main>
+    <div class="stage" id="stage">
+        <canvas id="cv" aria-label="PID 호출 그래프. 오른쪽 목록에서도 같은 PID 를 고를 수 있습니다" role="img"></canvas>
+        <div class="tip" id="tip" hidden></div>
+        <div class="legend" id="legend">
+            <span><i class="sw root"></i>실행 PID</span>
+            <span><i class="sw up"></i>상위 (이 PID 를 부름)</span>
+            <span><i class="sw down"></i>하위 (이 PID 가 부름)</span>
+            <span><i class="sw hollow"></i>로직에만 있음 (이번 실행에서 호출 안 됨)</span>
+            <span><i class="sw err"></i>실행 실패</span>
+            <span class="hint">끌어서 이동, 휠로 확대, 점을 누르면 연결만 보입니다</span>
+        </div>
+        <div class="state" id="state" hidden>
+            <div>
+                <div class="spinner" id="stSpin"></div>
+                <h2 id="stTitle"></h2>
+                <p id="stText"></p>
+                <button type="button" class="btn" id="stRetry" hidden>다시 시도</button>
+            </div>
+        </div>
+    </div>
+    <aside id="side" aria-live="polite"></aside>
+</main>
+
+<script>
+(() => {
+    'use strict';
+
+    const RELATION_API = '/subae/logicRelationData';
+    const SIM_URL = '/simulateup/pidSimulatorUp';
+    const TEST_VERSION = -1;
+    const BAND = 230;           // 단계 정렬 : 단계 사이 가로 간격 (그래프 좌표)
+    const LIST_MAX = 30;        // 오른쪽 목록 기본 표시 수
+
+    const $ = (id) => document.getElementById(id);
+    const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const C = {
+        bg: css('--bg'), grid: css('--bg-grid'), line: css('--line'), text: css('--text'), text2: css('--text-2'), muted: css('--muted'),
+        up: css('--up'), down: css('--down'), root: css('--root'), err: css('--err'),
+    };
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const norm = (v) => String(v == null ? '' : v).trim().toUpperCase();
+
+    // ---------- 상태 ----------
+    const S = {
+        origin: '',          // 시뮬레이터에서 실행한 PID
+        root: '',            // 지금 가운데 있는 PID
+        project: '',
+        run: null,           // opener 의 실행 결과 { root, subPids, subPidCalls } (없으면 null)
+        runMap: new Map(),   // PID -> 실행 정보
+        runEdges: new Set(), // "FROM>TO"
+        nodes: new Map(),    // PID -> node
+        edges: [],           // {s, t, count, run}
+        maxUp: 0, maxDown: 0,
+        upLimit: 2, downLimit: 0,
+        runOnly: false,
+        flow: true,
+        sel: null, hover: null,
+        query: '', hits: new Set(),
+        vis: [], visEdges: [], visSet: new Set(),
+        openBand: '',
+        truncated: false,
+        req: 0,
+    };
+
+    // ---------- opener (시뮬레이터) ----------
+    function readOpener() {
+        try {
+            const op = window.opener;
+            if (op && !op.closed && typeof op.getPidCallMap === 'function') return op.getPidCallMap();
+        } catch (e) { /* 다른 출처이거나 닫힘 */ }
+        return null;
+    }
+
+    function takeRun(run) {
+        S.run = run;
+        S.runMap = new Map();
+        S.runEdges = new Set();
+        if (!run) return;
+        const r = run.root || {};
+        S.runMap.set(norm(r.pid), {
+            runVersion: r.testVersion ? TEST_VERSION : r.runVersion, latestVersion: r.latestVersion,
+            requestedVersion: r.version, callCount: 0, error: '', isRoot: true,
+        });
+        (run.subPids || []).forEach((s) => S.runMap.set(norm(s.pid), {
+            runVersion: s.runVersion, latestVersion: s.latestVersion, requestedVersion: s.requestedVersion,
+            callCount: s.callCount, error: s.error || '', name: s.name,
+        }));
+        (run.subPidCalls || []).forEach((c) => S.runEdges.add(norm(c.from) + '>' + norm(c.to)));
+    }
+
+    // ---------- 데이터 ----------
+    async function load(pid, refresh) {
+        const my = ++S.req;
+        S.root = norm(pid);
+        showState('load', S.root + ' 의 상위 / 하위 PID 를 읽는 중', '처음 열 때는 전체 로직의 CALL 을 훑느라 조금 걸릴 수 있습니다.');
+        try {
+            const qs = new URLSearchParams({ pid: S.root });
+            if (refresh) qs.set('refresh', 'true');
+            const res = await fetch(RELATION_API + '?' + qs, { headers: { Accept: 'application/json' } });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(body.message || ('HTTP ' + res.status));
+            if (my !== S.req) return;
+            build(body);
+            hideState();
+        } catch (e) {
+            if (my !== S.req) return;
+            showState('err', '호출 관계를 읽지 못했습니다', (e && e.message ? e.message : String(e)) + '. 잠시 뒤 다시 시도해 주세요.', () => load(S.root, refresh));
+        }
+    }
+
+    function build(body) {
+        const nodes = new Map();
+        const info = body.nodes || {};
+        const ensure = (pid) => {
+            pid = norm(pid);
+            if (!nodes.has(pid)) {
+                const i = info[pid] || {};
+                const run = S.runMap.get(pid);
+                nodes.set(pid, {
+                    pid, name: i.name || (run && run.name) || '', exists: i.exists !== false, version: i.version || '',
+                    method: i.method || '', run: run || null,
+                    side: 'other', depth: 0, parent: null,
+                    callers: [], callees: [],
+                    x: 0, y: 0, vx: 0, vy: 0, fx: null, fy: null, r: 6,
+                });
+            }
+            return nodes.get(pid);
+        };
+        ensure(S.root);
+        Object.keys(info).forEach(ensure);
+
+        const seen = new Map();
+        const addEdge = (from, to, count) => {
+            from = norm(from); to = norm(to);
+            if (!from || !to || from === to) return;
+            const k = from + '>' + to;
+            if (seen.has(k)) return;
+            const e = { s: ensure(from), t: ensure(to), count: count || 1, run: S.runEdges.has(k) };
+            seen.set(k, e);
+        };
+        (body.down || []).forEach((e) => addEdge(e.from, e.to, e.count));
+        (body.up || []).forEach((e) => addEdge(e.from, e.to, e.count));
+        // 이번 실행 경로(시뮬레이터 기준 PID 에서 본 것)가 정적 관계에 없으면 (지정 버전 등) 더해 준다
+        if (S.root === S.origin) S.runEdges.forEach((k) => { const [a, b] = k.split('>'); addEdge(a, b, 1); });
+
+        const edges = Array.from(seen.values());
+        edges.forEach((e) => { e.s.callees.push(e); e.t.callers.push(e); });
+
+        // 단계 : 하위는 CALL 방향으로, 상위는 거꾸로 너비 우선
+        const bfs = (side, next) => {
+            const q = [nodes.get(S.root)];
+            const depth = new Map();   // (Thymeleaf 인라인 표기와 겹치지 않게 이중 대괄호를 쓰지 않는다)
+            depth.set(S.root, 0);
+            while (q.length) {
+                const cur = q.shift();
+                next(cur).forEach((n) => {
+                    if (depth.has(n.pid)) return;
+                    depth.set(n.pid, depth.get(cur.pid) + 1);
+                    if (n.side === 'other') { n.side = side; n.depth = depth.get(n.pid); n.parent = cur; }
+                    q.push(n);
+                });
+            }
+        };
+        const rootNode = nodes.get(S.root);
+        rootNode.side = 'root';
+        bfs('down', (n) => n.callees.map((e) => e.t));
+        bfs('up', (n) => n.callers.map((e) => e.s));
+
+        S.maxUp = 0; S.maxDown = 0;
+        nodes.forEach((n) => {
+            if (n.side === 'up') S.maxUp = Math.max(S.maxUp, n.depth);
+            if (n.side === 'down') S.maxDown = Math.max(S.maxDown, n.depth);
+            const deg = n.callers.length + n.callees.length;
+            n.r = n.side === 'root' ? 15 : Math.min(13, 5.5 + Math.sqrt(deg) * 1.5);
+        });
+
+        S.nodes = nodes;
+        S.edges = edges;
+        S.truncated = !!body.truncated;
+        // 상위는 공통 PID 일수록 폭발적으로 늘어나므로 기본 2단계, 하위는 전부
+        const upCount1 = Array.from(nodes.values()).filter((n) => n.side === 'up' && n.depth === 1).length;
+        S.upLimit = Math.min(S.maxUp, upCount1 > 60 ? 1 : 2);
+        S.downLimit = S.maxDown;
+        S.sel = null; S.hover = null; S.openBand = '';
+        S.query = $('q').value.trim(); computeHits();
+        refreshVisible(true);
+        renderHeader();
+        renderSide();
+    }
+
+    // ---------- 보이는 PID ----------
+    function isVisible(n) {
+        if (n.side === 'root') return true;
+        if (n.side === 'up') return n.depth <= S.upLimit;
+        if (n.side === 'down') {
+            if (n.depth > S.downLimit) return false;
+            if (S.runOnly && S.root === S.origin && !n.run) return false;
+            return true;
+        }
+        return false;
+    }
+
+    function refreshVisible(relayout) {
+        const before = S.visSet;
+        S.vis = Array.from(S.nodes.values()).filter(isVisible);
+        S.visSet = new Set(S.vis.map((n) => n.pid));
+        S.visEdges = S.edges.filter((e) => S.visSet.has(e.s.pid) && S.visSet.has(e.t.pid));
+        if (S.sel && !S.visSet.has(S.sel.pid)) S.sel = null;
+
+        // 새로 보이는 PID 는 이웃 근처(없으면 자기 단계 자리)에서 시작
+        const bandCount = new Map();
+        S.vis.forEach((n) => {
+            if (before.has(n.pid) && !relayout) return;
+            const sd = signedDepth(n);
+            const i = (bandCount.get(sd) || 0) + 1;
+            bandCount.set(sd, i);
+            const anchor = n.parent && before.has(n.parent.pid) && !relayout ? n.parent : null;
+            if (anchor) {
+                n.x = anchor.x + (n.side === 'up' ? -1 : 1) * BAND * .6 + (Math.random() - .5) * 30;
+                n.y = anchor.y + (Math.random() - .5) * 80;
+            } else {
+                n.x = sd * BAND + (Math.random() - .5) * 40;
+                n.y = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 26 + (Math.random() - .5) * 10;
+            }
+            n.vx = n.vy = 0; n.fx = n.fy = null;
+        });
+        const root = S.nodes.get(S.root);
+        if (root) { root.x = 0; root.y = 0; }
+        $('oUp').textContent = S.upLimit + (S.maxUp ? ' / ' + S.maxUp : '');
+        $('oDown').textContent = S.downLimit + (S.maxDown ? ' / ' + S.maxDown : '');
+        document.querySelectorAll('[data-step]').forEach((b) => {
+            const side = b.dataset.step, d = +b.dataset.d;
+            const cur = side === 'up' ? S.upLimit : S.downLimit, max = side === 'up' ? S.maxUp : S.maxDown;
+            b.disabled = d < 0 ? cur <= 0 : cur >= max;
+        });
+        const runAvail = !!S.run && S.root === S.origin;
+        $('btnRunOnly').disabled = !runAvail;
+        $('btnRunOnly').setAttribute('aria-pressed', String(S.runOnly && runAvail));
+        if (relayout) { settle(); fit(false); }
+        else heat(.6);
+    }
+
+    const centerLabel = () => (S.run && S.root === S.origin ? '실행 PID' : '기준 PID');
+    const signedDepth = (n) => (n.side === 'up' ? -n.depth : n.side === 'down' ? n.depth : 0);
+
+    // ---------- 힘 시뮬레이션 ----------
+    const sim = { alpha: 0, raf: 0 };
+
+    function tick() {
+        const a = sim.alpha;
+        const nodes = S.vis;
+        // 연결 : 단계 정렬이면 세로만 당기고(가로는 단계가 정함), 자유 배치면 일정 길이로
+        S.visEdges.forEach((e) => {
+            const s = e.s, t = e.t;
+            const dx = t.x - s.x, dy = t.y - s.y;
+            if (S.flow) {
+                const f = dy * .035 * a;
+                s.vy += f; t.vy -= f;
+            } else {
+                const d = Math.hypot(dx, dy) || 1;
+                const f = (d - 80) / d * .05 * a;
+                s.vx += dx * f; s.vy += dy * f; t.vx -= dx * f; t.vy -= dy * f;
+            }
+        });
+        // 밀어내기 : 격자로 가까운 PID 끼리만
+        const CELL = 120, grid = new Map();
+        nodes.forEach((n) => {
+            const k = Math.floor(n.x / CELL) + ',' + Math.floor(n.y / CELL);
+            if (!grid.has(k)) grid.set(k, []);
+            grid.get(k).push(n);
+        });
+        const K = 1400 * a;
+        nodes.forEach((n) => {
+            const cx = Math.floor(n.x / CELL), cy = Math.floor(n.y / CELL);
+            for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+                const cell = grid.get(gx + ',' + gy);
+                if (!cell) continue;
+                for (const m of cell) {
+                    if (m === n) continue;
+                    let dx = n.x - m.x, dy = n.y - m.y;
+                    let d2 = dx * dx + dy * dy;
+                    if (d2 > CELL * CELL) continue;
+                    if (d2 < 1) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = 1; }
+                    const f = K / d2;
+                    n.vx += dx * f * .5; n.vy += dy * f * .5;
+                    const min = n.r + m.r + 10;
+                    if (d2 < min * min) { const d = Math.sqrt(d2); const p = (min - d) / d * .25; n.vx += dx * p; n.vy += dy * p; }
+                }
+            }
+        });
+        // 자리 : 단계 정렬이면 단계 줄로, 아니면 가운데로
+        nodes.forEach((n) => {
+            if (S.flow) n.vx += (signedDepth(n) * BAND - n.x) * .2 * a;
+            else n.vx += -n.x * .004 * a;
+            n.vy += -n.y * (S.flow ? .006 : .004) * a;
+        });
+        nodes.forEach((n) => {
+            if (n.side === 'root' && S.flow) { n.x = 0; n.vx = 0; }
+            if (n.fx != null) { n.x = n.fx; n.y = n.fy; n.vx = n.vy = 0; return; }
+            n.vx *= .55; n.vy *= .55;
+            n.x += Math.max(-40, Math.min(40, n.vx));
+            n.y += Math.max(-40, Math.min(40, n.vy));
+        });
+        sim.alpha *= .982;
+    }
+
+    function heat(a) {
+        sim.alpha = Math.max(sim.alpha, a);
+        if (reduceMotion) { settle(); return; }
+        if (!sim.raf) sim.raf = requestAnimationFrame(loop);
+    }
+    function loop() {
+        sim.raf = 0;
+        if (sim.alpha > .004) { tick(); draw(); sim.raf = requestAnimationFrame(loop); }
+        else draw();
+    }
+    // 처음 그릴 때는 화면 밖에서 미리 자리를 잡아 둔다 (점들이 흩어졌다 모이는 움직임 없이)
+    function settle() {
+        sim.alpha = 1;
+        const steps = S.vis.length > 1500 ? 120 : 260;
+        for (let i = 0; i < steps && sim.alpha > .004; i++) tick();
+        sim.alpha = reduceMotion ? 0 : .08;
+        draw();
+        if (!reduceMotion && !sim.raf) sim.raf = requestAnimationFrame(loop);
+    }
+
+    // ---------- 그리기 ----------
+    const cv = $('cv'), ctx = cv.getContext('2d');
+    const view = { k: 1, x: 0, y: 0, w: 0, h: 0, dpr: 1 };
+
+    function resize() {
+        const r = $('stage').getBoundingClientRect();
+        view.dpr = window.devicePixelRatio || 1;
+        view.w = r.width; view.h = r.height;
+        cv.width = Math.round(r.width * view.dpr); cv.height = Math.round(r.height * view.dpr);
+        draw();
+    }
+    const toScreen = (x, y) => [x * view.k + view.x, y * view.k + view.y];
+    const toWorld = (sx, sy) => { const x = (sx - view.x) / view.k, y = (sy - view.y) / view.k; return [x, y]; };
+
+    function fit(animate) {
+        if (!S.vis.length || !view.w) return;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        S.vis.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); });
+        const padX = 120, pad = 70;   // 가로는 글자(PID 이름) 폭까지 남긴다
+        const k = Math.max(.08, Math.min(1.6, Math.min((view.w - padX * 2) / Math.max(1, x1 - x0), (view.h - pad * 2 - 40) / Math.max(1, y1 - y0))));
+        const target = { k, x: view.w / 2 - (x0 + x1) / 2 * k, y: (view.h - 40) / 2 - (y0 + y1) / 2 * k };
+        if (!animate || reduceMotion) { Object.assign(view, target); draw(); return; }
+        const from = { k: view.k, x: view.x, y: view.y }, t0 = performance.now();
+        const step = (now) => {
+            const p = Math.max(0, Math.min(1, (now - t0) / 380)), e = 1 - Math.pow(1 - p, 3);
+            view.k = from.k + (target.k - from.k) * e; view.x = from.x + (target.x - from.x) * e; view.y = from.y + (target.y - from.y) * e;
+            draw();
+            if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+    }
+
+    function centerOn(n) {
+        if (!n) return;
+        const k = Math.max(view.k, .9), t0 = performance.now(), from = { k: view.k, x: view.x, y: view.y };
+        const target = { k, x: view.w / 2 - n.x * k - 0, y: (view.h - 40) / 2 - n.y * k };
+        if (reduceMotion) { Object.assign(view, target); draw(); return; }
+        const step = (now) => {
+            const p = Math.max(0, Math.min(1, (now - t0) / 340)), e = 1 - Math.pow(1 - p, 3);
+            view.k = from.k + (target.k - from.k) * e; view.x = from.x + (target.x - from.x) * e; view.y = from.y + (target.y - from.y) * e;
+            draw();
+            if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+    }
+
+    function sideColor(n) { return n.side === 'up' ? C.up : n.side === 'down' ? C.down : C.root; }
+
+    // 고른(또는 가리킨) PID 와 직접 이어진 PID 들
+    function focusSet() {
+        const f = S.hover || S.sel;
+        if (!f) return null;
+        const set = new Set([f.pid]);
+        f.callers.forEach((e) => set.add(e.s.pid));
+        f.callees.forEach((e) => set.add(e.t.pid));
+        // 고른 PID 에서 가운데 PID 까지의 경로도 같이 밝힌다
+        for (let p = f; p; p = p.parent) set.add(p.pid);
+        return set;
+    }
+
+    function draw() {
+        const W = view.w, H = view.h, dpr = view.dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+
+        // 점 격자 (청사진)
+        const gs = 32 * view.k;
+        if (gs > 9) {
+            ctx.fillStyle = C.grid;
+            const ox = ((view.x % gs) + gs) % gs, oy = ((view.y % gs) + gs) % gs;
+            for (let x = ox; x < W; x += gs) for (let y = oy; y < H; y += gs) ctx.fillRect(x - .75, y - .75, 1.5, 1.5);
+        }
+
+        // 단계 줄 (단계 정렬일 때만)
+        if (S.flow && S.vis.length) {
+            ctx.font = '600 12px "Pretendard Variable", Pretendard, sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+            for (let d = -S.upLimit; d <= S.downLimit; d++) {
+                const [sx] = toScreen(d * BAND, 0);
+                if (sx < -BAND || sx > W + BAND) continue;
+                if (d !== 0) {
+                    ctx.fillStyle = d < 0 ? 'rgba(245,181,74,.035)' : 'rgba(92,200,245,.035)';
+                    ctx.fillRect(sx - BAND * view.k * .42, 0, BAND * view.k * .84, H);
+                }
+                ctx.fillStyle = d === 0 ? C.text2 : d < 0 ? 'rgba(245,181,74,.75)' : 'rgba(92,200,245,.75)';
+                ctx.fillText(d === 0 ? centerLabel() : (d < 0 ? '상위 ' + -d + '단계' : '하위 ' + d + '단계'), sx, 12);
+            }
+        }
+
+        const fs = focusSet();
+        const hit = S.hits;
+        const searching = S.query.length > 0;
+
+        // 선
+        ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
+        ctx.lineCap = 'round';
+        S.visEdges.forEach((e) => {
+            const on = fs && fs.has(e.s.pid) && fs.has(e.t.pid);
+            const dim = (fs && !on) || (searching && !(hit.has(e.s.pid) || hit.has(e.t.pid)));
+            const col = e.t.side === 'up' || e.s.side === 'up' && e.t.side !== 'down' ? C.up : C.down;
+            ctx.globalAlpha = dim ? .06 : on ? .95 : (e.run ? .55 : .26);
+            ctx.strokeStyle = col;
+            ctx.lineWidth = (on ? 2 : 1.1 + Math.min(2, Math.log2(e.count + 1) * .5)) / Math.max(.6, view.k);
+            if (!e.run && S.run && S.root === S.origin && e.s.side !== 'up' && e.t.side === 'down') ctx.setLineDash([4 / view.k, 4 / view.k]);
+            else ctx.setLineDash([]);
+            const sx = e.s.x, sy = e.s.y, tx = e.t.x, ty = e.t.y;
+            // 단계 정렬이면 가로로 흐르는 곡선, 자유 배치면 직선
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            if (S.flow) { const mx = (sx + tx) / 2; ctx.bezierCurveTo(mx, sy, mx, ty, tx, ty); }
+            else ctx.lineTo(tx, ty);
+            ctx.stroke();
+            // 화살촉 (확대했을 때, 또는 밝힌 선)
+            if ((view.k > .55 || on) && !dim) {
+                const ang = S.flow ? Math.atan2(0, tx - sx || 1) : Math.atan2(ty - sy, tx - sx);
+                const ax = tx - Math.cos(ang) * (e.t.r + 3), ay = ty - Math.sin(ang) * (e.t.r + 3), L = 7 / Math.max(.7, view.k);
+                ctx.setLineDash([]);
+                ctx.fillStyle = col;
+                ctx.beginPath();
+                ctx.moveTo(ax, ay);
+                ctx.lineTo(ax - Math.cos(ang - .45) * L, ay - Math.sin(ang - .45) * L);
+                ctx.lineTo(ax - Math.cos(ang + .45) * L, ay - Math.sin(ang + .45) * L);
+                ctx.closePath(); ctx.fill();
+            }
+        });
+        ctx.setLineDash([]);
+
+        // 점
+        const runKnown = !!S.run && S.root === S.origin;
+        S.vis.forEach((n) => {
+            const on = fs ? fs.has(n.pid) : true;
+            const matched = searching ? hit.has(n.pid) : true;
+            const dim = !on || !matched;
+            const col = sideColor(n);
+            const filled = n.side === 'root' || n.side === 'up' || !runKnown || !!n.run;
+            ctx.globalAlpha = dim ? .14 : 1;
+            if (n.side === 'root') {
+                ctx.fillStyle = 'rgba(255,255,255,.12)';
+                ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 9, 0, Math.PI * 2); ctx.fill();
+            }
+            if (n === S.sel) {
+                ctx.strokeStyle = col; ctx.lineWidth = 2 / view.k;
+                ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 6 / Math.max(.5, view.k), 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+            if (filled) { ctx.fillStyle = col; ctx.fill(); }
+            else { ctx.fillStyle = C.bg; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2 / Math.max(.7, view.k); ctx.stroke(); }
+            if (n.run && n.run.error) { ctx.strokeStyle = C.err; ctx.lineWidth = 2.5 / Math.max(.7, view.k); ctx.stroke(); }
+            if (!n.exists) {
+                ctx.setLineDash([3 / view.k, 3 / view.k]); ctx.strokeStyle = C.muted; ctx.lineWidth = 1.5 / view.k;
+                ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 3, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+            }
+        });
+
+        // 글자 (화면 좌표로 선명하게)
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        const many = S.vis.length > 80;
+        // 중요한 PID(가운데, 고른 것, 가리킨 것, 찾은 것, 이웃) 글자를 먼저 놓고, 겹치는 글자는 건너뛴다
+        const rank = (n) => (n.side === 'root' || n === S.sel || n === S.hover ? 0 : hit.has(n.pid) ? 1 : fs && fs.has(n.pid) ? 2 : 3 + n.depth);
+        const placed = [];
+        const order = S.vis.slice().sort((a, b) => rank(a) - rank(b) || b.r - a.r);
+        order.forEach((n) => {
+            const on = fs ? fs.has(n.pid) : true;
+            const matched = searching && hit.has(n.pid);
+            const show = n.side === 'root' || n === S.sel || n === S.hover || matched
+                || (fs && on) || (!fs && !searching && (view.k >= (many ? 1 : .55) || (n.depth === 1 && view.k >= .35)));
+            if (!show) return;
+            const [sx, sy] = toScreen(n.x, n.y);
+            if (sx < -100 || sx > W + 100 || sy < -40 || sy > H + 40) return;
+            const big = n.side === 'root' || n === S.sel;
+            ctx.font = (big ? '700 13px ' : '600 11.5px ') + '"Pretendard Variable", Pretendard, sans-serif';
+            const label = n.pid;
+            const ty = sy + n.r * view.k + 5;
+            const w = ctx.measureText(label).width;
+            const box = { x0: sx - w / 2 - 4, x1: sx + w / 2 + 4, y0: ty - 2, y1: ty + (big && n.name ? 34 : 16) };
+            const must = rank(n) <= 1;
+            if (!must && placed.some((b) => b.x0 < box.x1 && box.x0 < b.x1 && b.y0 < box.y1 && box.y0 < b.y1)) return;
+            placed.push(box);
+            ctx.globalAlpha = (fs && !on) || (searching && !matched && n.side !== 'root') ? .3 : 1;
+            ctx.fillStyle = 'rgba(15,27,46,.78)';
+            ctx.fillRect(sx - w / 2 - 3, ty - 1, w + 6, big ? 17 : 15);
+            ctx.fillStyle = matched ? '#ffffff' : big ? C.text : C.text2;
+            ctx.fillText(label, sx, ty);
+            if (big && n.name) {
+                ctx.font = '400 11.5px "Pretendard Variable", Pretendard, sans-serif';
+                ctx.fillStyle = C.muted;
+                ctx.fillText(n.name.length > 26 ? n.name.slice(0, 25) + '…' : n.name, sx, ty + 18);
+            }
+        });
+        ctx.globalAlpha = 1;
+    }
+
+    // ---------- 마우스 ----------
+    let drag = null;
+    function pick(sx, sy) {
+        const [x, y] = toWorld(sx, sy);
+        let best = null, bd = Infinity;
+        for (const n of S.vis) {
+            const d = Math.hypot(n.x - x, n.y - y), lim = n.r + 5 / view.k;
+            if (d < lim && d < bd) { bd = d; best = n; }
+        }
+        return best;
+    }
+    const local = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+    cv.addEventListener('pointerdown', (e) => {
+        const [sx, sy] = local(e);
+        const n = pick(sx, sy);
+        cv.setPointerCapture(e.pointerId);
+        drag = { n, sx, sy, vx: view.x, vy: view.y, moved: false };
+        cv.classList.add('dragging');
+    });
+    cv.addEventListener('pointermove', (e) => {
+        const [sx, sy] = local(e);
+        if (drag) {
+            if (Math.hypot(sx - drag.sx, sy - drag.sy) > 3) drag.moved = true;
+            if (!drag.moved) return;
+            hideTip();
+            if (drag.n) {
+                const [x, y] = toWorld(sx, sy);
+                drag.n.fx = x; drag.n.fy = y;
+                heat(.25);
+            } else {
+                view.x = drag.vx + sx - drag.sx; view.y = drag.vy + sy - drag.sy;
+                draw();
+            }
+            return;
+        }
+        const n = pick(sx, sy);
+        cv.classList.toggle('over-node', !!n);
+        if (n !== S.hover) { S.hover = n; draw(); }
+        if (n) showTip(n, sx, sy); else hideTip();
+    });
+    const endDrag = (e) => {
+        if (!drag) return;
+        const d = drag; drag = null;
+        cv.classList.remove('dragging');
+        if (d.n) { d.n.fx = d.n.fy = null; heat(.15); }
+        if (!d.moved) select(d.n, false);
+    };
+    cv.addEventListener('pointerup', endDrag);
+    cv.addEventListener('pointercancel', endDrag);
+    cv.addEventListener('pointerleave', () => { if (!drag && S.hover) { S.hover = null; hideTip(); draw(); } });
+    cv.addEventListener('dblclick', (e) => {
+        const n = pick(...local(e));
+        if (n && n.pid !== S.root) recenter(n.pid);
+    });
+    cv.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const [sx, sy] = local(e);
+        const k = Math.max(.06, Math.min(4, view.k * Math.exp(-e.deltaY * .0015)));
+        view.x = sx - (sx - view.x) * (k / view.k); view.y = sy - (sy - view.y) * (k / view.k); view.k = k;
+        draw();
+    }, { passive: false });
+
+    function relText(n) {
+        if (n.side === 'root') return S.root === S.origin && S.run ? '시뮬레이터에서 실행한 PID' : '기준 PID';
+        if (n.side === 'up') return '상위 ' + n.depth + '단계';
+        return '하위 ' + n.depth + '단계';
+    }
+
+    function showTip(n, sx, sy) {
+        const t = $('tip');
+        t.innerHTML = `<b>${esc(n.pid)}</b>${n.name ? `<div class="t-name">${esc(n.name)}</div>` : ''}`
+            + `<div class="t-rel">${relText(n)}, 부르는 PID ${n.callers.length}개, 부르는 대상 ${n.callees.length}개</div>`;
+        t.hidden = false;
+        const w = t.offsetWidth, h = t.offsetHeight;
+        t.style.left = Math.min(view.w - w - 8, sx + 14) + 'px';
+        t.style.top = Math.min(view.h - h - 8, sy + 14) + 'px';
+    }
+    function hideTip() { $('tip').hidden = true; }
+
+    // ---------- 고르기 ----------
+    function select(n, center) {
+        S.sel = n || null;
+        draw();
+        renderSide();
+        if (n && center) centerOn(n);
+    }
+
+    function selectPid(pid, center) {
+        const n = S.nodes.get(pid);
+        if (!n) return;
+        // 단계 제한 밖이면 그 단계까지 넓혀서 보여준다
+        let widen = false;
+        if (n.side === 'up' && n.depth > S.upLimit) { S.upLimit = n.depth; widen = true; }
+        if (n.side === 'down' && n.depth > S.downLimit) { S.downLimit = n.depth; widen = true; }
+        if (n.side === 'down' && S.runOnly && !n.run) { S.runOnly = false; widen = true; }
+        if (widen) refreshVisible(false);
+        select(n, center !== false);
+    }
+
+    function recenter(pid) {
+        hideTip();
+        load(pid, false);
+    }
+
+    // ---------- 머리 / 오른쪽 ----------
+    function renderHeader() {
+        const root = S.nodes.get(S.root);
+        $('hPid').textContent = S.root || '-';
+        $('hName').textContent = root ? root.name : '';
+        let up = 0, down = 0, run = 0;
+        S.nodes.forEach((n) => {
+            if (n.side === 'up') up++;
+            if (n.side === 'down') { down++; if (n.run) run++; }
+        });
+        $('cUp').textContent = up.toLocaleString();
+        $('cDown').textContent = down.toLocaleString();
+        $('cRun').textContent = S.run && S.root === S.origin ? run.toLocaleString() : '-';
+        document.title = S.root + ' Graphify';
+    }
+
+    function versionText(v) {
+        if (v === null || v === undefined || v === '') return '';
+        return +v === TEST_VERSION ? 'TEST' : 'v' + v;
+    }
+
+    function pidItem(n, extra) {
+        const run = !!S.run && S.root === S.origin;
+        const dotCls = n.side === 'root' ? 'root' : n.side === 'down' && run && !n.run ? 'idle' : n.side;
+        return `<li><button type="button" data-pid="${esc(n.pid)}" title="${esc(n.name)}">`
+            + `<span class="dot ${dotCls}" aria-hidden="true"></span>`
+            + `<span class="p">${esc(n.pid)}<small>${esc(n.name)}</small></span>`
+            + `<span class="n">${extra || ''}</span></button></li>`;
+    }
+
+    function listBlock(title, items, key) {
+        if (!items.length) return `<div class="sec"><h3>${title}</h3><p class="empty-note">없습니다.</p></div>`;
+        const open = S.openBand === key;
+        const shown = open ? items : items.slice(0, LIST_MAX);
+        return `<div class="sec"><h3>${title} ${items.length.toLocaleString()}개</h3><ul class="plist">${shown.join('')}</ul>`
+            + (items.length > LIST_MAX ? `<button type="button" class="more" data-more="${key}">${open ? '접기' : '나머지 ' + (items.length - LIST_MAX) + '개 더 보기'}</button>` : '')
+            + '</div>';
+    }
+
+    function renderSide() {
+        const side = $('side');
+        if (!S.nodes.size) { side.innerHTML = ''; return; }
+        const n = S.sel;
+        const runKnown = !!S.run && S.root === S.origin;
+        let h = '';
+        if (!n) {
+            // 개요 : 단계별 PID 수
+            const root = S.nodes.get(S.root);
+            h += `<div class="sec node-head"><div class="pid">${esc(S.root)}</div>${root && root.name ? `<div class="name">${esc(root.name)}</div>` : ''}`
+                + `<span class="rel-tag root">${relText(root)}</span></div>`;
+            const bands = [];
+            for (let d = S.maxUp; d >= 1; d--) bands.push({ side: 'up', d });
+            bands.push({ side: 'root', d: 0 });
+            for (let d = 1; d <= S.maxDown; d++) bands.push({ side: 'down', d });
+            const byBand = new Map();
+            S.nodes.forEach((x) => { if (x.side === 'other') return; const k = x.side + x.depth; if (!byBand.has(k)) byBand.set(k, []); byBand.get(k).push(x); });
+            const max = Math.max(1, ...Array.from(byBand.values()).map((a) => a.length));
+            h += '<div class="sec"><h3>단계별 PID 수 (누르면 목록)</h3><div class="bands">';
+            bands.forEach((b) => {
+                const key = b.side + b.d, list = byBand.get(key) || [];
+                if (!list.length) return;
+                const label = b.side === 'root' ? centerLabel() : (b.side === 'up' ? '상위 ' : '하위 ') + b.d + '단계';
+                const open = S.openBand === 'band:' + key;
+                h += `<button type="button" class="band-row ${b.side}" data-band="${key}" aria-expanded="${open}">`
+                    + `<span class="bl">${label}</span><span class="bar"><i style="width:${Math.max(4, list.length / max * 100)}%"></i></span><span class="bn">${list.length}</span></button>`;
+                if (open) {
+                    list.sort((a, c) => a.pid.localeCompare(c.pid));
+                    h += `<div class="band-list"><ul class="plist">${list.slice(0, 200).map((x) => pidItem(x, x.callers.length + x.callees.length + '연결')).join('')}</ul>`
+                        + (list.length > 200 ? `<p class="note">앞의 200개만 보입니다. 위의 찾기로 좁혀 보세요.</p>` : '') + '</div>';
+                }
+            });
+            h += '</div>';
+            if (S.truncated) h += '<p class="note">PID 가 너무 많아 일부만 읽었습니다 (한 방향 최대 2,000개).</p>';
+            h += `<p class="note">${runKnown ? '하위 PID 중 속이 빈 고리는 로직에 CALL 이 적혀 있지만 이번 실행 조건에서는 호출되지 않은 PID 입니다.' : '호출 관계는 각 PID 최신 버전 로직에 적힌 CALL 을 조건과 무관하게 본 것입니다.'}</p>`;
+            h += '</div>';
+            if (S.root !== S.origin && S.origin) h += `<div class="sec actions"><button type="button" class="btn" data-act="origin">${esc(S.origin)} 로 돌아가기</button></div>`;
+            side.innerHTML = h;
+            return;
+        }
+
+        h += `<div class="sec node-head"><div class="pid">${esc(n.pid)}</div>${n.name ? `<div class="name">${esc(n.name)}</div>` : ''}`
+            + `<span class="rel-tag ${n.side}">${relText(n)}</span></div>`;
+
+        // 사실
+        const facts = [];
+        if (n.version) facts.push(['최신 버전', 'v' + esc(n.version)]);
+        if (n.method) facts.push(['실행 방식', esc(n.method)]);
+        if (!n.exists) facts.push(['상태', '<span class="err">최신 PID 목록에 없음 (CALL 만 적혀 있음)</span>']);
+        if (runKnown) {
+            if (n.run && n.run.error) facts.push(['이번 실행', `<span class="err">실패 : ${esc(n.run.error)}</span>`]);
+            else if (n.run) facts.push(['이번 실행', esc(versionText(n.run.runVersion)) + (n.run.callCount ? `, ${n.run.callCount}번 호출` : '')]);
+            else if (n.side === 'down') facts.push(['이번 실행', '호출 안 됨']);
+        }
+        if (facts.length) h += `<div class="sec"><dl class="facts">${facts.map((f) => `<dt>${f[0]}</dt><dd>${f[1]}</dd>`).join('')}</dl></div>`;
+
+        // 가운데 PID 까지의 호출 경로
+        if (n.side !== 'root') {
+            const chain = [];
+            for (let p = n; p; p = p.parent) chain.push(p);
+            if (n.side === 'down') chain.reverse();     // 가운데 → ... → 고른 PID (부르는 순서)
+            h += `<div class="sec"><h3>호출 경로 (부르는 쪽에서 불리는 쪽으로)</h3><div class="path">`
+                + chain.map((p, i) => (i ? '<svg class="ico sep" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>' : '')
+                    + `<button type="button" class="btn" data-pid="${esc(p.pid)}" style="height:26px;padding:0 8px">${esc(p.pid)}</button>`).join('')
+                + '</div></div>';
+        }
+
+        // 행동
+        h += '<div class="sec actions">';
+        if (S.project && n.exists) h += `<button type="button" class="btn primary" data-act="sim">시뮬레이터에서 실행</button>`;
+        if (n.pid !== S.root) h += `<button type="button" class="btn" data-act="center">이 PID 기준으로 보기</button>`;
+        if (S.root !== S.origin && S.origin) h += `<button type="button" class="btn" data-act="origin">${esc(S.origin)} 로 돌아가기</button>`;
+        h += `<button type="button" class="btn" data-act="clear">선택 해제</button></div>`;
+
+        const callers = n.callers.map((e) => e.s).sort((a, b) => a.pid.localeCompare(b.pid));
+        const callees = n.callees.map((e) => e.t);
+        h += listBlock('이 PID 를 부르는 PID', callers.map((x) => pidItem(x, relShort(x))), 'callers');
+        h += listBlock('이 PID 가 부르는 PID', callees.map((x) => {
+            const e = n.callees.find((y) => y.t === x);
+            return pidItem(x, (e.count > 1 ? 'CALL ' + e.count + '줄' : '') || relShort(x));
+        }), 'callees');
+        side.innerHTML = h;
+    }
+
+    const relShort = (x) => (x.side === 'root' ? '기준' : x.side === 'up' ? '상위 ' + x.depth : x.side === 'down' ? '하위 ' + x.depth : '');
+
+    $('side').addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.pid) return selectPid(b.dataset.pid, true);
+        if (b.dataset.band) { const k = 'band:' + b.dataset.band; S.openBand = S.openBand === k ? '' : k; return renderSide(); }
+        if (b.dataset.more) { S.openBand = S.openBand === b.dataset.more ? '' : b.dataset.more; return renderSide(); }
+        const act = b.dataset.act;
+        if (act === 'clear') select(null);
+        if (act === 'center' && S.sel) recenter(S.sel.pid);
+        if (act === 'origin') recenter(S.origin);
+        if (act === 'sim' && S.sel) {
+            const qs = new URLSearchParams({ project: S.project, pid: S.sel.pid });
+            const run = S.sel.run;
+            if (S.root === S.origin && run && !run.isRoot && run.requestedVersion !== null && run.requestedVersion !== undefined) qs.set('version', String(run.requestedVersion));
+            window.open(SIM_URL + '?' + qs, '_blank');
+        }
+    });
+
+    // ---------- 찾기 ----------
+    function computeHits() {
+        S.hits = new Set();
+        const q = S.query.toUpperCase();
+        if (!q) return;
+        S.nodes.forEach((n) => { if (n.pid.includes(q) || (n.name && n.name.toUpperCase().includes(q))) S.hits.add(n.pid); });
+    }
+    $('q').addEventListener('input', () => { S.query = $('q').value.trim(); computeHits(); draw(); });
+    $('q').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            const first = S.vis.find((n) => S.hits.has(n.pid)) || Array.from(S.nodes.values()).find((n) => S.hits.has(n.pid));
+            if (first) selectPid(first.pid, true);
+        }
+        if (e.key === 'Escape') { $('q').value = ''; S.query = ''; computeHits(); draw(); $('q').blur(); }
+    });
+
+    // ---------- 단추 ----------
+    document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
+        const d = +b.dataset.d;
+        if (b.dataset.step === 'up') S.upLimit = Math.max(0, Math.min(S.maxUp, S.upLimit + d));
+        else S.downLimit = Math.max(0, Math.min(S.maxDown, S.downLimit + d));
+        refreshVisible(false);
+        renderSide();
+    }));
+    $('btnRunOnly').addEventListener('click', () => { S.runOnly = !S.runOnly; refreshVisible(false); renderSide(); });
+    $('btnLayout').addEventListener('click', () => {
+        S.flow = !S.flow;
+        $('btnLayout').setAttribute('aria-pressed', String(S.flow));
+        sim.alpha = 0; settle(); fit(true);
+    });
+    $('btnFit').addEventListener('click', () => fit(true));
+    $('btnReload').addEventListener('click', () => {
+        const run = readOpener();
+        if (run) { S.origin = norm(run.root && run.root.pid); S.project = run.project || S.project; takeRun(run); }
+        load(S.root || S.origin, true);
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.target.closest('input')) return;
+        if (e.key === '/') { e.preventDefault(); $('q').focus(); }
+        else if (e.key === 'f' || e.key === 'F') fit(true);
+        else if (e.key === 'Escape' && S.sel) select(null);
+    });
+
+    // ---------- 상태 화면 ----------
+    function showState(kind, title, text, retry) {
+        $('state').hidden = false;
+        $('stSpin').hidden = kind !== 'load';
+        $('stTitle').textContent = title;
+        $('stTitle').className = kind === 'err' ? 'err' : '';
+        $('stText').textContent = text;
+        $('stRetry').hidden = !retry;
+        $('stRetry').onclick = retry || null;
+    }
+    function hideState() { $('state').hidden = true; }
+
+    // ---------- 시작 ----------
+    // 시뮬레이터가 다시 실행하면 호출한다
+    window.syncFromOpener = function () {
+        const run = readOpener();
+        const params = new URLSearchParams(location.search);
+        if (run) {
+            takeRun(run);
+            S.origin = norm(run.root && run.root.pid);
+            S.project = run.project || params.get('project') || '';
+            load(S.origin, false);
+            return;
+        }
+        takeRun(null);
+        S.origin = norm(params.get('pid'));
+        S.project = params.get('project') || '';
+        if (S.origin) load(S.origin, false);
+        else showState('empty', '볼 PID 가 없습니다', '시뮬레이터에서 PID 를 실행한 뒤 [Graphify] 를 누르거나, 주소에 ?pid=PID 를 붙여 여세요.');
+    };
+
+    new ResizeObserver(resize).observe($('stage'));
+    resize();
+    window.syncFromOpener();
+})();
+</script>
+</body>
+</html>
