@@ -1,0 +1,2269 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LAE 도면 추출 테스트</title>
+    <!--
+        LAE_EXTR.exe 로 DWG 에서 추출한 표제란/치수값을 CAD 스타일 개략도로 렌더링하는 테스트 화면.
+        - API : POST /api/lae/extract (LaeExtractController)
+        - 추출 결과에는 도면 형상(선/좌표)이 없으므로, 도면 종류별로 추출 치수값을 사용한 파라메트릭 개략도를 그린다.
+        - 사내망 CDN 차단 대비 : 외부 라이브러리 없이 SVG + 순수 JS
+        - 주의 : 이 파일 JS 에 대괄호 두 개 연속(열기/닫기)을 쓰지 말 것 (Thymeleaf 인라인 표현식으로 해석됨)
+    -->
+    <style>
+        :root {
+            /* 작업 영역(밝음) */
+            --bg: #eef1f5;
+            --panel: #ffffff;
+            --surface-2: #f6f8fb;
+            --border: #d8dee6;
+            --border-strong: #c3ccd7;
+            --text: #0f172a;
+            --text-2: #475569;
+            --text-3: #64748b;
+            --primary: #0b63ce;
+            --primary-hover: #0952ab;
+            --primary-soft: #e8f1fd;
+            --danger: #c42b2b;
+            --danger-soft: #fdecec;
+            --ok: #12805c;
+            --ok-soft: #e6f6ef;
+            --warn: #a15c00;
+            --warn-soft: #fff4e0;
+            --header: #111827;
+
+            /* CAD 뷰포트(모델 공간) — ACI 색상 계열 */
+            --cad-bg: #1b1f27;
+            --cad-grid: #262b35;
+            --cad-grid-major: #2f3541;
+            --cad-white: #e8eaed;
+            --cad-yellow: #ffd84a;
+            --cad-cyan: #44d2ff;
+            --cad-green: #43d17f;
+            --cad-red: #ff6464;
+            --cad-magenta: #ff74d8;
+            --cad-hl: #ff9f1a;
+
+            --radius: 8px;
+            --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 1px 3px rgba(15, 23, 42, .08);
+            --font: 'Pretendard Variable', Pretendard, 'Malgun Gothic', '맑은 고딕', system-ui, sans-serif;
+            --mono: Consolas, 'D2Coding', 'Courier New', monospace;
+            --dur: 160ms;
+        }
+
+        * { box-sizing: border-box; }
+        html, body { height: 100%; margin: 0; }
+        body {
+            font-family: var(--font);
+            font-size: 14px;
+            line-height: 1.5;
+            color: var(--text);
+            background: var(--bg);
+            display: flex;
+            flex-direction: column;
+            min-height: 100dvh;
+        }
+        button, input { font: inherit; }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+        :focus-visible { outline: 3px solid #6aa8f5; outline-offset: 2px; }
+        .ic { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        .ic-sm { width: 16px; height: 16px; }
+
+        /* ===== 헤더 ===== */
+        .app-header {
+            background: var(--header);
+            color: #f8fafc;
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex: none;
+        }
+        .app-header h1 { font-size: 17px; font-weight: 700; margin: 0; letter-spacing: -.01em; }
+        .app-header .sub { color: #a5b0c0; font-size: 13px; }
+        .app-header .spacer { flex: 1; }
+        .badge-env {
+            font-size: 12px; color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 2px 10px;
+            font-family: var(--mono);
+        }
+
+        /* ===== 레이아웃 ===== */
+        .layout {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 340px minmax(0, 1fr) 360px;
+            gap: 12px;
+            padding: 12px;
+            min-height: 0;
+        }
+        .col { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            min-width: 0;
+        }
+        .card-hd {
+            display: flex; align-items: center; gap: 8px;
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--border);
+        }
+        .card-hd h2 { font-size: 14px; font-weight: 700; margin: 0; }
+        .card-hd .meta { margin-left: auto; font-size: 12px; color: var(--text-3); }
+        .card-bd { padding: 14px; }
+        .card.fill { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+        .card.fill .card-bd { flex: 1; overflow: auto; min-height: 0; }
+
+        /* ===== 업로드 ===== */
+        .dropzone {
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+            border: 2px dashed var(--border-strong);
+            border-radius: var(--radius);
+            padding: 20px 12px;
+            text-align: center;
+            background: var(--surface-2);
+            cursor: pointer;
+            transition: border-color var(--dur), background-color var(--dur);
+        }
+        .dropzone:hover, .dropzone.drag { border-color: var(--primary); background: var(--primary-soft); }
+        .dropzone:focus-within { outline: 3px solid #6aa8f5; outline-offset: 2px; }
+        .dropzone .ic { width: 28px; height: 28px; color: var(--primary); }
+        .dropzone strong { font-size: 14px; }
+        .dropzone span { font-size: 12px; color: var(--text-3); }
+        .dropzone input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+
+        .help { font-size: 12px; color: var(--text-3); margin: 8px 0 0; }
+        .help code { font-family: var(--mono); background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+        .field-error { color: var(--danger); font-size: 13px; margin: 8px 0 0; display: flex; gap: 6px; align-items: flex-start; }
+        .field-error[hidden] { display: none; }
+
+        .file-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+        .file-item {
+            display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+            border: 1px solid var(--border); border-radius: 6px; padding: 6px 6px 6px 10px;
+            font-size: 13px;
+        }
+        .file-item.invalid { border-color: #e9a3a3; background: #fff8f8; box-shadow: inset 3px 0 0 var(--danger); }
+        .file-item.warn { border-color: #f0cf96; }
+        .file-item .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; }
+        .file-item .nm small { font-size: 12px; color: var(--text-3); }
+        .file-item .msgs { flex-basis: 100%; list-style: none; margin: 0; padding: 0 0 2px; display: flex; flex-direction: column; gap: 3px; }
+        .file-item .msgs li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.45; }
+        .file-item .msgs li .ic { margin-top: 1px; }
+        .file-item .msgs .m-err { color: var(--danger); }
+        .file-item .msgs .m-warn { color: var(--warn); }
+        .file-item .msgs code { font-family: var(--mono); background: rgba(0,0,0,.05); border-radius: 3px; padding: 0 3px; }
+        /* 실행 모드 선택 (라디오 카드) */
+        .run-mode { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+        .run-mode legend { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 6px; padding: 0; }
+        .run-mode .opts { display: flex; flex-direction: column; gap: 6px; }
+        .rm-opt { position: relative; display: flex; flex-direction: column; gap: 1px; min-height: 48px;
+            border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px 9px 34px; cursor: pointer;
+            background: var(--panel); transition: border-color .15s, background-color .15s, box-shadow .15s; }
+        .rm-opt:hover { border-color: #9bbfe9; }
+        .rm-opt input { position: absolute; left: 11px; top: 12px; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+        .rm-opt .t { font-size: 13px; font-weight: 700; color: var(--text); }
+        .rm-opt .d { font-size: 12px; color: var(--text-3); line-height: 1.4; }
+        .rm-opt:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+        .rm-opt:has(input:focus-visible) { outline: 3px solid #6aa8f5; outline-offset: 2px; }
+        .rm-opt:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+        .geom-note { margin: 8px 0 0; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; color: var(--text-2); line-height: 1.5; }
+        .geom-chip { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; white-space: nowrap; background: #eef0f3; color: #4b5563; }
+        .badge-geom { margin-left: auto; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: #eef0f3; color: #4b5563; border: 1px solid #d5d9e0; }
+        .info-box { border: 1px solid var(--border); background: var(--surface-2); border-radius: 6px; padding: 10px 12px; font-size: 12px; color: var(--text-2); line-height: 1.5; margin-bottom: 10px; }
+        .info-box strong { color: var(--text); display: block; font-size: 13px; margin-bottom: 2px; }
+        @media (prefers-reduced-motion: reduce) { .rm-opt { transition: none; } }
+        .rule-box { margin: 8px 0 0; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; color: var(--text-2); }
+        .rule-box .ex { font-family: var(--mono); font-size: 12px; color: var(--text); display: block; margin: 2px 0 4px; overflow-wrap: anywhere; }
+        .rule-box .ex b { color: var(--primary); }
+        .rule-box ul { margin: 0; padding-left: 16px; }
+        .rule-box code { font-family: var(--mono); background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+        .file-item .sz { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .type-chip {
+            font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; white-space: nowrap;
+            background: var(--primary-soft); color: var(--primary);
+        }
+        .type-chip.unknown { background: var(--warn-soft); color: var(--warn); }
+        .icon-btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 32px; height: 32px; padding: 0 6px;
+            border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-2);
+            cursor: pointer; transition: background-color var(--dur), color var(--dur), border-color var(--dur);
+        }
+        .icon-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+        .icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--border-strong);
+            background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer;
+            transition: background-color var(--dur), border-color var(--dur), color var(--dur);
+        }
+        .btn:hover { background: var(--surface-2); }
+        .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; width: 100%; margin-top: 12px; }
+        .btn-primary:hover { background: var(--primary-hover); }
+        .btn:disabled { opacity: .5; cursor: not-allowed; }
+        .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .progress { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+        .progress[hidden] { display: none; }
+        .bar { height: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+        .bar > i { display: block; height: 100%; width: 0; background: var(--primary); transition: width 200ms ease-out; }
+        .bar.indeterminate > i { width: 35%; animation: indet 1.2s ease-in-out infinite; }
+        @keyframes indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+
+        /* ===== 결과 요약 ===== */
+        .status-line { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+        .status-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px; font-weight: 700; font-size: 12px; }
+        .status-pill.ok { background: var(--ok-soft); color: var(--ok); }
+        .status-pill.fail { background: var(--danger-soft); color: var(--danger); }
+        .dwg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+        .dwg-btn {
+            width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px;
+            border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; background: var(--panel);
+            cursor: pointer; transition: border-color var(--dur), background-color var(--dur);
+        }
+        .dwg-btn:hover { border-color: var(--primary); }
+        .dwg-btn[aria-current="true"] { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 3px 0 0 var(--primary); }
+        .dwg-btn .t1 { display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: 13px; }
+        .dwg-btn .t2 { font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+        .err-dot { color: var(--danger); display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 600; margin-left: auto; }
+
+        .empty { color: var(--text-3); font-size: 13px; text-align: center; padding: 16px 8px; }
+
+        details.sect { border-top: 1px solid var(--border); }
+        details.sect > summary {
+            list-style: none; cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 13px;
+            display: flex; align-items: center; gap: 8px;
+        }
+        details.sect > summary::-webkit-details-marker { display: none; }
+        details.sect > summary .chev { transition: transform var(--dur); }
+        details.sect[open] > summary .chev { transform: rotate(90deg); }
+        details.sect > summary .cnt { margin-left: auto; color: var(--text-3); font-weight: 400; font-size: 12px; }
+        .kv { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .kv th, .kv td { border-bottom: 1px solid var(--border); padding: 4px 6px; text-align: left; vertical-align: top; }
+        .kv th { color: var(--text-3); font-weight: 600; white-space: nowrap; }
+        .kv td { font-family: var(--mono); overflow-wrap: anywhere; }
+
+        /* ===== CAD 뷰포트 ===== */
+        .viewer { display: flex; flex-direction: column; min-height: 520px; overflow: hidden; }
+        .tabs { display: flex; gap: 2px; padding: 8px 8px 0; border-bottom: 1px solid var(--border); overflow-x: auto; flex: none; }
+        .tab {
+            border: 1px solid transparent; border-bottom: none; background: transparent; color: var(--text-2);
+            padding: 7px 12px; border-radius: 6px 6px 0 0; cursor: pointer; white-space: nowrap; font-size: 13px; font-weight: 600;
+            transition: background-color var(--dur), color var(--dur);
+        }
+        .tab:hover { background: var(--surface-2); color: var(--text); }
+        .tab[aria-selected="true"] { background: var(--cad-bg); color: #fff; border-color: var(--cad-bg); }
+        .tabs:empty { display: none; }
+
+        .toolbar {
+            display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+            background: #232833; color: #cfd6e1; padding: 6px 8px; flex: none;
+        }
+        .toolbar .icon-btn { color: #cfd6e1; }
+        .toolbar .icon-btn:hover { background: #2f3644; color: #fff; border-color: #3b4352; }
+        .toolbar .sep { width: 1px; height: 20px; background: #3b4352; margin: 0 6px; }
+        .layer-tg {
+            display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: 6px;
+            font-size: 12px; cursor: pointer; user-select: none; color: #cfd6e1;
+        }
+        .layer-tg:hover { background: #2f3644; }
+        .layer-tg input { accent-color: #6aa8f5; width: 14px; height: 14px; margin: 0; cursor: pointer; }
+        .layer-tg .sw { width: 10px; height: 10px; border-radius: 2px; }
+        .toolbar .title { margin-left: auto; font-size: 12px; color: #9aa5b5; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+
+        .canvas-wrap { position: relative; flex: 1; min-height: 0; background: var(--cad-bg); }
+        #cad { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+        #cad.panning { cursor: grabbing; }
+        .canvas-empty {
+            position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+            color: #9aa5b5; text-align: center; padding: 24px; pointer-events: none;
+        }
+        .canvas-empty .ic { width: 40px; height: 40px; color: #5b6577; stroke-width: 1.5; }
+        .canvas-empty strong { color: #dfe5ee; font-size: 15px; }
+        .canvas-empty[hidden] { display: none; }
+
+        .statusbar {
+            display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+            background: #14171d; color: #9aa5b5; font-family: var(--mono); font-size: 12px; padding: 4px 10px; flex: none;
+        }
+        .statusbar b { color: #e2e8f0; font-weight: 400; font-variant-numeric: tabular-nums; }
+        .statusbar .note { margin-left: auto; font-family: var(--font); }
+
+        /* SVG 엔터티 */
+        #cad text { font-family: var(--mono); }
+        #cad .ent { vector-effect: non-scaling-stroke; }
+        #cad .dim { cursor: pointer; }
+        #cad .dim:hover .ln, #cad .dim.hl .ln { stroke: var(--cad-hl); stroke-width: 2.2; }
+        #cad .dim:hover text, #cad .dim.hl text { fill: var(--cad-hl); }
+        #cad .dim:focus { outline: none; }
+        #cad .dim:focus-visible .ln { stroke: var(--cad-hl); stroke-width: 2.6; }
+
+        /* 원본 형상 : 치수(분해 형상) 그룹 강조 */
+        #cad .cdim.link { cursor: pointer; }
+        #cad .cdim.link:focus { outline: none; }
+        #cad .cdim.hl .st, #cad .cdim.link:focus-visible .st { stroke: var(--cad-hl); stroke-width: 2.4; }
+        #cad .cdim.hl .fl, #cad .cdim.link:focus-visible .fl { fill: var(--cad-hl); }
+        #cad .cdim.hl text, #cad .cdim.link:focus-visible text { fill: var(--cad-hl); font-weight: 700; }
+        #cad .ctext { font-family: 'Malgun Gothic', '맑은 고딕', var(--mono); }
+        /* 점선/일점쇄선 등 : 대시는 도면 단위, 선 굵기는 화면 1px (applyView 에서 --upw 갱신) */
+        #cad .ltd { stroke-width: var(--upw, 1px); }
+        #cad .cdim.hl .ltd, #cad .cdim.link:focus-visible .ltd { stroke-width: calc(var(--upw, 1px) * 2.4); }
+
+        /* 표시 방식 전환 (원본 형상 / 개략도) */
+        .seg { display: inline-flex; background: #161a21; border: 1px solid #3b4352; border-radius: 7px; padding: 2px; gap: 2px; }
+        .seg button {
+            border: none; background: transparent; color: #aab4c3; font-size: 12px; font-weight: 600;
+            height: 26px; padding: 0 10px; border-radius: 5px; cursor: pointer; transition: background-color var(--dur), color var(--dur);
+        }
+        .seg button:hover:not(:disabled) { color: #fff; background: #2f3644; }
+        .seg button[aria-checked="true"] { background: #e8eaed; color: #111827; }
+        .seg button:disabled { opacity: .4; cursor: not-allowed; }
+
+        /* CAD 레이어 팝오버 */
+        .toolbar { position: relative; }
+        .lyr-wrap { position: relative; }
+        .lyr-wrap[hidden] { display: none; }
+        .lyr-btn { gap: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; }
+        .lyr-btn b { font-weight: 400; color: #9aa5b5; font-variant-numeric: tabular-nums; }
+        .lyr-pop {
+            position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 300px; max-height: 360px;
+            display: flex; flex-direction: column; background: #1f2430; color: #dfe5ee; border: 1px solid #3b4352;
+            border-radius: 8px; box-shadow: 0 12px 28px rgba(0,0,0,.4);
+        }
+        .lyr-pop[hidden] { display: none; }
+        .lyr-pop .hd { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid #3b4352; align-items: center; }
+        .lyr-pop .hd span { font-size: 12px; color: #9aa5b5; margin-right: auto; }
+        .lyr-pop .hd button { font-size: 12px; height: 26px; padding: 0 8px; border-radius: 5px; border: 1px solid #3b4352; background: transparent; color: #dfe5ee; cursor: pointer; }
+        .lyr-pop .hd button:hover { background: #2f3644; }
+        .lyr-pop ul { list-style: none; margin: 0; padding: 4px; overflow: auto; }
+        .lyr-pop li label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 5px; font-size: 12px; cursor: pointer; min-height: 28px; }
+        .lyr-pop li label:hover { background: #2a3040; }
+        .lyr-pop li input { accent-color: #6aa8f5; width: 14px; height: 14px; margin: 0; }
+        .lyr-pop li .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+        .lyr-pop li .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); }
+        .lyr-pop li .n { color: #9aa5b5; font-variant-numeric: tabular-nums; }
+
+        /* ===== 추출값 테이블 ===== */
+        .hogi-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+        .hogi-tabs:empty { display: none; }
+        .chip-btn {
+            border: 1px solid var(--border-strong); background: var(--panel); border-radius: 999px; padding: 3px 12px;
+            font-size: 12px; font-weight: 600; cursor: pointer; color: var(--text-2); min-height: 28px;
+        }
+        .chip-btn[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: #fff; }
+
+        .sheet-box { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 12px; overflow: hidden; }
+        .sheet-box table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .sheet-box th { width: 64px; background: var(--surface-2); color: var(--text-2); font-weight: 600; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+        .sheet-box td { padding: 6px 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+        .sheet-box tr:last-child th, .sheet-box tr:last-child td { border-bottom: none; }
+
+        .items { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .items thead th {
+            position: sticky; top: 0; background: var(--surface-2); color: var(--text-2); font-weight: 600; font-size: 12px;
+            text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border-strong); z-index: 1;
+        }
+        .items td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+        .items td.code { font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+        .items td.val { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; white-space: nowrap; }
+        .items tr.drawn { cursor: pointer; }
+        .items tr.drawn td.code::before {
+            content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--cad-green);
+            margin-right: 6px; vertical-align: 1px; box-shadow: 0 0 0 1px #1f9a57 inset;
+        }
+        .items tr.drawn:hover, .items tr.hl, .items tr.drawn:focus-visible { background: #fff3e0; }
+        .items tr.hl td.val { color: #b45f00; }
+        .legend { font-size: 12px; color: var(--text-3); margin: 8px 0 0; display: flex; gap: 6px; align-items: center; }
+        .legend i { width: 8px; height: 8px; border-radius: 2px; background: var(--cad-green); box-shadow: 0 0 0 1px #1f9a57 inset; display: inline-block; }
+
+        .err-box { border: 1px solid #f3c2c2; background: var(--danger-soft); color: #7f1d1d; border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-bottom: 12px; }
+        .err-box ul { margin: 4px 0 0; padding-left: 18px; }
+        .err-box[hidden] { display: none; }
+
+        /* ===== 하단 콘솔 ===== */
+        .console-card { flex: none; }
+        .console {
+            margin: 0; max-height: 220px; overflow: auto; background: #0f1218; color: #c9d2de;
+            font-family: var(--mono); font-size: 12px; line-height: 1.55; padding: 10px 12px; border-radius: 0 0 var(--radius) var(--radius);
+            white-space: pre-wrap; overflow-wrap: anywhere;
+        }
+        .console .l-err { color: #ff8a8a; }
+        .console .l-warn { color: #ffc46b; }
+        .console .l-ok { color: #6fe0a3; }
+
+        /* ===== 토스트 ===== */
+        .toast {
+            position: fixed; right: 16px; bottom: 16px; z-index: 100; max-width: 420px;
+            background: #111827; color: #f8fafc; border-radius: 8px; padding: 10px 14px; font-size: 13px;
+            box-shadow: 0 8px 24px rgba(0,0,0,.25); display: flex; gap: 8px; align-items: flex-start;
+            transform: translateY(12px); opacity: 0; transition: transform 200ms ease-out, opacity 200ms ease-out; pointer-events: none;
+        }
+        .toast.show { transform: none; opacity: 1; }
+        .toast.err { background: #7f1d1d; }
+
+        /* ===== 반응형 ===== */
+        @media (max-width: 1280px) {
+            .layout { grid-template-columns: 300px minmax(0, 1fr); }
+            .col-right { grid-column: 1 / -1; }
+            .col-right .card.fill { max-height: none; }
+        }
+        @media (max-width: 860px) {
+            .layout { grid-template-columns: minmax(0, 1fr); }
+            .viewer { min-height: 70dvh; }
+            .app-header .sub { display: none; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- 공통 아이콘 (Lucide 스타일 라인 아이콘) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-zin" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></symbol>
+    <symbol id="i-zout" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></symbol>
+    <symbol id="i-svg" viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><polyline points="9 14 12 17 15 14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+    <symbol id="i-drawing" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h7v6"/><path d="M7 7h10v5H7z"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+</svg>
+
+<header class="app-header">
+    <svg class="ic" aria-hidden="true"><use href="#i-drawing"/></svg>
+    <h1>LAE 도면 추출 테스트</h1>
+    <span class="sub">DWG 업로드 → LAE_EXTR 추출 → CAD 개략도 렌더링</span>
+    <span class="spacer"></span>
+    <span class="badge-env">POST /api/lae/extract</span>
+</header>
+
+<main class="layout" id="main">
+    <!-- ===== 좌측 : 업로드 / 결과 목록 ===== -->
+    <div class="col">
+        <section class="card" aria-labelledby="upTitle">
+            <div class="card-hd"><h2 id="upTitle">도면 업로드</h2></div>
+            <div class="card-bd">
+                <form id="upForm" novalidate>
+                    <fieldset class="run-mode" id="runMode">
+                        <legend>실행 모드</legend>
+                        <div class="opts">
+                            <label class="rm-opt">
+                                <input type="radio" name="runMode" value="lae" checked>
+                                <span class="t">LAE 레이아웃 도면</span>
+                                <span class="d">파일명 규칙 검사 · 추출값 + 원본 형상 + 개략도</span>
+                            </label>
+                            <label class="rm-opt">
+                                <input type="radio" name="runMode" value="geom">
+                                <span class="t">일반 도면</span>
+                                <span class="d">파일명 제한 없음 · 원본 형상만 (값 추출 안 함)</span>
+                            </label>
+                        </div>
+                    </fieldset>
+                    <label class="dropzone" id="dropzone">
+                        <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>
+                        <strong>DWG 파일을 끌어 놓거나 클릭해서 선택</strong>
+                        <span>여러 개 선택 가능 · 파일당 최대 50MB</span>
+                        <input type="file" id="fileInput" name="files" accept=".dwg" multiple aria-describedby="upHelp geomHelp upError">
+                    </label>
+                    <div class="rule-box" id="upHelp" data-for="lae">
+                        <strong>파일명 규칙</strong> (LAE_EXTR 가 파일명으로 공사번호와 도면 종류를 읽습니다)
+                        <span class="ex"><b>210330</b>L005_0A_(NO.1)_<b>E</b>.dwg</span>
+                        <ul>
+                            <li>첫 번째 <strong>대문자</strong> <code>L</code> 앞부분 = 공사번호</li>
+                            <li>마지막 <code>_</code> 뒤 첫 글자 = 도면 종류 :
+                                <code>E</code> 출입구 · <code>H</code> 승강로 평면 · <code>S</code> 승강로 단면 · <code>M</code> 기계실 · <code>P</code> 배치도 · <code>T</code> 사양 · <code>CWT</code></li>
+                        </ul>
+                    </div>
+                    <p class="geom-note" id="geomHelp" data-for="geom" hidden>
+                        LAE 규칙과 관계없이 어떤 DWG 든 올릴 수 있습니다. LAE_EXTR 를 <code>--geom-only</code> 로 실행해
+                        선·원·호·폴리라인·해치·문자·치수 형상만 읽어 원본 그대로 보여줍니다. 표제란/추출값은 만들지 않습니다.
+                    </p>
+                    <p class="field-error" id="upError" role="alert" hidden></p>
+                    <ul class="file-list" id="fileList" aria-label="선택한 파일"></ul>
+                    <button type="submit" class="btn btn-primary" id="runBtn" disabled>
+                        <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>
+                        <span id="runLabel">추출 실행</span>
+                    </button>
+                    <div class="progress" id="progress" hidden aria-live="polite">
+                        <span id="progressText">업로드 중…</span>
+                        <div class="bar" id="progressBar"><i></i></div>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="card fill" aria-labelledby="resTitle">
+            <div class="card-hd">
+                <h2 id="resTitle">추출 결과</h2>
+                <span class="meta" id="resMeta"></span>
+            </div>
+            <div class="card-bd">
+                <div id="resStatus"></div>
+                <ul class="dwg-list" id="dwgList" aria-label="추출된 도면"></ul>
+                <p class="empty" id="resEmpty">아직 실행한 결과가 없습니다.</p>
+            </div>
+            <details class="sect" id="customSect" hidden>
+                <summary>
+                    <svg class="ic ic-sm chev" aria-hidden="true"><use href="#i-chev"/></svg>
+                    커스텀 항목 (_Custom.xml)
+                    <span class="cnt" id="customCnt"></span>
+                </summary>
+                <div class="card-bd" id="customBody" style="padding-top:0"></div>
+            </details>
+        </section>
+    </div>
+
+    <!-- ===== 가운데 : CAD 뷰포트 ===== -->
+    <div class="col">
+        <section class="card viewer" aria-labelledby="viewTitle" style="flex:1">
+            <h2 id="viewTitle" class="sr-only">도면 미리보기</h2>
+            <div class="tabs" id="dwgTabs" role="tablist" aria-label="도면 선택"></div>
+            <div class="toolbar" role="toolbar" aria-label="뷰 도구">
+                <button type="button" class="icon-btn" id="btnFit" aria-label="전체 보기 (단축키 0)" title="전체 보기 (0)">
+                    <svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="btnZin" aria-label="확대 (단축키 +)" title="확대 (+)">
+                    <svg class="ic" aria-hidden="true"><use href="#i-zin"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="btnZout" aria-label="축소 (단축키 -)" title="축소 (-)">
+                    <svg class="ic" aria-hidden="true"><use href="#i-zout"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="btnGrid" aria-label="그리드 표시" aria-pressed="true" title="그리드">
+                    <svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg>
+                </button>
+                <span class="sep" aria-hidden="true"></span>
+                <div class="seg" role="radiogroup" aria-label="표시 방식" id="modeSeg">
+                    <button type="button" role="radio" aria-checked="true" data-mode="orig" title="LAE_EXTR 형상 덤프(_extr.xml)로 그린 실제 도면">원본 형상</button>
+                    <button type="button" role="radio" aria-checked="false" data-mode="schem" title="추출 치수값으로 그린 개략도">개략도</button>
+                </div>
+                <span class="sep" aria-hidden="true"></span>
+                <span class="sr-only" id="layerLbl">레이어 표시</span>
+                <div role="group" aria-labelledby="layerLbl" id="layerBox" style="display:flex;flex-wrap:wrap;gap:2px"></div>
+                <div class="lyr-wrap" id="cadLayerWrap" hidden>
+                    <button type="button" class="icon-btn lyr-btn" id="btnCadLayer" aria-expanded="false" aria-controls="cadLayerPop">
+                        레이어 <b id="cadLayerCnt"></b>
+                    </button>
+                    <div class="lyr-pop" id="cadLayerPop" role="group" aria-label="CAD 레이어 표시" hidden>
+                        <div class="hd">
+                            <span id="cadLayerSum"></span>
+                            <button type="button" data-all="1">모두 켜기</button>
+                            <button type="button" data-all="0">모두 끄기</button>
+                        </div>
+                        <ul id="cadLayerList"></ul>
+                    </div>
+                </div>
+                <span class="sep" aria-hidden="true"></span>
+                <button type="button" class="icon-btn" id="btnSvg" aria-label="SVG 로 저장" title="SVG 저장" disabled>
+                    <svg class="ic" aria-hidden="true"><use href="#i-svg"/></svg>
+                </button>
+                <span class="title" id="viewName"></span>
+            </div>
+            <div class="canvas-wrap">
+                <svg id="cad" xmlns="http://www.w3.org/2000/svg" tabindex="0" role="img" aria-labelledby="cadDesc">
+                    <title id="cadDesc">추출값으로 그린 도면 개략도</title>
+                    <defs>
+                        <!-- 패턴 안의 선 굵기/간격은 applyView()/setPatterns() 에서 화면 1px 기준으로 갱신 -->
+                        <pattern id="gridMinor" width="100" height="100" patternUnits="userSpaceOnUse">
+                            <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#262b35" stroke-width="1"/>
+                        </pattern>
+                        <pattern id="gridMajor" width="1000" height="1000" patternUnits="userSpaceOnUse">
+                            <rect width="1000" height="1000" fill="url(#gridMinor)"/>
+                            <path d="M 1000 0 L 0 0 0 1000" fill="none" stroke="#353c4a" stroke-width="1"/>
+                        </pattern>
+                        <pattern id="hatch" width="120" height="120" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                            <line x1="0" y1="0" x2="0" y2="120" stroke="#8b93a1" stroke-width="1"/>
+                        </pattern>
+                    </defs>
+                    <rect id="gridRect" x="-1000000" y="-1000000" width="2000000" height="2000000" fill="url(#gridMajor)"/>
+                    <g id="scene"></g>
+                </svg>
+                <div class="canvas-empty" id="canvasEmpty">
+                    <svg class="ic" aria-hidden="true"><use href="#i-drawing"/></svg>
+                    <strong>표시할 도면이 없습니다</strong>
+                    <span>왼쪽에서 DWG 파일을 업로드하고 추출을 실행하세요.</span>
+                </div>
+            </div>
+            <div class="statusbar" aria-live="off">
+                <span>X <b id="cx">-</b></span>
+                <span>Y <b id="cy">-</b></span>
+                <span>ZOOM <b id="cz">-</b></span>
+                <span class="note">드래그: 이동 · 휠: 확대/축소 · 치수 클릭: 항목 강조 · 단위 mm</span>
+            </div>
+        </section>
+    </div>
+
+    <!-- ===== 우측 : 표제란 / 추출값 ===== -->
+    <div class="col col-right">
+        <section class="card fill" aria-labelledby="itemTitle">
+            <div class="card-hd">
+                <h2 id="itemTitle">추출값</h2>
+                <span class="meta" id="itemMeta"></span>
+                <button type="button" class="icon-btn" id="btnCopy" aria-label="추출 결과 JSON 복사" title="JSON 복사" disabled>
+                    <svg class="ic ic-sm" aria-hidden="true"><use href="#i-copy"/></svg>
+                </button>
+            </div>
+            <div class="card-bd" id="itemBody">
+                <p class="empty">도면을 선택하면 표제란과 추출 치수가 표시됩니다.</p>
+            </div>
+        </section>
+    </div>
+</main>
+
+<section class="card console-card" style="margin:0 12px 12px" aria-labelledby="conTitle">
+    <details class="sect" style="border-top:none" id="consoleSect">
+        <summary>
+            <svg class="ic ic-sm chev" aria-hidden="true"><use href="#i-chev"/></svg>
+            <svg class="ic ic-sm" aria-hidden="true"><use href="#i-terminal"/></svg>
+            <span id="conTitle">LAE_EXTR 콘솔 출력</span>
+            <span class="cnt" id="conCnt"></span>
+        </summary>
+        <pre class="console" id="console">실행 전입니다.</pre>
+    </details>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+    'use strict';
+
+    /* =====================================================================
+     * 상수 : 항목 코드 → 명칭 (LAE_EXTR Logic/*.cs 의 LAEItem 정의 기준)
+     * ===================================================================== */
+    var LABELS = {
+        'hogi': '호기', 'L.NO': 'L.NO',
+        'EL_CPW': 'CP', 'EL_DCARB': 'CAR 버퍼', 'EL_DCARIL': 'CAR 레일', 'EL_DCBKHP': 'U-BOLT',
+        'EL_DCWFRM': 'CWT 프레임', 'EL_DCWFRW': 'CWT 프레임 폭', 'EL_DCWFRH': 'CWT 프레임 높이', 'EL_DCWFRSP': 'CWT 프레임 간격',
+        'EL_DCWRIL': 'CWT 레일', 'EL_DCWTB': 'CWT 버퍼', 'EL_DGUSQ': 'GUSSET', 'EL_DJM': 'JAMB (MAIN)', 'EL_DJO': 'JAMB (OTHER)',
+        'EL_DMCB': 'M/C BEAM', 'EL_DMCBSPC': 'M/C BEAM 간격', 'EL_DMCBWH': 'M/C BEAM', 'EL_DTMDPLA': '해칭(ANSI31)',
+        'EL_ECAA': '카바닥 (폭)', 'EL_ECBB': '카바닥 (깊이)', 'EL_ECBG': '카레일간 거리', 'EL_ECCA': '카내부 (폭)', 'EL_ECCB': '카내부 (깊이)',
+        'EL_ECCC': 'CC', 'EL_ECEE': 'EE', 'EL_ECHH': '출입구 높이', 'EL_ECHOR': 'CX', 'EL_ECJJ': '출입구 유효폭',
+        'EL_ECRL': '카레일간 거리', 'EL_ECVER': 'CY', 'EL_ECWBG': '균형추레일간 거리', 'EL_ECWRL': '균형추레일간 거리',
+        'EL_ECWW': 'CWT', 'EL_ECWTP': 'CWT 위치', 'EL_ECGP': 'GP', 'EL_EDCC': 'SO', 'EL_EDOP': '도어 오픈',
+        'EL_EDTA': '덕트 A', 'EL_EDTB': '덕트 B', 'EL_EDTC': '동력선', 'EL_EDTE': '덕트 E', 'EL_EDTF': '승강로내부',
+        'EL_EHH': '승강로 내부 (폭)', 'EL_EHV': '승강로 내부 (깊이)', 'EL_EHO': '정상부 (OH)', 'EL_EHP': '피트 (PIT)',
+        'EL_EHPB': 'CWT SAFETY', 'EL_EHTH': '승강로 전장', 'EL_EHTRH': '주행거리', 'EL_EMRLCJ': 'CP(C)/CP(J)',
+        'EL_EOPBP': 'OPB', 'EL_EPPX': 'RX', 'EL_EPPY': 'RY', 'EL_ERHDH': 'HATCH DOOR 판넬높이', 'EL_ERBQ': '레일브라켓수',
+        'EL_ERHSW': '레일 간격', 'EL_ESWH': 'SW (H)', 'EL_ESWV': 'SW (V)', 'EL_ESYSPO': '시스템 위치', 'EL_EITR': 'ITR', 'EL_EITS': 'ITS',
+        'E_NONSTANDARD': '출입구 비표준', 'H_NONSTANDARD': '승강로 비표준', 'CWT_NONSTANDARD': 'CWT 비표준',
+        'XX_CTRL': '제어반', 'XX_DOPB': '장애인용 OPB', 'XX_MDIB': '분전반', 'XX_GOVX': 'GOV', 'XX_MDUCTPOSITION': '출입구 방향',
+        'XX_FCA': '인테리어 마감후 (A)', 'XX_FCB': '인테리어 마감후 (B)',
+        'XX_HDPA': 'HATCH DOOR 판넬높이 (A)', 'XX_HDPB': 'PO 거리 (B)', 'XX_HDPC': 'HATCH DOOR 오퍼높이 (C)'
+    };
+
+    /* 파일명 마지막 '_' 뒤 첫 글자 → 도면 종류 (LAEUtil.GetDwgType 기준) */
+    var TYPE_BY_LETTER = {
+        P: { kind: 'generic', name: '배치도' },
+        T: { kind: 'generic', name: '엘리베이터 사양' },
+        H: { kind: 'hwplan', name: '승강로 평면도' },
+        M: { kind: 'generic', name: '기계실 평면도' },
+        E: { kind: 'entrance', name: '출입구 의장도' },
+        S: { kind: 'hwsect', name: '승강로 단면도' },
+        C: { kind: 'generic', name: 'CWT 도면' }
+    };
+
+    var LAYERS = [
+        { id: 'FRAME', name: '도곽', color: '#e8eaed' },
+        { id: 'GEOM', name: '외형', color: '#e8eaed' },
+        { id: 'OPEN', name: '개구/부재', color: '#ffd84a' },
+        { id: 'CENTER', name: '중심선', color: '#ff6464' },
+        { id: 'DIM', name: '치수', color: '#43d17f' },
+        { id: 'TEXT', name: '주석', color: '#44d2ff' }
+    ];
+
+    var C = {
+        white: '#e8eaed', yellow: '#ffd84a', cyan: '#44d2ff', green: '#43d17f',
+        red: '#ff6464', magenta: '#ff74d8', gray: '#8b93a1'
+    };
+
+    var SVGNS = 'http://www.w3.org/2000/svg';
+
+    /* =====================================================================
+     * 상태
+     * ===================================================================== */
+    var state = {
+        files: [],
+        result: null,
+        drawings: [],
+        sel: -1,
+        hogi: 0,
+        layerOn: {},
+        runMode: 'lae',     // 실행 모드 : lae (LAE 레이아웃 도면) / geom (일반 도면, 형상만)
+        mode: 'orig',       // orig : 실제 형상(_extr.xml) / schem : 치수값 개략도
+        cadLayerOn: {},     // 원본 형상 레이어 표시 여부 (도면이 바뀌면 초기화)
+        grid: true,
+        view: null,     // { x, y, w, h } : SVG viewBox
+        home: null
+    };
+    LAYERS.forEach(function (l) { state.layerOn[l.id] = true; });
+
+    var $ = function (id) { return document.getElementById(id); };
+    var els = {
+        form: $('upForm'), input: $('fileInput'), drop: $('dropzone'), list: $('fileList'), run: $('runBtn'),
+        upError: $('upError'), progress: $('progress'), progressText: $('progressText'), progressBar: $('progressBar'),
+        resStatus: $('resStatus'), dwgList: $('dwgList'), resEmpty: $('resEmpty'), resMeta: $('resMeta'),
+        customSect: $('customSect'), customBody: $('customBody'), customCnt: $('customCnt'),
+        tabs: $('dwgTabs'), svg: $('cad'), scene: $('scene'), gridRect: $('gridRect'), canvasEmpty: $('canvasEmpty'),
+        viewName: $('viewName'), layerBox: $('layerBox'),
+        itemBody: $('itemBody'), itemMeta: $('itemMeta'), console: $('console'), conCnt: $('conCnt'),
+        toast: $('toast'), cx: $('cx'), cy: $('cy'), cz: $('cz')
+    };
+
+    /* =====================================================================
+     * 유틸
+     * ===================================================================== */
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function fmtSize(n) {
+        if (n < 1024) return n + ' B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+        return (n / 1024 / 1024).toFixed(1) + ' MB';
+    }
+    function fmtNum(n) {
+        return Math.round(n).toLocaleString('ko-KR');
+    }
+    /** "MIN.1500", "1,500", "1500(실측)" 같은 값에서 첫 숫자 추출 */
+    function parseNum(v) {
+        if (v == null) return null;
+        var m = String(v).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+        return m ? parseFloat(m[0]) : null;
+    }
+    function labelOf(code) {
+        return LABELS[code] || code;
+    }
+    function typeOfFile(fileName) {
+        var base = fileName.replace(/\.(dwg|xml)$/i, '');
+        var i = base.lastIndexOf('_');
+        var letter = i >= 0 ? base.charAt(i + 1).toUpperCase() : '';
+        var t = TYPE_BY_LETTER[letter];
+        return t ? { letter: letter, kind: t.kind, name: t.name } : { letter: letter || '?', kind: 'generic', name: '알 수 없음' };
+    }
+    /** 시트의 도명이 있으면 파일명 판정보다 우선 */
+    function typeOfDrawing(base, sheet) {
+        var t = typeOfFile(base);
+        var title = sheet && sheet['도명'] ? String(sheet['도명']).replace(/\s+/g, '') : '';
+        if (title) {
+            if (title.indexOf('출입구') >= 0) t = { letter: t.letter, kind: 'entrance', name: sheet['도명'] };
+            else if (title.indexOf('단면') >= 0) t = { letter: t.letter, kind: 'hwsect', name: sheet['도명'] };
+            else if (title.indexOf('승강로') >= 0 && title.indexOf('평면') >= 0) t = { letter: t.letter, kind: 'hwplan', name: sheet['도명'] };
+            else t = { letter: t.letter, kind: t.kind, name: sheet['도명'] };
+        }
+        return t;
+    }
+    function toast(msg, isErr) {
+        els.toast.textContent = msg;
+        els.toast.className = 'toast show' + (isErr ? ' err' : '');
+        clearTimeout(toast._t);
+        toast._t = setTimeout(function () { els.toast.className = 'toast' + (isErr ? ' err' : ''); }, 4000);
+    }
+
+    /* =====================================================================
+     * 업로드
+     * ===================================================================== */
+    function setUpError(msg) {
+        if (!msg) { els.upError.hidden = true; els.upError.textContent = ''; return; }
+        els.upError.hidden = false;
+        els.upError.innerHTML = '<svg class="ic ic-sm" aria-hidden="true"><use href="#i-alert"/></svg><span>' + esc(msg) + '</span>';
+    }
+
+    /**
+     * LAE_EXTR 파일명 규칙 검사 (원본 코드와 같은 판정)
+     *  - LAEExtractorBase 생성자 : IndexOf('L') 앞을 공사번호로 Substring → 대문자 L 이 없거나 맨 앞이면 예외
+     *    ("길이는 0보다 작을 수 없습니다")
+     *  - LAEUtil.GetDrawingType : 마지막 '_' 뒤 첫 글자(대문자 변환)로 종류 판정, C 는 "CWT"(대소문자 구분)여야 함
+     *    → 해당 없으면 "추출기 생성 실패"
+     * errors 가 있으면 추출 불가, warns 는 안내만.
+     */
+    var TYPE_LETTERS = 'PTHMES';
+    function validateName(name) {
+        var r = { errors: [], warns: [], projectNo: '', type: null };
+        var base = name.replace(/\.dwg$/i, '');
+
+        var li = name.indexOf('L');
+        if (li < 0) {
+            r.errors.push(name.indexOf('l') >= 0
+                ? '소문자 <code>l</code> 만 있습니다. 공사번호 뒤의 <code>L</code> 은 <strong>대문자</strong>여야 합니다.'
+                : '대문자 <code>L</code> 이 없습니다. 공사번호 바로 뒤에 <code>L</code> 을 넣으세요. (예: <code>210330L005_…</code>)');
+        } else if (li === 0) {
+            r.errors.push('파일명이 <code>L</code> 로 시작합니다. <code>L</code> 앞에 공사번호가 있어야 합니다.');
+        } else {
+            r.projectNo = name.substring(0, li);
+            if (!/^[0-9]+$/.test(r.projectNo)) {
+                r.warns.push('공사번호를 <code>' + esc(r.projectNo) + '</code> 로 읽습니다. 첫 번째 대문자 <code>L</code> 위치가 맞는지 확인하세요.');
+            }
+        }
+
+        var ui = base.lastIndexOf('_');
+        var tok = ui >= 0 ? base.substring(ui + 1) : '';
+        if (ui < 0) {
+            r.errors.push('<code>_</code> 가 없습니다. 파일명 끝에 <code>_도면종류</code> (예: <code>_E</code>) 를 붙이세요.');
+        } else if (!tok) {
+            r.errors.push('마지막 <code>_</code> 뒤가 비어 있습니다. 도면 종류 글자(E/H/S/M/P/T/CWT)를 넣으세요.');
+        } else {
+            var c = tok.charAt(0).toUpperCase();
+            if (c === 'C') {
+                if (tok.substring(0, 3) !== 'CWT') r.errors.push('C 계열 도면은 마지막 <code>_</code> 뒤를 대문자 <code>CWT</code> 로 시작해야 합니다.');
+                else r.type = { letter: 'C', name: 'CWT 도면' };
+            } else if (TYPE_LETTERS.indexOf(c) < 0) {
+                r.errors.push('마지막 <code>_</code> 뒤 첫 글자 <code>' + esc(tok.charAt(0)) + '</code> 는 도면 종류가 아닙니다. E/H/S/M/P/T/CWT 중 하나여야 합니다.');
+            } else {
+                var t = TYPE_BY_LETTER[c];
+                r.type = { letter: c, name: t.name };
+            }
+        }
+        return r;
+    }
+
+    function invalidFiles() {
+        if (state.runMode !== 'lae') return [];   // 일반 도면은 파일명 규칙 없음
+        return state.files.filter(function (f) { return validateName(f.name).errors.length > 0; });
+    }
+    function runLabel() { return state.runMode === 'geom' ? '형상 불러오기' : '추출 실행'; }
+
+    function setRunMode(m) {
+        state.runMode = m === 'geom' ? 'geom' : 'lae';
+        Array.prototype.forEach.call(els.form.querySelectorAll('[data-for]'), function (el) {
+            el.hidden = el.getAttribute('data-for') !== state.runMode;
+        });
+        $('runLabel').textContent = runLabel();
+        renderFileList();
+    }
+    $('runMode').addEventListener('change', function (e) {
+        if (e.target.name === 'runMode') setRunMode(e.target.value);
+    });
+    function canRun() {
+        return state.files.length > 0 && invalidFiles().length === 0;
+    }
+
+    function addFiles(fileList) {
+        var rejected = [];
+        Array.prototype.forEach.call(fileList, function (f) {
+            if (!/\.dwg$/i.test(f.name)) { rejected.push(f.name); return; }
+            if (f.size > 50 * 1024 * 1024) { rejected.push(f.name + ' (50MB 초과)'); return; }
+            var dup = state.files.some(function (x) { return x.name === f.name; });
+            if (!dup) state.files.push(f);
+        });
+        renderFileList();
+        if (rejected.length) setUpError('DWG 파일만 업로드할 수 있습니다. 제외됨: ' + rejected.join(', '));
+    }
+
+    function renderFileList() {
+        var geom = state.runMode === 'geom';
+        els.list.innerHTML = state.files.map(function (f, i) {
+            if (geom) {
+                return '<li class="file-item"><span class="geom-chip" title="일반 도면">DWG</span>' +
+                    '<span class="nm">' + esc(f.name) + '<small>일반 도면 · 형상만 · ' + fmtSize(f.size) + '</small></span>' +
+                    '<button type="button" class="icon-btn" data-rm="' + i + '" aria-label="' + esc(f.name) + ' 제거">' +
+                    '<svg class="ic ic-sm" aria-hidden="true"><use href="#i-x"/></svg></button></li>';
+            }
+            var v = validateName(f.name);
+            var bad = v.errors.length > 0;
+            var msgId = 'fmsg' + i;
+            var meta = bad ? '파일명 규칙 오류 · 추출할 수 없음'
+                : '공사번호 ' + v.projectNo + ' · ' + (v.type ? v.type.name : '');
+            var msgs = v.errors.map(function (m) {
+                return '<li class="m-err"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-alert"/></svg><span>' + m + '</span></li>';
+            }).concat(v.warns.map(function (m) {
+                return '<li class="m-warn"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-alert"/></svg><span>' + m + '</span></li>';
+            }));
+            return '<li class="file-item' + (bad ? ' invalid' : v.warns.length ? ' warn' : '') + '"' + (msgs.length ? ' aria-describedby="' + msgId + '"' : '') + '>' +
+                '<span class="type-chip' + (bad || !v.type ? ' unknown' : '') + '" title="' + esc(v.type ? v.type.name : '도면 종류 판정 불가') + '">' +
+                esc(v.type ? (v.type.letter === 'C' ? 'CWT' : v.type.letter) : '?') + '</span>' +
+                '<span class="nm">' + esc(f.name) + '<small>' + esc(meta) + ' · ' + fmtSize(f.size) + '</small></span>' +
+                '<button type="button" class="icon-btn" data-rm="' + i + '" aria-label="' + esc(f.name) + ' 제거">' +
+                '<svg class="ic ic-sm" aria-hidden="true"><use href="#i-x"/></svg></button>' +
+                (msgs.length ? '<ul class="msgs" id="' + msgId + '">' + msgs.join('') + '</ul>' : '') +
+                '</li>';
+        }).join('');
+
+        var bad = invalidFiles().length;
+        els.run.disabled = !canRun();
+        setUpError(bad
+            ? '파일명 규칙에 맞지 않는 파일이 ' + bad + '개 있습니다. 파일 이름을 고쳐 다시 선택하거나 목록에서 제거하세요.'
+            : '');
+    }
+
+    els.input.addEventListener('change', function () {
+        addFiles(els.input.files);
+        els.input.value = '';
+    });
+    els.list.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-rm]');
+        if (!b) return;
+        state.files.splice(parseInt(b.getAttribute('data-rm'), 10), 1);
+        renderFileList();
+        els.input.focus();
+    });
+    ['dragenter', 'dragover'].forEach(function (ev) {
+        els.drop.addEventListener(ev, function (e) { e.preventDefault(); els.drop.classList.add('drag'); });
+    });
+    ['dragleave', 'drop'].forEach(function (ev) {
+        els.drop.addEventListener(ev, function (e) { e.preventDefault(); els.drop.classList.remove('drag'); });
+    });
+    els.drop.addEventListener('drop', function (e) {
+        if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+    });
+
+    function setBusy(busy, text, pct) {
+        els.run.disabled = busy || !canRun();
+        els.run.setAttribute('aria-busy', busy ? 'true' : 'false');
+        els.run.innerHTML = busy
+            ? '<span class="spinner" aria-hidden="true"></span><span>' + (state.runMode === 'geom' ? '형상 읽는 중…' : '추출 중…') + '</span>'
+            : '<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span id="runLabel">' + runLabel() + '</span>';
+        Array.prototype.forEach.call(els.form.querySelectorAll('input[name="runMode"]'), function (r) { r.disabled = busy; });
+        els.progress.hidden = !busy;
+        if (text) els.progressText.textContent = text;
+        var bar = els.progressBar;
+        if (pct == null) { bar.classList.add('indeterminate'); bar.firstElementChild.style.width = ''; }
+        else { bar.classList.remove('indeterminate'); bar.firstElementChild.style.width = pct + '%'; }
+    }
+
+    els.form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!state.files.length) { setUpError('추출할 DWG 파일을 먼저 선택하세요.'); els.input.focus(); return; }
+        if (!canRun()) {
+            renderFileList();
+            var first = els.list.querySelector('.file-item.invalid [data-rm]');
+            if (first) first.focus();
+            return;
+        }
+        setUpError('');
+
+        var fd = new FormData();
+        state.files.forEach(function (f) { fd.append('files', f, f.name); });
+        fd.append('mode', state.runMode);
+
+        var xhr = new XMLHttpRequest();
+        var started = Date.now();
+        var timer = null;
+        xhr.open('POST', '/api/lae/extract');
+        xhr.responseType = 'json';
+        xhr.upload.onprogress = function (ev) {
+            if (ev.lengthComputable) setBusy(true, '업로드 중… ' + Math.round(ev.loaded / ev.total * 100) + '%', Math.round(ev.loaded / ev.total * 100));
+        };
+        xhr.upload.onload = function () {
+            var what = state.runMode === 'geom' ? 'LAE_EXTR 형상 읽는 중… ' : 'LAE_EXTR 추출 중… ';
+            setBusy(true, what + '0초', null);
+            timer = setInterval(function () {
+                els.progressText.textContent = what + Math.round((Date.now() - started) / 1000) + '초';
+            }, 1000);
+        };
+        xhr.onload = function () {
+            clearInterval(timer);
+            setBusy(false);
+            var body = xhr.response;
+            if (xhr.status === 413) { setUpError('파일 용량이 서버 제한(파일당 50MB, 요청당 200MB)을 넘었습니다.'); return; }
+            if (xhr.status !== 200 || !body) {
+                setUpError((body && body.message ? body.message : '서버 오류 (HTTP ' + xhr.status + ')') + ' — 파일과 서버 설정(lae.*)을 확인한 뒤 다시 실행하세요.');
+                renderConsole(null);
+                return;
+            }
+            applyResult(body);
+            toast(body.success ? (body.mode === 'geom' ? '형상을 불러왔습니다.' : '추출이 완료되었습니다.') : '추출은 끝났지만 오류가 있습니다. 결과를 확인하세요.', !body.success);
+        };
+        xhr.onerror = function () {
+            clearInterval(timer);
+            setBusy(false);
+            setUpError('서버에 연결하지 못했습니다. 네트워크 또는 서버 상태를 확인한 뒤 다시 실행하세요.');
+        };
+        setBusy(true, '업로드 중… 0%', 0);
+        xhr.send(fd);
+    });
+
+    /* =====================================================================
+     * 결과 처리
+     * ===================================================================== */
+    function applyResult(res) {
+        state.result = res;
+        var drawings = res.drawings || {};
+        state.drawings = Object.keys(drawings).map(function (base) {
+            var tables = drawings[base] || {};
+            var sheetRows = tables['Sheet'] || [];
+            var sheet = sheetRows.length ? sheetRows[0] : {};
+            var layouts = tables['Layout'] || [];
+            var errs = tables['Error'] || [];
+            var others = {};
+            Object.keys(tables).forEach(function (k) {
+                if (k !== 'Sheet' && k !== 'Layout' && k !== 'Error') others[k] = tables[k];
+            });
+            var ent = (res.entities || {})[base] || null;
+            if (ent && !ent.bbox) ent = null;
+            return { base: base, type: typeOfDrawing(base, sheet), sheet: sheet, layouts: layouts, errors: errs, others: others, ent: ent };
+        });
+        // 추출값 XML 없이 형상만 있는 도면 (일반 도면 모드, 또는 LAE 추출에 실패했지만 형상은 읽힌 도면)
+        var ents = res.entities || {};
+        Object.keys(ents).forEach(function (base) {
+            if (Object.prototype.hasOwnProperty.call(drawings, base)) return;
+            var ent = ents[base];
+            if (!ent || !ent.bbox) return;
+            state.drawings.push({
+                base: base, type: { letter: 'DWG', kind: 'generic', name: '일반 도면' },
+                sheet: {}, layouts: [], errors: [], others: {}, ent: ent, geomOnly: true
+            });
+        });
+        state.sel = state.drawings.length ? 0 : -1;
+        state.hogi = 0;
+
+        renderResultList();
+        renderCustom(res.custom);
+        renderConsole(res.console);
+        $('btnCopy').disabled = false;
+        selectDrawing(state.sel, true);
+    }
+
+    function renderResultList() {
+        var res = state.result;
+        var errs = res.errors || [];
+        els.resEmpty.hidden = state.drawings.length > 0;
+        els.resEmpty.textContent = state.drawings.length ? '' : (res.mode === 'geom' ? '읽어 온 형상이 없습니다. 콘솔 출력을 확인하세요.' : '생성된 도면 XML 이 없습니다. 콘솔 출력을 확인하세요.');
+        els.resMeta.textContent = state.drawings.length + '개 도면';
+        els.resStatus.innerHTML =
+            '<div class="status-line"><span class="status-pill ' + (res.success ? 'ok' : 'fail') + '">' +
+            (res.success ? '성공' : '실패') + '</span>' +
+            (errs.length ? '<span style="color:var(--danger)">콘솔 오류 ' + errs.length + '건</span>' : '') + '</div>' +
+            (errs.length ? '<div class="err-box"><strong>LAE_EXTR 오류</strong><ul>' + errs.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></div>' : '');
+
+        els.dwgList.innerHTML = state.drawings.map(function (d, i) {
+            return '<li><button type="button" class="dwg-btn" data-dwg="' + i + '">' +
+                '<span class="t1"><span class="' + (d.geomOnly ? 'geom-chip' : 'type-chip') + '">' + esc(d.type.letter) + '</span>' + esc(d.type.name) +
+                (d.geomOnly ? '<span class="badge-geom">형상만</span>' : '') +
+                (d.errors.length ? '<span class="err-dot"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-alert"/></svg>오류 ' + d.errors.length + '</span>' : '') +
+                '</span><span class="t2">' + esc(d.base) + '</span></button></li>';
+        }).join('');
+
+        els.tabs.innerHTML = state.drawings.map(function (d, i) {
+            return '<button type="button" class="tab" role="tab" id="tab' + i + '" data-dwg="' + i + '" aria-selected="false" tabindex="-1">' +
+                esc(d.geomOnly ? d.base : d.type.letter + ' · ' + (d.sheet['호기'] || d.base)) + '</button>';
+        }).join('');
+    }
+
+    function renderCustom(custom) {
+        if (!custom || !custom.hogis) { els.customSect.hidden = true; return; }
+        els.customSect.hidden = false;
+        var hogis = custom.hogis;
+        var names = Object.keys(hogis);
+        var total = 0;
+        var html = '<p class="help" style="margin:0 0 8px">' + esc(custom.projectNo) + ' · ' + esc(custom.projectName) + '</p>';
+        names.forEach(function (h) {
+            var items = hogis[h] || {};
+            var keys = Object.keys(items);
+            total += keys.length;
+            html += '<table class="kv" style="margin-bottom:10px"><caption style="text-align:left;font-weight:600;font-size:12px;padding:4px 0">' + esc(h) + '</caption>' +
+                keys.map(function (k) { return '<tr><th scope="row">' + esc(k) + '</th><td>' + esc(items[k]) + '</td></tr>'; }).join('') + '</table>';
+        });
+        els.customCnt.textContent = names.length + '개 호기 · ' + total + '항목';
+        els.customBody.innerHTML = html;
+    }
+
+    function renderConsole(lines) {
+        if (!lines || !lines.length) { els.console.textContent = '출력이 없습니다.'; els.conCnt.textContent = ''; return; }
+        els.conCnt.textContent = lines.length + '줄';
+        els.console.innerHTML = lines.map(function (l) {
+            var cls = /^ERROR/.test(l) ? 'l-err' : /^WARNING/.test(l) ? 'l-warn' : /^SUCCESS/.test(l) ? 'l-ok' : '';
+            return cls ? '<span class="' + cls + '">' + esc(l) + '</span>' : esc(l);
+        }).join('\n');
+        if (lines.some(function (l) { return /^ERROR/.test(l); })) $('consoleSect').open = true;
+    }
+
+    els.dwgList.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-dwg]');
+        if (b) selectDrawing(parseInt(b.getAttribute('data-dwg'), 10), true);
+    });
+    els.tabs.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-dwg]');
+        if (b) selectDrawing(parseInt(b.getAttribute('data-dwg'), 10), true);
+    });
+    els.tabs.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        var n = state.drawings.length;
+        if (!n) return;
+        var next = (state.sel + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
+        selectDrawing(next, true);
+        $('tab' + next).focus();
+        e.preventDefault();
+    });
+
+    function selectDrawing(idx, fit) {
+        state.sel = idx;
+        if (idx < 0) {
+            els.itemBody.innerHTML = '<p class="empty">표시할 도면이 없습니다. 콘솔 출력에서 원인을 확인하세요.</p>';
+            els.itemMeta.textContent = '';
+            drawEmpty();
+            return;
+        }
+        var d = state.drawings[idx];
+        if (state.hogi >= Math.max(1, d.layouts.length)) state.hogi = 0;
+        if (fit) state.cadLayerOn = {};
+        syncModeUi(d);
+
+        Array.prototype.forEach.call(els.dwgList.querySelectorAll('.dwg-btn'), function (b, i) {
+            b.setAttribute('aria-current', i === idx ? 'true' : 'false');
+        });
+        Array.prototype.forEach.call(els.tabs.querySelectorAll('.tab'), function (b, i) {
+            b.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+            b.setAttribute('tabindex', i === idx ? '0' : '-1');
+        });
+        els.viewName.textContent = d.base;
+        renderItems(d);
+        drawDrawing(d, fit);
+    }
+
+    /* =====================================================================
+     * 우측 추출값 패널
+     * ===================================================================== */
+    function currentLayout(d) {
+        return d.layouts.length ? d.layouts[state.hogi] || d.layouts[0] : {};
+    }
+
+    function renderGeomInfo(d) {
+        var E = d.ent, b = E.bbox;
+        var n = function (k) { return (E[k] || []).length; };
+        var layers = {};
+        (E.styles || []).forEach(function (st) { var ln = st[0]; layers[ln] = 1; });
+        var lts = Object.keys(E.ltypes || {});
+        var rows = [
+            ['도면 크기', fmtC(b[2] - b[0]) + ' × ' + fmtC(b[3] - b[1])],
+            ['레이어', Object.keys(layers).length + '개'],
+            ['선 / 폴리라인', n('line').toLocaleString() + ' / ' + n('pline').toLocaleString()],
+            ['원 / 호', n('circle').toLocaleString() + ' / ' + n('arc').toLocaleString()],
+            ['해치 / 채움', n('hatch').toLocaleString() + ' / ' + n('fill').toLocaleString()],
+            ['문자', n('text').toLocaleString()],
+            ['치수', n('dim').toLocaleString()],
+            ['선종류', lts.length ? lts.join(', ') : '실선만'],
+            ['LTSCALE', String(E.ltscale || 1)]
+        ];
+        els.itemBody.innerHTML =
+            '<div class="info-box" role="note"><strong>일반 도면 · 형상만</strong>' +
+            'LAE 값 추출 없이 원본 형상만 표시합니다. 표제란·치수 항목이 필요하면 파일명을 LAE 규칙에 맞추고 ' +
+            '<b>LAE 레이아웃 도면</b> 모드로 실행하세요.</div>' +
+            '<table class="kv"><caption class="sr-only">도면 정보</caption>' + rows.map(function (r) {
+                return '<tr><th scope="row">' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>';
+            }).join('') + '</table>';
+        els.itemMeta.textContent = '';
+        $('itemTitle').textContent = '도면 정보';
+    }
+
+    function renderItems(d) {
+        if (d.geomOnly) { d.codeToGrps = {}; renderGeomInfo(d); return; }
+        $('itemTitle').textContent = '추출값';
+        var lay = currentLayout(d);
+        var orig = isOrig(d);
+        d.codeToGrps = orig ? matchDims(d, lay) : {};
+        var drawn = orig ? Object.keys(d.codeToGrps) : drawnCodes(d.type.kind);
+        var html = '';
+
+        if (d.layouts.length > 1) {
+            html += '<div class="hogi-tabs" role="group" aria-label="호기 선택">' + d.layouts.map(function (r, i) {
+                return '<button type="button" class="chip-btn" data-hogi="' + i + '" aria-pressed="' + (i === state.hogi) + '">' + esc(r.hogi || ('#' + (i + 1))) + '</button>';
+            }).join('') + '</div>';
+        }
+
+        if (d.errors.length) {
+            html += '<div class="err-box" role="alert"><strong>도면 오류</strong><ul>' + d.errors.map(function (e) {
+                return '<li>' + esc(e.msg || JSON.stringify(e)) + '</li>';
+            }).join('') + '</ul></div>';
+        }
+
+        var s = d.sheet || {};
+        html += '<div class="sheet-box"><table><caption class="sr-only">표제란</caption>' +
+            ['공사명', '호기', '도명', '도번'].map(function (k) {
+                return '<tr><th scope="row">' + k + '</th><td>' + esc(s[k] || '-') + '</td></tr>';
+            }).join('') + '</table></div>';
+
+        var keys = Object.keys(lay).filter(function (k) { return k !== 'hogi'; });
+        if (!keys.length) {
+            html += '<p class="empty">추출된 치수 항목이 없습니다.</p>';
+        } else {
+            html += '<table class="items"><caption class="sr-only">추출 치수 항목</caption><thead><tr>' +
+                '<th scope="col">코드</th><th scope="col">항목</th><th scope="col" style="text-align:right">값</th></tr></thead><tbody>' +
+                keys.map(function (k) {
+                    var isDrawn = drawn.indexOf(k) >= 0;
+                    return '<tr data-code="' + esc(k) + '"' + (isDrawn ? ' class="drawn" tabindex="0" aria-label="' + esc(labelOf(k)) + ' ' + esc(lay[k]) + ', 도면에서 강조"' : '') + '>' +
+                        '<td class="code">' + esc(k) + '</td><td>' + esc(labelOf(k)) + '</td><td class="val">' + esc(lay[k]) + '</td></tr>';
+                }).join('') + '</tbody></table>' +
+                '<p class="legend"><i aria-hidden="true"></i>' +
+                (orig ? '원본 도면에 값이 같은 치수가 있는 항목 (행 위에 올리면 해당 치수 강조)' : '도면에 치수로 표시된 항목 (행 위에 올리면 도면에서 강조)') + '</p>';
+        }
+
+        var otherKeys = Object.keys(d.others);
+        if (otherKeys.length) {
+            otherKeys.forEach(function (t) {
+                html += '<details class="sect" style="margin-top:12px"><summary><svg class="ic ic-sm chev" aria-hidden="true"><use href="#i-chev"/></svg>' + esc(t) +
+                    '<span class="cnt">' + d.others[t].length + '행</span></summary><div style="padding:0 4px 8px">' +
+                    d.others[t].map(function (row) {
+                        return '<table class="kv" style="margin-bottom:6px">' + Object.keys(row).map(function (k) {
+                            return '<tr><th scope="row">' + esc(k) + '</th><td>' + esc(row[k]) + '</td></tr>';
+                        }).join('') + '</table>';
+                    }).join('') + '</div></details>';
+            });
+        }
+
+        els.itemBody.innerHTML = html;
+        els.itemMeta.textContent = keys.length + '개 항목';
+    }
+
+    els.itemBody.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-hogi]');
+        if (b) {
+            state.hogi = parseInt(b.getAttribute('data-hogi'), 10);
+            selectDrawing(state.sel, false);
+        }
+    });
+    els.itemBody.addEventListener('mouseover', function (e) {
+        var tr = e.target.closest('tr.drawn');
+        highlight(tr ? tr.getAttribute('data-code') : null);
+    });
+    els.itemBody.addEventListener('mouseleave', function () { highlight(null); });
+    els.itemBody.addEventListener('focusin', function (e) {
+        var tr = e.target.closest('tr.drawn');
+        highlight(tr ? tr.getAttribute('data-code') : null);
+    });
+
+    function highlight(code) {
+        Array.prototype.forEach.call(els.scene.querySelectorAll('.dim.hl, .cdim.hl'), function (g) { g.classList.remove('hl'); });
+        Array.prototype.forEach.call(els.itemBody.querySelectorAll('tr.hl'), function (r) { r.classList.remove('hl'); });
+        if (!code) return;
+        Array.prototype.forEach.call(els.scene.querySelectorAll('.dim'), function (g) {
+            if (g.getAttribute('data-code') === code) g.classList.add('hl');
+        });
+        var d = state.drawings[state.sel];
+        var grps = d && d.codeToGrps ? d.codeToGrps[code] || [] : [];
+        if (grps.length) {
+            Array.prototype.forEach.call(els.scene.querySelectorAll('.cdim'), function (g) {
+                if (grps.indexOf(g.getAttribute('data-grp')) >= 0) g.classList.add('hl');
+            });
+        }
+        Array.prototype.forEach.call(els.itemBody.querySelectorAll('tr'), function (r) {
+            if (r.getAttribute('data-code') === code) r.classList.add('hl');
+        });
+    }
+
+    $('btnCopy').addEventListener('click', function () {
+        if (!state.result) return;
+        var txt = JSON.stringify(state.result, null, 2);
+        var done = function () { toast('추출 결과 JSON 을 클립보드에 복사했습니다.'); };
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(txt).then(done, function () { fallbackCopy(txt); done(); });
+        } else { fallbackCopy(txt); done(); }
+    });
+    function fallbackCopy(txt) {
+        var ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch (e) { /* ignore */ }
+        document.body.removeChild(ta);
+    }
+
+    /* =====================================================================
+     * CAD 렌더러 (모델 공간 mm, Y 축 위쪽 +)
+     *  - 화면 좌표는 y 를 뒤집어서 기록한다 (sy = -y)
+     *  - 선 굵기는 non-scaling-stroke 로 확대/축소와 무관하게 1px 유지
+     * ===================================================================== */
+    function Draw(scale) {
+        this.groups = {};
+        this.ext = { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
+        this.th = scale;   // 기준 문자 높이 (mm)
+        var self = this;
+        LAYERS.forEach(function (l) {
+            var g = document.createElementNS(SVGNS, 'g');
+            g.setAttribute('data-layer', l.id);
+            self.groups[l.id] = g;
+        });
+    }
+    Draw.prototype.grow = function (x, y) {
+        var e = this.ext;
+        if (x < e.x1) e.x1 = x; if (x > e.x2) e.x2 = x;
+        if (y < e.y1) e.y1 = y; if (y > e.y2) e.y2 = y;
+    };
+    Draw.prototype.el = function (layer, tag, attrs, parent) {
+        var n = document.createElementNS(SVGNS, tag);
+        Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+        (parent || this.groups[layer]).appendChild(n);
+        return n;
+    };
+    Draw.prototype.line = function (layer, x1, y1, x2, y2, color, dash, parent) {
+        this.grow(x1, y1); this.grow(x2, y2);
+        var a = { x1: x1, y1: -y1, x2: x2, y2: -y2, stroke: color, 'stroke-width': 1.2, 'class': 'ent ln' };
+        if (dash) a['stroke-dasharray'] = dash;
+        return this.el(layer, 'line', a, parent);
+    };
+    Draw.prototype.rect = function (layer, x, y, w, h, color, fill, dash) {
+        this.grow(x, y); this.grow(x + w, y + h);
+        var a = { x: x, y: -(y + h), width: w, height: h, stroke: color, 'stroke-width': 1.2, fill: fill || 'none', 'class': 'ent' };
+        if (dash) a['stroke-dasharray'] = dash;
+        return this.el(layer, 'rect', a);
+    };
+    Draw.prototype.poly = function (layer, pts, color, fill, closed) {
+        var self = this;
+        var d = pts.map(function (p, i) { self.grow(p.x, p.y); return (i ? 'L' : 'M') + p.x + ' ' + (-p.y); }).join(' ') + (closed ? ' Z' : '');
+        return this.el(layer, 'path', { d: d, stroke: color, 'stroke-width': 1.2, fill: fill || 'none', 'class': 'ent' });
+    };
+    /** 해칭된 벽체 (사각형) */
+    Draw.prototype.wall = function (x, y, w, h) {
+        this.rect('GEOM', x, y, w, h, C.white, 'url(#hatch)');
+    };
+    Draw.prototype.text = function (layer, x, y, str, opt, parent) {
+        opt = opt || {};
+        var h = opt.h || this.th;
+        this.grow(x, y);
+        var a = {
+            x: x, y: -y, fill: opt.color || C.cyan, 'font-size': h,
+            'text-anchor': opt.anchor || 'start', 'dominant-baseline': opt.baseline || 'alphabetic'
+        };
+        if (opt.rot) a.transform = 'rotate(' + opt.rot + ' ' + x + ' ' + (-y) + ')';
+        if (opt.weight) a['font-weight'] = opt.weight;
+        var t = this.el(layer, 'text', a, parent);
+        t.textContent = str;
+        return t;
+    };
+    /**
+     * 치수 (수평 'h' / 수직 'v')
+     *  h : (x1,y) ~ (x2,y) 를 y+off 위치에 치수선
+     *  v : (x,y1) ~ (x,y2) 를 x+off 위치에 치수선
+     *  info : { code, value(표시문자), missing, derived }
+     */
+    Draw.prototype.dim = function (axis, a1, a2, base, off, info) {
+        var g = this.el('DIM', 'g', { 'class': 'dim', 'data-code': info.code || '', tabindex: info.code ? 0 : -1 });
+        if (info.code) {
+            g.setAttribute('role', 'button');
+            g.setAttribute('aria-label', labelOf(info.code) + ' ' + (info.missing ? '값 없음' : info.value));
+        }
+        var color = info.missing ? C.magenta : C.green;
+        var dash = info.missing ? '6 4' : null;
+        var t = this.th * 0.55;                 // 틱 크기
+        var gap = this.th * 0.4;                // 보조선 시작 간격
+        var ext = this.th * 0.5;                // 보조선 연장
+        var s = off >= 0 ? 1 : -1;
+        var p = base + off;
+        var label = (info.label ? info.label + ' ' : '') + (info.missing ? '값 없음' : info.value);
+
+        if (axis === 'h') {
+            this.line('DIM', a1, base + gap * s, a1, p + ext * s, color, dash, g);
+            this.line('DIM', a2, base + gap * s, a2, p + ext * s, color, dash, g);
+            this.line('DIM', a1, p, a2, p, color, dash, g);
+            this.line('DIM', a1 - t, p - t, a1 + t, p + t, color, null, g);
+            this.line('DIM', a2 - t, p - t, a2 + t, p + t, color, null, g);
+            var hLong = s < 0 && label.length * this.th * 0.62 > Math.abs(a2 - a1) * 0.92;   // 짧은 구간이면 치수선 바깥쪽에 기입
+            this.text('DIM', (a1 + a2) / 2, hLong ? p - this.th * 1.1 : p + this.th * 0.35, label, { anchor: 'middle', color: info.missing ? C.magenta : C.yellow }, g);
+        } else {
+            this.line('DIM', base + gap * s, a1, p + ext * s, a1, color, dash, g);
+            this.line('DIM', base + gap * s, a2, p + ext * s, a2, color, dash, g);
+            this.line('DIM', p, a1, p, a2, color, dash, g);
+            this.line('DIM', p - t, a1 - t, p + t, a1 + t, color, null, g);
+            this.line('DIM', p - t, a2 - t, p + t, a2 + t, color, null, g);
+            var vLong = s > 0 && label.length * this.th * 0.62 > Math.abs(a2 - a1) * 0.92;
+            this.text('DIM', vLong ? p + this.th * 1.15 : p - this.th * 0.35, (a1 + a2) / 2, label, { anchor: 'middle', rot: -90, color: info.missing ? C.magenta : C.yellow }, g);
+        }
+        // 텍스트 폭만큼 영역 확장 (대략)
+        var len = label.length * this.th * 0.62;
+        if (axis === 'h') { this.grow((a1 + a2) / 2 - len / 2, p + this.th * 1.4); this.grow((a1 + a2) / 2 + len / 2, p); }
+        else { this.grow(p - this.th * 1.4, (a1 + a2) / 2 - len / 2); this.grow(p, (a1 + a2) / 2 + len / 2); }
+        return g;
+    };
+    /** 레벨 기호 ▽ + 문자 */
+    Draw.prototype.level = function (x, y, str) {
+        var s = this.th * 0.6;
+        this.poly('TEXT', [{ x: x, y: y }, { x: x - s, y: y + s * 1.3 }, { x: x + s, y: y + s * 1.3 }], C.cyan, 'none', true);
+        this.line('TEXT', x - s * 2.2, y, x + s * 2.2, y, C.cyan);
+        this.text('TEXT', x + s * 1.6, y + s * 0.6, str, { color: C.cyan, h: this.th * 0.8 });
+    };
+    /** 파단선 (지그재그) */
+    Draw.prototype.breakLine = function (x1, x2, y) {
+        var w = x2 - x1, z = this.th * 0.7, mid = (x1 + x2) / 2;
+        this.poly('GEOM', [
+            { x: x1 - z, y: y }, { x: mid - z, y: y }, { x: mid - z / 2, y: y + z }, { x: mid + z / 2, y: y - z },
+            { x: mid + z, y: y }, { x: x2 + z, y: y }
+        ], C.white);
+    };
+
+    /** 값 조회 → 치수 정보 */
+    function val(lay, codes, fallback) {
+        for (var i = 0; i < codes.length; i++) {
+            var code = codes[i];
+            var raw = lay[code];
+            var n = parseNum(raw);
+            if (n != null && n > 0) return { code: code, n: n, value: String(raw), missing: false };
+        }
+        return { code: codes[0], n: fallback, value: '', missing: true };
+    }
+
+    /** 도면 종류별로 치수로 그려지는 코드 */
+    function drawnCodes(kind) {
+        if (kind === 'entrance') return ['EL_ECJJ', 'EL_ECHH'];
+        if (kind === 'hwplan') return ['EL_EHH', 'EL_EHV', 'EL_EDTF', 'EL_ECAA', 'EL_ECBB', 'EL_ECJJ', 'EL_ECBG', 'EL_ECRL', 'EL_ECWW'];
+        if (kind === 'hwsect') return ['EL_EHP', 'EL_EHTRH', 'EL_EHO', 'EL_EHTH', 'EL_EHH'];
+        return [];
+    }
+
+    /* ---------- 출입구 의장도 ---------- */
+    function drawEntrance(D, lay) {
+        var JJ = val(lay, ['EL_ECJJ'], 900);
+        var HH = val(lay, ['EL_ECHH'], 2100);
+        var w = JJ.n, h = HH.n;
+        var side = Math.max(600, w * 0.7), top = Math.max(600, h * 0.3), fr = 60;
+
+        // 벽체 (좌/우/상부) 해칭
+        D.wall(-w / 2 - side, 0, side - fr, h + top);
+        D.wall(w / 2 + fr, 0, side - fr, h + top);
+        D.wall(-w / 2 - fr, h + fr, w + fr * 2, top - fr);
+
+        // 출입구 프레임 (JAMB / 상부 TRANSOM)
+        D.rect('OPEN', -w / 2 - fr, 0, fr, h + fr, C.yellow);
+        D.rect('OPEN', w / 2, 0, fr, h + fr, C.yellow);
+        D.rect('OPEN', -w / 2, h, w, fr, C.yellow);
+        // 개구부 (도어 2짝 중앙열림 표현)
+        D.rect('OPEN', -w / 2, 0, w, h, C.yellow, 'rgba(255,216,74,0.06)', JJ.missing || HH.missing ? '8 5' : null);
+        D.line('OPEN', 0, 0, 0, h, C.yellow);
+
+        // 바닥선, 레벨
+        D.line('GEOM', -w / 2 - side - 300, 0, w / 2 + side + 300, 0, C.white);
+        D.level(w / 2 + side + 100, 0, 'FL ±0');
+        // 중심선
+        D.line('CENTER', 0, -350, 0, h + top + 300, C.red, '40 12 8 12');
+        D.text('CENTER', 30, h + top + 200, 'CL', { color: C.red, h: D.th * 0.8 });
+
+        // 치수
+        D.dim('h', -w / 2, w / 2, 0, -D.th * 3.2, { code: JJ.code, value: JJ.value, missing: JJ.missing, label: 'JJ' });
+        D.dim('v', 0, h, -w / 2 - fr, -side * 0.55, { code: HH.code, value: HH.value, missing: HH.missing, label: 'HH' });
+
+        D.text('TEXT', 0, h / 2, '출입구', { anchor: 'middle', color: C.cyan, h: D.th * 1.1 });
+        return { w: w + side * 2, h: h + top };
+    }
+
+    /* ---------- 승강로 평면도 ---------- */
+    function drawHoistwayPlan(D, lay) {
+        var W = val(lay, ['EL_EHH'], 2000);
+        var V = val(lay, ['EL_EHV', 'EL_EDTF'], 2000);
+        var AA = val(lay, ['EL_ECAA', 'EL_ECCA'], Math.round(W.n * 0.7));
+        var BB = val(lay, ['EL_ECBB', 'EL_ECCB'], Math.round(V.n * 0.6));
+        var JJ = val(lay, ['EL_ECJJ'], Math.min(900, Math.round(AA.n * 0.6)));
+        var BG = val(lay, ['EL_ECBG', 'EL_ECRL'], null);
+        var CW = val(lay, ['EL_ECWW'], null);
+        var w = W.n, v = V.n, t = 200, sill = 80;
+
+        // 벽체 : 좌/우/후면 + 전면(출입구 개구 제외)
+        D.wall(-w / 2 - t, -t, t, v + t * 2);
+        D.wall(w / 2, -t, t, v + t * 2);
+        D.wall(-w / 2, v, w, t);
+        var jw = Math.min(JJ.n, w - 100);
+        D.wall(-w / 2, -t, w / 2 - jw / 2, t);
+        D.wall(jw / 2, -t, w / 2 - jw / 2, t);
+
+        // 출입구 (홀 도어 표현)
+        D.rect('OPEN', -jw / 2, -t, jw, t, C.yellow, 'none', JJ.missing ? '8 5' : null);
+        D.line('OPEN', -jw / 2, -t / 2, jw / 2, -t / 2, C.yellow, '20 10');
+
+        // 카
+        var aa = Math.min(AA.n, w - 100), bb = Math.min(BB.n, v - sill - 100);
+        var cy0 = sill;
+        D.rect('OPEN', -aa / 2, cy0, aa, bb, C.cyan, 'rgba(68,210,255,0.05)', AA.missing || BB.missing ? '8 5' : null);
+        D.line('OPEN', -aa / 2, cy0, aa / 2, cy0 + bb, C.cyan, '30 15');
+        D.line('OPEN', aa / 2, cy0, -aa / 2, cy0 + bb, C.cyan, '30 15');
+        D.text('TEXT', 0, cy0 + bb / 2 + D.th * 0.4, 'CAR', { anchor: 'middle', color: C.cyan, h: D.th * 1.1, weight: 700 });
+
+        // 카 레일 (값이 있을 때만)
+        if (!BG.missing) {
+            var rx = Math.min(BG.n / 2, w / 2 - 40), ry = cy0 + bb / 2;
+            [-1, 1].forEach(function (s) {
+                D.rect('OPEN', s > 0 ? rx : -rx - 60, ry - 40, 60, 80, C.yellow, 'rgba(255,216,74,0.25)');
+            });
+            D.dim('h', -rx, rx, ry, bb * 0.2, { code: BG.code, value: BG.value, label: 'BG' });
+        }
+        // 균형추 (값이 있을 때만, 카 후면)
+        if (!CW.missing) {
+            var cwW = Math.min(CW.n, w - 200), cwD = Math.max(120, Math.min(250, v - cy0 - bb - 60));
+            var cwy = cy0 + bb + Math.max(30, (v - cy0 - bb - cwD) / 2);
+            D.rect('OPEN', -cwW / 2, cwy, cwW, cwD, C.yellow, 'rgba(255,216,74,0.08)');
+            D.text('TEXT', 0, cwy + cwD / 2, 'CWT', { anchor: 'middle', baseline: 'central', color: C.yellow, h: D.th * 0.7 });
+            D.dim('h', -cwW / 2, cwW / 2, cwy + cwD, v - cwy - cwD + t + D.th * 1.2, { code: CW.code, value: CW.value, label: 'CWT' });
+        }
+
+        // 중심선
+        D.line('CENTER', 0, -t - 300, 0, v + t + 300, C.red, '40 12 8 12');
+        D.line('CENTER', -w / 2 - t - 300, cy0 + bb / 2, w / 2 + t + 300, cy0 + bb / 2, C.red, '40 12 8 12');
+
+        // 치수
+        var big = D.th * 3.2;
+        D.dim('h', -w / 2, w / 2, v + t, big + (CW.missing ? 0 : D.th * 2.4), { code: W.code, value: W.value, missing: W.missing, label: 'HW' });
+        D.dim('v', 0, v, w / 2 + t, big, { code: V.code, value: V.value, missing: V.missing, label: 'HD' });
+        D.dim('h', -jw / 2, jw / 2, -t, -big, { code: JJ.code, value: JJ.value, missing: JJ.missing, label: 'JJ' });
+        D.dim('h', -aa / 2, aa / 2, cy0, bb * 0.18, { code: AA.code, value: AA.value, missing: AA.missing, label: 'AA' });
+        D.dim('v', cy0, cy0 + bb, -aa / 2, aa * 0.16, { code: BB.code, value: BB.value, missing: BB.missing, label: 'BB' });
+
+        D.text('TEXT', -w / 2 - t, -t - big - D.th * 2.4, '출입구 방향 ↓ (홀 측)', { color: C.cyan, h: D.th * 0.8 });
+        return { w: w + t * 2, h: v + t * 2 };
+    }
+
+    /* ---------- 승강로 단면도 ---------- */
+    function drawHoistwaySect(D, lay) {
+        var P = val(lay, ['EL_EHP'], 1500);
+        var T = val(lay, ['EL_EHTRH'], 12000);
+        var O = val(lay, ['EL_EHO'], 4500);
+        var TH = val(lay, ['EL_EHTH'], null);
+        var W = val(lay, ['EL_EHH'], 2200);
+        var w = W.n, t = 250;
+        var p = P.n, o = O.n, tr = T.n;
+
+        // 주행거리가 길면 파단선으로 축약해서 표시 (치수는 실제값)
+        var maxTr = Math.max(3000, (p + o) * 1.1);
+        var trD = Math.min(tr, maxTr);
+        var broken = tr > maxTr;
+
+        var yBot = -p, yTop = trD + o;
+        // 벽체 / 슬래브
+        D.wall(-w / 2 - t, yBot - t, t, yTop - yBot + t * 2);
+        D.wall(w / 2, yBot - t, t, yTop - yBot + t * 2);
+        D.wall(-w / 2, yBot - t, w, t);
+        D.wall(-w / 2, yTop, w, t);
+
+        // 승강장 바닥 (최하층 / 최상층)
+        D.line('GEOM', -w / 2 - t - 900, 0, -w / 2 - t, 0, C.white);
+        D.line('GEOM', -w / 2 - t - 900, trD, -w / 2 - t, trD, C.white);
+        D.level(-w / 2 - t - 600, 0, '최하층 FL');
+        D.level(-w / 2 - t - 600, trD, '최상층 FL');
+
+        // 카 (최하층 정지 위치)
+        var carH = Math.min(2500, trD * 0.8), carW = w * 0.62;
+        D.rect('OPEN', -carW / 2, 0, carW, carH, C.cyan, 'rgba(68,210,255,0.05)');
+        D.text('TEXT', 0, carH / 2, 'CAR', { anchor: 'middle', baseline: 'central', color: C.cyan, h: D.th * 1.1, weight: 700 });
+        // 버퍼
+        D.rect('OPEN', -100, yBot, 200, Math.min(p * 0.45, 600), C.yellow);
+
+        if (broken) {
+            var by = (carH + trD) / 2;
+            D.breakLine(-w / 2 - t, w / 2 + t, by);
+            D.text('TEXT', w / 2 + t + 80, by - D.th * 0.3, '중간 생략', { color: C.gray, h: D.th * 0.7 });
+        }
+
+        // 중심선
+        D.line('CENTER', 0, yBot - t - 300, 0, yTop + t + 300, C.red, '40 12 8 12');
+
+        // 치수 (우측)
+        var o1 = D.th * 3, o2 = D.th * 6.4;
+        D.dim('v', yBot, 0, w / 2 + t, o1, { code: P.code, value: P.value, missing: P.missing, label: 'PIT' });
+        D.dim('v', 0, trD, w / 2 + t, o1, { code: T.code, value: T.value, missing: T.missing, label: 'TR' });
+        D.dim('v', trD, yTop, w / 2 + t, o1, { code: O.code, value: O.value, missing: O.missing, label: 'OH' });
+        if (!TH.missing) {
+            D.dim('v', yBot, yTop, w / 2 + t, o2, { code: TH.code, value: TH.value, label: '전장' });
+        } else {
+            var sum = (P.missing || T.missing || O.missing) ? null : p + tr + o;
+            D.dim('v', yBot, yTop, w / 2 + t, o2, { code: 'EL_EHTH', value: sum != null ? 'Σ' + fmtNum(sum) + ' (계산)' : '', missing: sum == null, label: '전장' });
+        }
+        D.dim('h', -w / 2, w / 2, yTop + t, D.th * 3, { code: W.code, value: W.value, missing: W.missing, label: 'HW' });
+
+        return { w: w + t * 2, h: yTop - yBot + t * 2 };
+    }
+
+    /* ---------- 미지원 유형 : 추출값을 CAD 표 엔터티로 ---------- */
+    function drawGeneric(D, lay, d) {
+        var keys = Object.keys(lay).filter(function (k) { return k !== 'hogi'; });
+        var rowH = 500, c1 = 3200, c2 = 4200, c3 = 2600, W = c1 + c2 + c3;
+        var n = Math.max(keys.length, 1);
+        var H = rowH * (n + 1);
+        D.th = 220;
+
+        D.rect('GEOM', 0, -H, W, H, C.white);
+        D.line('GEOM', 0, -rowH, W, -rowH, C.white);
+        D.line('GEOM', c1, 0, c1, -H, C.white);
+        D.line('GEOM', c1 + c2, 0, c1 + c2, -H, C.white);
+        D.text('TEXT', c1 / 2, -rowH / 2, '코드', { anchor: 'middle', baseline: 'central', color: C.yellow, h: 220 });
+        D.text('TEXT', c1 + c2 / 2, -rowH / 2, '항목', { anchor: 'middle', baseline: 'central', color: C.yellow, h: 220 });
+        D.text('TEXT', c1 + c2 + c3 / 2, -rowH / 2, '값', { anchor: 'middle', baseline: 'central', color: C.yellow, h: 220 });
+        if (!keys.length) {
+            D.text('TEXT', W / 2, -rowH * 1.5, '추출된 항목 없음', { anchor: 'middle', baseline: 'central', color: C.magenta, h: 220 });
+        }
+        keys.forEach(function (k, i) {
+            var y = -rowH * (i + 1.5);
+            if (i) D.line('GEOM', 0, -rowH * (i + 1), W, -rowH * (i + 1), C.gray);
+            D.text('TEXT', 150, y, k, { baseline: 'central', color: C.white, h: 180 });
+            D.text('TEXT', c1 + 150, y, labelOf(k), { baseline: 'central', color: C.cyan, h: 180 });
+            D.text('TEXT', W - 150, y, String(lay[k]), { anchor: 'end', baseline: 'central', color: C.yellow, h: 180 });
+        });
+        D.text('TEXT', 0, 400, '※ ' + d.type.name + ' 은(는) 형상 미리보기를 지원하지 않아 추출값 표로 표시합니다.', { color: C.gray, h: 180 });
+        return { w: W, h: H };
+    }
+
+    /** 도곽 + 표제란 (원본 도면 시트의 공사명/호기/도명/도번 셀 구성) */
+    function drawFrame(D, d) {
+        var e = D.ext;
+        var gw = e.x2 - e.x1, gh = e.y2 - e.y1;
+        var pad = Math.max(gw, gh) * 0.08 + D.th * 2;
+        var tbW = Math.max(gw * 0.5, D.th * 26), rowH = D.th * 1.9, tbH = rowH * 4;
+        var fx1 = e.x1 - pad, fx2 = Math.max(e.x2 + pad, fx1 + tbW + pad);
+        var fy2 = e.y2 + pad, fy1 = e.y1 - pad - tbH - D.th;
+
+        // 외곽 도곽 (2중선)
+        D.rect('FRAME', fx1 - D.th, fy1 - D.th, fx2 - fx1 + D.th * 2, fy2 - fy1 + D.th * 2, C.white);
+        D.rect('FRAME', fx1, fy1, fx2 - fx1, fy2 - fy1, C.white);
+
+        // 표제란 (우하단)
+        var tx1 = fx2 - tbW, ty1 = fy1, c1 = tbW * 0.22;
+        D.rect('FRAME', tx1, ty1, tbW, tbH, C.white);
+        var s = d.sheet || {};
+        var lay = currentLayout(d);
+        var rows = [
+            ['공사명', s['공사명'] || '-'],
+            ['호기', (s['호기'] || '-') + (lay.hogi && lay.hogi !== s['호기'] ? '  (표시: ' + lay.hogi + ')' : '')],
+            ['도명', s['도명'] || d.type.name],
+            ['도번', s['도번'] || '-']
+        ];
+        rows.forEach(function (r, i) {
+            var y = ty1 + tbH - rowH * (i + 1);
+            if (i) D.line('FRAME', tx1, y + rowH, tx1 + tbW, y + rowH, C.white);
+            D.text('FRAME', tx1 + c1 / 2, y + rowH / 2, r[0], { anchor: 'middle', baseline: 'central', color: C.cyan, h: D.th * 0.8 });
+            D.text('FRAME', tx1 + c1 + D.th * 0.6, y + rowH / 2, r[1], { baseline: 'central', color: C.white, h: D.th * 0.85 });
+        });
+        D.line('FRAME', tx1 + c1, ty1, tx1 + c1, ty1 + tbH, C.white);
+
+        // 좌상단 주석 (표제란과 겹치지 않도록 상단에)
+        D.text('FRAME', fx1 + D.th * 0.6, fy2 - D.th * 1.1,'LAE 추출값 기반 개략도 · 축척 임의 · 단위 mm  [' + d.base + ']', { color: C.gray, h: D.th * 0.6 });
+        return { x1: fx1 - D.th, y1: fy1 - D.th, x2: fx2 + D.th, y2: fy2 + D.th };
+    }
+
+    function drawDrawing(d, fit) {
+        els.scene.innerHTML = '';
+        els.canvasEmpty.hidden = true;
+        $('btnSvg').disabled = false;
+
+        if (isOrig(d)) { drawOriginal(d, fit); return; }
+        els.viewName.textContent = d.base;
+
+        var lay = currentLayout(d);
+        var kind = d.type.kind;
+
+        // 기준 문자높이 : 도면 크기에 비례
+        var guess = kind === 'entrance' ? 2800 : kind === 'hwplan' ? 2800 : kind === 'hwsect' ? 9000 : 6000;
+        if (kind === 'hwplan') guess = Math.max(parseNum(lay['EL_EHH']) || 2000, parseNum(lay['EL_EHV']) || 2000) * 1.3;
+        if (kind === 'entrance') guess = Math.max(parseNum(lay['EL_ECHH']) || 2100, (parseNum(lay['EL_ECJJ']) || 900) * 2) * 1.3;
+        if (kind === 'hwsect') {
+            var sp = parseNum(lay['EL_EHP']) || 1500, so = parseNum(lay['EL_EHO']) || 4500, st = parseNum(lay['EL_EHTRH']) || 12000;
+            guess = (sp + Math.min(st, Math.max(3000, (sp + so) * 1.1)) + so) * 0.8;
+        }
+        var D = new Draw(Math.max(60, guess / 28));
+
+        if (kind === 'entrance') drawEntrance(D, lay);
+        else if (kind === 'hwplan') drawHoistwayPlan(D, lay);
+        else if (kind === 'hwsect') drawHoistwaySect(D, lay);
+        else drawGeneric(D, lay, d);
+
+        if (d.errors.length && kind !== 'generic') {
+            d.errors.forEach(function (er, i) {
+                D.text('TEXT', D.ext.x1, D.ext.y1 - D.th * (2 + i * 1.4), '⚠ ' + (er.msg || ''), { color: C.magenta, h: D.th * 0.8 });
+            });
+        }
+        var box = drawFrame(D, d);
+        setPatterns(D.th);
+
+        LAYERS.forEach(function (l) {
+            var g = D.groups[l.id];
+            g.style.display = state.layerOn[l.id] ? '' : 'none';
+            els.scene.appendChild(g);
+        });
+
+        state.home = { x: box.x1, y: -box.y2, w: box.x2 - box.x1, h: box.y2 - box.y1 };
+        if (fit || !state.view) fitView();
+        else applyView();
+    }
+
+    /* =====================================================================
+     * 원본 형상 렌더러 (LaeEntityDumpParser 결과)
+     *  styles[s] = [layer, aci, rgb, grp] , 각 배열 첫 값 s 가 스타일 인덱스
+     * ===================================================================== */
+    var ACI_BASE = { 1: '#ff3b3b', 2: '#ffff00', 3: '#00ff00', 4: '#00ffff', 5: '#4a6bff', 6: '#ff00ff', 7: '#ffffff', 8: '#808080', 9: '#c0c0c0' };
+    var ACI_GRAY = [51, 91, 132, 173, 214, 255];
+    var ACI_V = [1, 1, 0.8, 0.8, 0.65, 0.65, 0.5, 0.5, 0.3, 0.3];
+
+    function hex2(n) { var s = Math.round(n).toString(16); return s.length < 2 ? '0' + s : s; }
+    function rgbHex(r, g, b) { return '#' + hex2(r) + hex2(g) + hex2(b); }
+    /** AutoCAD 색상 인덱스(ACI) → RGB (10~249 는 색상환 근사) */
+    function aciColor(i) {
+        if (ACI_BASE[i]) return ACI_BASE[i];
+        if (i >= 250 && i <= 255) { var g = ACI_GRAY[i - 250]; return rgbHex(g, g, g); }
+        if (i >= 10 && i <= 249) {
+            var hue = Math.floor((i - 10) / 10) * 15, k = (i - 10) % 10;
+            var v = ACI_V[k], s = k % 2 === 0 ? 1 : 0.5;
+            var c = v * s, x = c * (1 - Math.abs((hue / 60) % 2 - 1)), m = v - c, r = 0, gg = 0, b = 0;
+            if (hue < 60) { r = c; gg = x; } else if (hue < 120) { r = x; gg = c; } else if (hue < 180) { gg = c; b = x; }
+            else if (hue < 240) { gg = x; b = c; } else if (hue < 300) { r = x; b = c; } else { r = c; b = x; }
+            return rgbHex((r + m) * 255, (gg + m) * 255, (b + m) * 255);
+        }
+        return '#ffffff';
+    }
+    function styleColor(st) {
+        var rgb = st[2];
+        if (rgb != null && rgb >= 0) {
+            var r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+            // 검정 계열은 CAD 처럼 어두운 배경에서 흰색으로
+            if (r * 0.299 + g * 0.587 + b * 0.114 < 40) return '#ffffff';
+            return rgbHex(r, g, b);
+        }
+        return aciColor(st[1] || 7);
+    }
+
+    function isOrig(d) { return !!(d && d.ent) && (state.mode === 'orig' || !!d.geomOnly); }
+
+    /**
+     * 선종류 → stroke-dasharray (도면 단위)
+     *  패턴 : 양수=선, 음수=공백, 0=점 / 축척 = 도면 LTSCALE × 엔터티 선종류 축척
+     *  SVG 는 '선'부터 시작하고 선/공백이 번갈아야 하므로 같은 종류는 합치고,
+     *  끝이 선이면 앞쪽 선과 합친 뒤 dashoffset 으로 위상을 맞춘다.
+     */
+    function dashFor(E, st) {
+        var lt = st[4];
+        if (!lt || !E.ltypes) return null;
+        var pat = E.ltypes[lt];
+        if (!pat || pat.length < 2) return null;
+        var scale = (E.ltscale || 1) * (st[5] || 1);
+        var segs = [];
+        pat.forEach(function (v) {
+            var isDash = v >= 0, len = Math.abs(v) * scale;
+            var last = segs.length ? segs[segs.length - 1] : null;
+            if (last && last.d === isDash) last.l += len; else segs.push({ d: isDash, l: len });
+        });
+        var gapSum = 0;
+        segs.forEach(function (s) { if (!s.d) gapSum += s.l; });
+        if (gapSum <= 0) return null;                       // 공백이 없으면 실선
+        if (!segs[0].d) segs.push(segs.shift());            // 공백으로 시작하면 뒤로
+        var off = 0;
+        if (segs.length > 1 && segs[segs.length - 1].d) {
+            var tail = segs.pop();
+            segs[0].l += tail.l;
+            off = tail.l;
+        }
+        if (segs.length % 2) segs.push({ d: false, l: 0 });
+        return { arr: segs.map(function (s) { return fmtC(s.l); }).join(' '), off: fmtC(off) };
+    }
+
+    /** 추출값과 같은 값의 치수 그룹 찾기 → { code: [grp, ...] } */
+    function matchDims(d, lay) {
+        var out = {};
+        if (!d.ent || !d.ent.dim) return out;
+        Object.keys(lay).forEach(function (k) {
+            if (k === 'hogi') return;
+            var v = parseNum(lay[k]);
+            if (v == null || v < 10) return;          // 'N', 'L01' 같은 값은 제외
+            var grps = [];
+            d.ent.dim.forEach(function (dm) {
+                var dv = dm[1];
+                var tv = dm[2] && dm[2].indexOf('<>') < 0 ? parseNum(dm[2]) : null;
+                if (Math.abs(dv - v) < 0.51 || (tv != null && Math.abs(tv - v) < 0.51)) grps.push(dm[0]);
+            });
+            if (grps.length) out[k] = grps;
+        });
+        return out;
+    }
+
+    function fmtC(n) { return Math.round(n * 100) / 100; }
+    function arcSeg(x1, y1, x2, y2, bulge) {
+        // 화면 좌표(y 반전)에서 bulge>0(월드 반시계) 는 sweep=0
+        var th = 4 * Math.atan(Math.abs(bulge));
+        var chord = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+        if (chord === 0 || th === 0) return 'L' + fmtC(x2) + ' ' + fmtC(-y2);
+        var r = chord / (2 * Math.sin(th / 2));
+        return 'A' + fmtC(r) + ' ' + fmtC(r) + ' 0 ' + (th > Math.PI ? 1 : 0) + ' ' + (bulge > 0 ? 0 : 1) + ' ' + fmtC(x2) + ' ' + fmtC(-y2);
+    }
+    /** [x,y,b, x,y,b ...] 평탄화 배열 → path 문자열 */
+    function vertsPath(a, start, closed, withBulge) {
+        var step = withBulge ? 3 : 2, n = Math.floor((a.length - start) / step);
+        if (n < 2) return '';
+        var p = 'M' + a[start] + ' ' + (-a[start + 1]);
+        for (var i = 1; i < n + (closed ? 1 : 0); i++) {
+            var pi = start + ((i - 1) % n) * step, ci = start + (i % n) * step;
+            var b = withBulge ? a[pi + 2] : 0;
+            p += b ? arcSeg(a[pi], a[pi + 1], a[ci], a[ci + 1], b) : 'L' + a[ci] + ' ' + (-a[ci + 1]);
+        }
+        return p + (closed ? 'Z' : '');
+    }
+
+    /** 원본 형상 bbox : 멀리 떨어진 잡 엔터티 때문에 화면이 작아지지 않도록 백분위로 자름 */
+    function robustBox(E) {
+        var xs = [], ys = [];
+        var add = function (x, y) { xs.push(x); ys.push(y); };
+        E.line.forEach(function (l) { add(l[1], l[2]); add(l[3], l[4]); });
+        E.pline.forEach(function (p) { for (var i = 2; i + 1 < p.length; i += 3) add(p[i], p[i + 1]); });
+        E.text.forEach(function (t) { add(t[1], t[2]); });
+        var b = E.bbox;
+        if (xs.length < 40) return { x1: b[0], y1: b[1], x2: b[2], y2: b[3] };
+        xs.sort(function (a, c) { return a - c; }); ys.sort(function (a, c) { return a - c; });
+        var q = function (arr, f) { return arr[Math.min(arr.length - 1, Math.max(0, Math.round((arr.length - 1) * f)))]; };
+        var x1 = q(xs, 0.005), x2 = q(xs, 0.995), y1 = q(ys, 0.005), y2 = q(ys, 0.995);
+        var mx = (x2 - x1) * 0.04, my = (y2 - y1) * 0.04;
+        return { x1: Math.max(b[0], x1 - mx), y1: Math.max(b[1], y1 - my), x2: Math.min(b[2], x2 + mx), y2: Math.min(b[3], y2 + my) };
+    }
+
+    function drawOriginal(d, fit) {
+        var E = d.ent, styles = E.styles;
+        var codeOfGrp = {};
+        Object.keys(d.codeToGrps || {}).forEach(function (code) {
+            d.codeToGrps[code].forEach(function (g) { (codeOfGrp[g] = codeOfGrp[g] || []).push(code); });
+        });
+        var dimInfo = {};
+        (E.dim || []).forEach(function (dm) { var g0 = dm[0]; dimInfo[g0] = dm; });
+
+        // 스타일별로 같은 색 형상을 path 하나로 묶는다 (엔터티 수천 개도 가볍게)
+        var bk = styles.map(function () { return { st: [], fl: [], hs: [], hp: [], tx: [] }; });
+        var B = function (prim) { var si = prim[0]; return bk[si]; };   // 프리미티브 → 스타일 버킷
+        E.line.forEach(function (l) { B(l).st.push('M' + l[1] + ' ' + (-l[2]) + 'L' + l[3] + ' ' + (-l[4])); });
+        E.pline.forEach(function (p) { var s = vertsPath(p, 2, p[1] === 1, true); if (s) B(p).st.push(s); });
+        E.circle.forEach(function (c) {
+            var x = c[1], y = -c[2], r = c[3];
+            B(c).st.push('M' + fmtC(x + r) + ' ' + y + 'A' + r + ' ' + r + ' 0 1 0 ' + fmtC(x - r) + ' ' + y + 'A' + r + ' ' + r + ' 0 1 0 ' + fmtC(x + r) + ' ' + y);
+        });
+        E.arc.forEach(function (a) {
+            var cx = a[1], cy = a[2], r = a[3], sa = a[4], ea = a[5];
+            var span = ea - sa; while (span <= 0) span += Math.PI * 2;
+            var x1 = cx + r * Math.cos(sa), y1 = cy + r * Math.sin(sa), x2 = cx + r * Math.cos(ea), y2 = cy + r * Math.sin(ea);
+            B(a).st.push('M' + fmtC(x1) + ' ' + fmtC(-y1) + 'A' + r + ' ' + r + ' 0 ' + (span > Math.PI ? 1 : 0) + ' 0 ' + fmtC(x2) + ' ' + fmtC(-y2));
+        });
+        E.fill.forEach(function (f) { var s = vertsPath(f, 1, true, false); if (s) B(f).fl.push(s); });
+        E.hatch.forEach(function (h) {
+            var loops = [];
+            for (var i = 2; i < h.length; i++) { var s = vertsPath(h[i], 0, true, true); if (s) loops.push(s); }
+            if (loops.length) (h[1] === 1 ? B(h).hs : B(h).hp).push(loops.join(''));
+        });
+        E.text.forEach(function (t) { B(t).tx.push(t); });
+
+        // 레이어 → <g data-cadlayer>, 치수 그룹은 그 안의 <g class="cdim">
+        var layerG = {}, layerInfo = {}, dimG = {};
+        var getLayer = function (name, color) {
+            if (!layerG[name]) {
+                var g = document.createElementNS(SVGNS, 'g');
+                g.setAttribute('data-cadlayer', name);
+                layerG[name] = g;
+                layerInfo[name] = { name: name, color: color, n: 0 };
+            }
+            return layerG[name];
+        };
+        var getParent = function (st, color) {
+            var lg = getLayer(st[0], color);
+            var grp = st[3];
+            if (!grp) return lg;
+            var key = st[0] + '\u0001' + grp;
+            if (!dimG[key]) {
+                var g = document.createElementNS(SVGNS, 'g');
+                var codes = codeOfGrp[grp] || [];
+                g.setAttribute('class', 'cdim' + (codes.length ? ' link' : ''));
+                g.setAttribute('data-grp', grp);
+                var info = dimInfo[grp];
+                var tip = '치수 ' + (info ? (info[2] && info[2].indexOf('<>') < 0 ? info[2] + ' (실측 ' + info[1] + ')' : info[1]) : '');
+                if (codes.length) {
+                    g.setAttribute('tabindex', '0');
+                    g.setAttribute('role', 'button');
+                    tip += ' — ' + codes.map(function (c) { return c + ' ' + labelOf(c); }).join(', ');
+                    g.setAttribute('aria-label', tip);
+                }
+                var title = document.createElementNS(SVGNS, 'title');
+                title.textContent = tip;
+                g.appendChild(title);
+                lg.appendChild(g);
+                dimG[key] = g;
+            }
+            return dimG[key];
+        };
+        var mk = function (parent, tag, attrs) {
+            var n = document.createElementNS(SVGNS, tag);
+            Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+            parent.appendChild(n);
+            return n;
+        };
+
+        // 그리는 순서 : 채움 해치 → 패턴 해치 → 선 → 채움(화살표) → 문자
+        var passes = ['hs', 'hp', 'st', 'fl', 'tx'];
+        passes.forEach(function (pass) {
+            styles.forEach(function (st, si) {
+                var b = bk[si], list = b[pass];
+                if (!list.length) return;
+                var color = styleColor(st);
+                var parent = getParent(st, color);
+                var ln0 = st[0]; layerInfo[ln0].n += list.length;
+                if (pass === 'hs') mk(parent, 'path', { d: list.join(''), fill: color, 'fill-rule': 'evenodd', 'fill-opacity': 0.85, stroke: 'none', 'class': 'fl' });
+                else if (pass === 'hp') mk(parent, 'path', { d: list.join(''), fill: color, 'fill-rule': 'evenodd', 'fill-opacity': 0.14, stroke: color, 'stroke-opacity': 0.55, 'stroke-width': 1, 'class': 'ent st' });
+                else if (pass === 'st') {
+                    var dash = dashFor(E, st);
+                    var pa = { d: list.join(''), fill: 'none', stroke: color, 'stroke-width': 1, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'class': 'ent st' };
+                    // 점선류는 대시 길이가 도면 축척을 따라야 하므로 non-scaling-stroke 를 쓰지 않고 선 굵기만 줌에 맞춰 갱신 (--upw)
+                    if (dash) { pa['stroke-dasharray'] = dash.arr; pa['stroke-dashoffset'] = dash.off; pa['class'] = 'st ltd'; pa['data-lt'] = st[4]; }
+                    mk(parent, 'path', pa);
+                }
+                else if (pass === 'fl') mk(parent, 'path', { d: list.join(''), fill: color, stroke: 'none', 'class': 'fl' });
+                else {
+                    list.forEach(function (t) {
+                        var str = String(t[5]).replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%[uUoO]/g, '');
+                        var lines = str.split('\n');
+                        var x = t[1], y = -t[2], h = t[3] > 0 ? t[3] : 100, rot = t[4] ? -t[4] * 180 / Math.PI : 0;
+                        var a = { x: x, y: y, 'font-size': h, fill: color, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'class': 'ctext' };
+                        if (rot) a.transform = 'rotate(' + fmtC(rot) + ' ' + x + ' ' + y + ')';
+                        var te = mk(parent, 'text', a);
+                        if (lines.length === 1) { te.textContent = str; return; }
+                        // 여러 줄 : 중심 기준으로 위아래 배치
+                        lines.forEach(function (ln, i) {
+                            var ts = document.createElementNS(SVGNS, 'tspan');
+                            ts.setAttribute('x', x);
+                            ts.setAttribute('dy', i === 0 ? -(lines.length - 1) * 0.6 * h : 1.2 * h);
+                            ts.textContent = ln;
+                            te.appendChild(ts);
+                        });
+                    });
+                }
+            });
+        });
+
+        // 레이어 표시 상태 (Defpoints 는 CAD 처럼 기본 숨김)
+        var names = Object.keys(layerG).sort(function (a, b) { return a.localeCompare(b, 'ko'); });
+        names.forEach(function (n) {
+            if (!(n in state.cadLayerOn)) state.cadLayerOn[n] = n.toLowerCase() !== 'defpoints';
+            layerG[n].style.display = state.cadLayerOn[n] ? '' : 'none';
+            els.scene.appendChild(layerG[n]);
+        });
+        renderCadLayers(names.map(function (n) { return layerInfo[n]; }));
+
+        var bx = robustBox(E);
+        var w = Math.max(1, bx.x2 - bx.x1), h = Math.max(1, bx.y2 - bx.y1);
+        setPatterns(Math.max(w, h) / 60);
+        var cnt = E.line.length + E.pline.length + E.circle.length + E.arc.length + E.fill.length + E.hatch.length + E.text.length;
+        els.viewName.textContent = d.base + ' · 엔터티 ' + cnt.toLocaleString('ko-KR');
+
+        state.home = { x: bx.x1, y: -bx.y2, w: w, h: h };
+        if (fit || !state.view) fitView();
+        else applyView();
+    }
+
+    /* ---------- 표시 방식 / CAD 레이어 UI ---------- */
+    function syncModeUi(d) {
+        var hasEnt = !!(d && d.ent);
+        var btns = $('modeSeg').querySelectorAll('button');
+        Array.prototype.forEach.call(btns, function (b) {
+            var m = b.getAttribute('data-mode');
+            if (m === 'schem') {
+                b.disabled = !!(d && d.geomOnly);
+                b.title = b.disabled ? '일반 도면은 추출값이 없어 개략도를 그릴 수 없습니다' : '추출 치수값으로 그린 개략도';
+            }
+            if (m === 'orig') {
+                b.disabled = !hasEnt;
+                b.title = hasEnt ? 'LAE_EXTR 형상 덤프(_extr.xml)로 그린 실제 도면' : '형상 덤프가 없습니다 (LAE_EXTR 가 _extr.xml 을 만들지 않음)';
+            }
+            var on = (m === 'orig') === isOrig(d);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+        });
+        var orig = isOrig(d);
+        els.layerBox.style.display = orig ? 'none' : 'flex';
+        $('cadLayerWrap').hidden = !orig;
+        if (!orig) closeLayerPop();
+    }
+
+    $('modeSeg').addEventListener('click', function (e) {
+        var b = e.target.closest('button[data-mode]');
+        if (!b || b.disabled) return;
+        setMode(b.getAttribute('data-mode'));
+    });
+    $('modeSeg').addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        var d = state.drawings[state.sel];
+        if (!d || !d.ent || d.geomOnly) return;
+        setMode(state.mode === 'orig' ? 'schem' : 'orig');
+        var on = $('modeSeg').querySelector('[aria-checked="true"]');
+        if (on) on.focus();
+        e.preventDefault();
+    });
+    function setMode(m) {
+        state.mode = m;
+        if (state.sel >= 0) selectDrawing(state.sel, true);
+    }
+
+    function renderCadLayers(list) {
+        var on = list.filter(function (l) { return state.cadLayerOn[l.name]; }).length;
+        $('cadLayerCnt').textContent = on + '/' + list.length;
+        $('cadLayerSum').textContent = list.length + '개 레이어';
+        $('cadLayerList').innerHTML = list.map(function (l) {
+            return '<li><label><input type="checkbox" data-cadlayer="' + esc(l.name) + '"' + (state.cadLayerOn[l.name] ? ' checked' : '') + '>' +
+                '<span class="sw" style="background:' + l.color + '" aria-hidden="true"></span>' +
+                '<span class="nm">' + esc(l.name) + '</span><span class="n">' + l.n + '</span></label></li>';
+        }).join('');
+    }
+    function applyCadLayers() {
+        Array.prototype.forEach.call(els.scene.querySelectorAll('g[data-cadlayer]'), function (g) {
+            g.style.display = state.cadLayerOn[g.getAttribute('data-cadlayer')] ? '' : 'none';
+        });
+        var names = Object.keys(state.cadLayerOn);
+        var on = names.filter(function (n) { return state.cadLayerOn[n]; }).length;
+        $('cadLayerCnt').textContent = on + '/' + names.length;
+    }
+    function closeLayerPop() {
+        $('cadLayerPop').hidden = true;
+        $('btnCadLayer').setAttribute('aria-expanded', 'false');
+    }
+    $('btnCadLayer').addEventListener('click', function () {
+        var pop = $('cadLayerPop');
+        pop.hidden = !pop.hidden;
+        this.setAttribute('aria-expanded', String(!pop.hidden));
+        if (!pop.hidden) { var f = pop.querySelector('input'); if (f) f.focus(); }
+    });
+    $('cadLayerPop').addEventListener('change', function (e) {
+        var n = e.target.getAttribute('data-cadlayer');
+        if (n == null) return;
+        state.cadLayerOn[n] = e.target.checked;
+        applyCadLayers();
+    });
+    $('cadLayerPop').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-all]');
+        if (!b) return;
+        var v = b.getAttribute('data-all') === '1';
+        Object.keys(state.cadLayerOn).forEach(function (n) { state.cadLayerOn[n] = v; });
+        Array.prototype.forEach.call(this.querySelectorAll('input[data-cadlayer]'), function (i) { i.checked = v; });
+        applyCadLayers();
+    });
+    document.addEventListener('click', function (e) {
+        if (!$('cadLayerPop').hidden && !e.target.closest('#cadLayerWrap')) closeLayerPop();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !$('cadLayerPop').hidden) { closeLayerPop(); $('btnCadLayer').focus(); }
+    });
+
+    // 원본 치수 hover/클릭 ↔ 추출값 행
+    els.scene.addEventListener('mouseover', function (e) {
+        var g = e.target.closest && e.target.closest('.cdim.link');
+        if (!g) return;
+        var d = state.drawings[state.sel], grp = g.getAttribute('data-grp');
+        var code = Object.keys(d.codeToGrps || {}).filter(function (c) { return d.codeToGrps[c].indexOf(grp) >= 0; })[0];
+        if (code) highlight(code);
+    });
+    els.scene.addEventListener('mouseout', function (e) {
+        var g = e.target.closest && e.target.closest('.cdim.link');
+        if (g && !(e.relatedTarget && g.contains(e.relatedTarget))) highlight(null);
+    });
+    function cdimActivate(g) {
+        var d = state.drawings[state.sel], grp = g.getAttribute('data-grp');
+        var code = Object.keys(d.codeToGrps || {}).filter(function (c) { return d.codeToGrps[c].indexOf(grp) >= 0; })[0];
+        if (code) focusItem(code);
+    }
+    els.scene.addEventListener('click', function (e) {
+        var g = e.target.closest && e.target.closest('.cdim.link');
+        if (g) cdimActivate(g);
+    });
+    els.scene.addEventListener('keydown', function (e) {
+        var g = e.target.closest && e.target.closest('.cdim.link');
+        if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); cdimActivate(g); }
+    });
+
+    function drawEmpty() {
+        els.scene.innerHTML = '';
+        els.canvasEmpty.hidden = false;
+        els.viewName.textContent = '';
+        $('btnSvg').disabled = true;
+        state.home = null;
+        state.view = { x: -5000, y: -5000, w: 10000, h: 10000 };
+        applyView();
+    }
+
+    /* =====================================================================
+     * 뷰 (팬 / 줌)
+     * ===================================================================== */
+    /** 그리드/해칭 간격을 도면 크기(기준 문자높이)에 맞춤 */
+    function setPatterns(th) {
+        var steps = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
+        var minor = steps[steps.length - 1];
+        for (var i = 0; i < steps.length; i++) { if (steps[i] >= th * 1.5) { minor = steps[i]; break; } }
+        var major = minor * 10;
+        var gm = document.getElementById('gridMinor'), gM = document.getElementById('gridMajor');
+        gm.setAttribute('width', minor); gm.setAttribute('height', minor);
+        gm.querySelector('path').setAttribute('d', 'M ' + minor + ' 0 L 0 0 0 ' + minor);
+        gM.setAttribute('width', major); gM.setAttribute('height', major);
+        gM.querySelector('rect').setAttribute('width', major);
+        gM.querySelector('rect').setAttribute('height', major);
+        gM.querySelector('path').setAttribute('d', 'M ' + major + ' 0 L 0 0 0 ' + major);
+        var hs = Math.max(20, Math.round(th * 1.6));
+        var ht = document.getElementById('hatch');
+        ht.setAttribute('width', hs); ht.setAttribute('height', hs);
+        ht.querySelector('line').setAttribute('y2', hs);
+    }
+    /** 패턴 내부 선은 non-scaling-stroke 가 브라우저마다 다르게 동작하므로 화면 1px 로 직접 갱신 */
+    function syncPatternStroke() {
+        var r = els.svg.getBoundingClientRect();
+        if (!r.width || !state.view) return;
+        var upp = state.view.w / r.width;   // 화면 1px 당 mm
+        document.querySelector('#gridMinor path').setAttribute('stroke-width', upp);
+        document.querySelector('#gridMajor path').setAttribute('stroke-width', upp);
+        document.querySelector('#hatch line').setAttribute('stroke-width', upp * 0.9);
+        els.svg.style.setProperty('--upw', upp + 'px');   // 점선 경로 선 굵기 = 화면 1px
+    }
+
+    function applyView() {
+        var v = state.view;
+        els.svg.setAttribute('viewBox', v.x + ' ' + v.y + ' ' + v.w + ' ' + v.h);
+        syncPatternStroke();
+        if (state.home) els.cz.textContent = Math.round((state.fitW || v.w) / v.w * 100) + '%';
+        else els.cz.textContent = '-';
+    }
+    function fitView() {
+        if (!state.home) return;
+        var r = els.svg.getBoundingClientRect();
+        var h = state.home, m = 0.04;
+        var w = h.w * (1 + m * 2), hh = h.h * (1 + m * 2);
+        var ar = r.width / Math.max(1, r.height);
+        if (w / hh > ar) hh = w / ar; else w = hh * ar;
+        state.view = { x: h.x + h.w / 2 - w / 2, y: h.y + h.h / 2 - hh / 2, w: w, h: hh };
+        state.fitW = w;
+        applyView();
+    }
+    function zoomAt(factor, cx, cy) {
+        var v = state.view;
+        if (!v) return;
+        var nw = v.w * factor, nh = v.h * factor;
+        if (state.home && (nw > state.home.w * 40 || nw < state.home.w / 200)) return;
+        if (cx == null) { cx = v.x + v.w / 2; cy = v.y + v.h / 2; }
+        state.view = { x: cx - (cx - v.x) * factor, y: cy - (cy - v.y) * factor, w: nw, h: nh };
+        applyView();
+    }
+    function toWorld(clientX, clientY) {
+        var pt = els.svg.createSVGPoint();
+        pt.x = clientX; pt.y = clientY;
+        var m = els.svg.getScreenCTM();
+        return m ? pt.matrixTransform(m.inverse()) : { x: 0, y: 0 };
+    }
+
+    els.svg.addEventListener('wheel', function (e) {
+        if (!state.home) return;
+        e.preventDefault();
+        var p = toWorld(e.clientX, e.clientY);
+        zoomAt(e.deltaY > 0 ? 1.15 : 1 / 1.15, p.x, p.y);
+    }, { passive: false });
+
+    var pan = null;
+    els.svg.addEventListener('pointerdown', function (e) {
+        if (!state.home || e.button !== 0) return;
+        if (e.target.closest && e.target.closest('.dim, .cdim.link')) return;
+        pan = { id: e.pointerId, sx: e.clientX, sy: e.clientY, v: { x: state.view.x, y: state.view.y }, moved: false };
+        els.svg.setPointerCapture(e.pointerId);
+    });
+    els.svg.addEventListener('pointermove', function (e) {
+        var p = toWorld(e.clientX, e.clientY);
+        els.cx.textContent = state.home ? fmtNum(p.x) : '-';
+        els.cy.textContent = state.home ? fmtNum(-p.y) : '-';
+        if (!pan || pan.id !== e.pointerId) return;
+        var r = els.svg.getBoundingClientRect();
+        var k = state.view.w / r.width;
+        var dx = e.clientX - pan.sx, dy = e.clientY - pan.sy;
+        if (Math.abs(dx) + Math.abs(dy) > 3) { pan.moved = true; els.svg.classList.add('panning'); }
+        state.view.x = pan.v.x - dx * k;
+        state.view.y = pan.v.y - dy * k;
+        applyView();
+    });
+    function endPan(e) {
+        if (!pan || pan.id !== e.pointerId) return;
+        pan = null;
+        els.svg.classList.remove('panning');
+    }
+    els.svg.addEventListener('pointerup', endPan);
+    els.svg.addEventListener('pointercancel', endPan);
+    els.svg.addEventListener('dblclick', fitView);
+
+    // 치수 클릭/키보드 → 우측 표 해당 행 강조 + 스크롤
+    function focusItem(code) {
+        highlight(code);
+        var rows = els.itemBody.querySelectorAll('tr');
+        for (var i = 0; i < rows.length; i++) {
+            if (rows.item(i).getAttribute('data-code') === code) { rows.item(i).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); break; }
+        }
+    }
+    els.scene.addEventListener('click', function (e) {
+        var g = e.target.closest('.dim');
+        if (g && g.getAttribute('data-code')) focusItem(g.getAttribute('data-code'));
+    });
+    els.scene.addEventListener('keydown', function (e) {
+        var g = e.target.closest && e.target.closest('.dim');
+        if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); focusItem(g.getAttribute('data-code')); }
+    });
+
+    // 키보드 줌
+    els.svg.addEventListener('keydown', function (e) {
+        if (!state.home) return;
+        var stepX = state.view.w * 0.1, stepY = state.view.h * 0.1;
+        if (e.key === '+' || e.key === '=') zoomAt(1 / 1.25);
+        else if (e.key === '-' || e.key === '_') zoomAt(1.25);
+        else if (e.key === '0') fitView();
+        else if (e.key === 'ArrowLeft') { state.view.x -= stepX; applyView(); }
+        else if (e.key === 'ArrowRight') { state.view.x += stepX; applyView(); }
+        else if (e.key === 'ArrowUp') { state.view.y -= stepY; applyView(); }
+        else if (e.key === 'ArrowDown') { state.view.y += stepY; applyView(); }
+        else return;
+        e.preventDefault();
+    });
+
+    $('btnFit').addEventListener('click', fitView);
+    $('btnZin').addEventListener('click', function () { zoomAt(1 / 1.25); });
+    $('btnZout').addEventListener('click', function () { zoomAt(1.25); });
+    $('btnGrid').addEventListener('click', function () {
+        state.grid = !state.grid;
+        els.gridRect.style.display = state.grid ? '' : 'none';
+        this.setAttribute('aria-pressed', String(state.grid));
+    });
+
+    // 레이어 토글
+    els.layerBox.innerHTML = LAYERS.map(function (l) {
+        return '<label class="layer-tg"><input type="checkbox" data-layer="' + l.id + '" checked>' +
+            '<span class="sw" style="background:' + l.color + '" aria-hidden="true"></span>' + esc(l.name) + '</label>';
+    }).join('');
+    els.layerBox.addEventListener('change', function (e) {
+        var id = e.target.getAttribute('data-layer');
+        if (!id) return;
+        state.layerOn[id] = e.target.checked;
+        var g = els.scene.querySelector('g[data-layer="' + id + '"]');
+        if (g) g.style.display = e.target.checked ? '' : 'none';
+    });
+
+    // SVG 저장 (배경 포함, 현재 레이어 상태 그대로)
+    $('btnSvg').addEventListener('click', function () {
+        if (!state.home || state.sel < 0) return;
+        var h = state.home;
+        var clone = els.svg.cloneNode(true);
+        clone.setAttribute('viewBox', h.x + ' ' + h.y + ' ' + h.w + ' ' + h.h);
+        clone.setAttribute('width', '1600');
+        clone.setAttribute('height', String(Math.round(1600 * h.h / h.w)));
+        clone.removeAttribute('tabindex');
+        var gr = clone.querySelector('#gridRect');
+        if (gr) gr.parentNode.removeChild(gr);
+        var bg = document.createElementNS(SVGNS, 'rect');
+        bg.setAttribute('x', h.x); bg.setAttribute('y', h.y); bg.setAttribute('width', h.w); bg.setAttribute('height', h.h);
+        bg.setAttribute('fill', '#1b1f27');
+        clone.insertBefore(bg, clone.querySelector('#scene'));
+        var style = document.createElementNS(SVGNS, 'style');
+        style.textContent = 'text{font-family:Consolas,monospace}';
+        clone.insertBefore(style, clone.firstChild);
+        var blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = state.drawings[state.sel].base + '.svg';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    });
+
+    var resizeT = null;
+    window.addEventListener('resize', function () {
+        clearTimeout(resizeT);
+        resizeT = setTimeout(function () { if (state.home) fitView(); }, 120);
+    });
+
+    drawEmpty();
+
+    // 테스트/디버깅용 : 저장해 둔 /api/lae/extract 응답 JSON 을 콘솔에서 바로 렌더링  예) LaeCad.render(json)
+    window.LaeCad = { render: applyResult };
+})();
+</script>
+</body>
+</html>
