@@ -8,6 +8,8 @@ import com.kyhslam.dto.ProductDto;
 import com.kyhslam.service.SubaeService;
 import com.kyhslam.util.ElvInfoCommonUtil;
 import com.kyhslam.util.PLM_DB_Definition;
+import com.kyhslam.util.PartRelationUtil;
+import org.springframework.web.bind.annotation.RequestParam;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
@@ -40,6 +42,34 @@ public class AnalysisController {
         //return "subaeLogic/searchPartFinder";
         //return "thymeleaf/searchPartAnalysis";
         return "thymeleaf/logic/searchPartAnalysisV2";
+    }
+
+    /**
+     * 블럭 자재 수량관계 분석 화면
+     * (여러 블럭번호의 자재 수량 관계 — 조회는 /dash/searchMissPartofProduct 를 블럭별로 재사용)
+     */
+    @GetMapping("/dash/searchPartRelation")
+    public String searchPartRelation() {
+        return "thymeleaf/logic/searchPartRelationView";
+    }
+
+    /**
+     * 블럭 자재 수량관계 그래프 분석 화면 (새 탭)
+     * 데이터는 분석 화면이 넘겨준 결과(window.opener / localStorage)를 쓴다 — 서버 조회 없음
+     */
+    @GetMapping("/dash/searchPartRelation/graph")
+    public String searchPartRelationGraph() {
+        return "thymeleaf/logic/searchPartRelationGraph";
+    }
+
+    /**
+     * 블럭 자재 수량관계 화면 전용 — 호기별 기계담당자(ELV_INFO$VF.MANAGER_M)
+     * @param productNos 호기번호 목록 (productNos=A&productNos=B ...)
+     */
+    @PostMapping("/dash/searchPartRelation/managers")
+    @ResponseBody
+    public Map<String, String> searchPartRelationManagers(@RequestParam(value = "productNos", required = false) List<String> productNos) {
+        return PartRelationUtil.findMechManagers(productNos);
     }
 
     @PostMapping("/dash/findCodeList")

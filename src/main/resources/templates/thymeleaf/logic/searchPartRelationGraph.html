@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>블럭 자재 수량관계 · 그래프 분석</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+    <!--
+        블럭 자재 수량관계 그래프 분석 (새 탭)
+        데이터 출처
+          1) window.opener.__prGraph : 분석 화면의 '그래프 분석' 버튼이 넘긴 결과
+          2) localStorage 'partRelation.graphPayload' : 새로 고침 · 직접 열기 대비
+    -->
+    <script>
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+    <script>
+        tailwind.config = { important: true, darkMode: 'class' };
+    </script>
+
+    <style>
+        /* gongsaGraph 와 같은 용지/잉크 토큰 · 클래스는 모두 pg- 접두사 */
+        :root {
+            --paper: #F4F5F3; --sheet: #FFFFFF; --ink: #1D1F22; --ink-2: #565B61; --ink-3: #737980;
+            --rule: #D9DCD8; --rule-soft: #ECEEEB; --wash: #F8F9F7; --hover: #EDF3FB;
+            --focus: #0071E3; --accent: #0071E3; --accent-tint: rgba(0,113,227,.08);
+            --green: #1E7B3A; --t-green: rgba(30,123,58,.10);
+            --amber: #A86200; --t-amber: rgba(168,98,0,.10);
+            --frame: #1D1F22;
+            --p1: #0071E3; --p2: #0E8C96; --p3: #D9730D; --p4: #6E56CF;
+            --p5: #C93B6B; --p6: #4C8C2B; --p7: #8A6A3E; --p8: #9AA0A6;
+            --mono: Consolas, "D2Coding", "SF Mono", Menlo, monospace;
+        }
+        html.dark {
+            --paper: #000000; --sheet: #1C1C1E; --ink: #F2F2F0; --ink-2: #B0B4B8; --ink-3: #8D9297;
+            --rule: #3A3A3C; --rule-soft: #2A2A2C; --wash: #232325; --hover: #1E2833;
+            --focus: #0A84FF; --accent: #0A84FF; --accent-tint: rgba(10,132,255,.12);
+            --green: #5BD27A; --t-green: rgba(91,210,122,.14);
+            --amber: #F0A33A; --t-amber: rgba(240,163,58,.14);
+            --frame: #4A4A4E;
+            --p1: #0A84FF; --p2: #3FC1C9; --p3: #F0A33A; --p4: #A391FF;
+            --p5: #FF6B9A; --p6: #7BC95A; --p7: #C9A26B; --p8: #6E7378;
+        }
+        html.dark select { color-scheme: dark; }
+        html { -webkit-font-smoothing: antialiased; }
+        body { margin: 0; font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+               background: var(--paper); color: var(--ink); font-size: 14px; word-break: keep-all; }
+        h1, h2, h3, p { margin: 0; }
+        button, select { font-family: inherit; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .pg-hide { display: none !important; }
+        .pg-mono { font-family: var(--mono); }
+
+        /* 상단 바 */
+        .pg-top { position: sticky; top: 0; z-index: 40; height: 58px; display: flex; align-items: center; justify-content: space-between;
+                  padding: 0 24px; background: color-mix(in srgb, var(--sheet) 72%, transparent); backdrop-filter: blur(18px); border-bottom: 1px solid var(--rule); }
+        .pg-top-l { display: flex; align-items: center; gap: 12px; }
+        .pg-logo { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+                   background: linear-gradient(135deg, #0071E3, #5856D6); box-shadow: 0 2px 10px rgba(0,113,227,.35); }
+        .pg-top h1 { font-size: 16px; font-weight: 700; line-height: 1; }
+        .pg-top small { display: block; font-size: 11px; color: var(--ink-3); margin-top: 4px; line-height: 1; }
+        .pg-iconbtn { width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); cursor: pointer;
+                      display: inline-flex; align-items: center; justify-content: center; margin-left: -8px; }
+        .pg-iconbtn:hover { background: rgba(127,127,127,.12); }
+        .pg-theme { display: flex; align-items: center; gap: 8px; }
+        .pg-theme > label:first-child { font-size: 12.5px; font-weight: 500; color: var(--ink-3); cursor: pointer; }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; border-radius: 50%;
+                            background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s; }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        .pg-main { padding: 26px 24px 64px; display: flex; flex-direction: column; gap: 18px; }
+
+        .pg-card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; min-width: 0; }
+        .pg-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 14px 16px 2px; }
+        .pg-card-head h3 { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+        .pg-card-head .pg-sub { font-size: 12px; color: var(--ink-3); }
+        .pg-card-head .pg-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+        .pg-chart { height: 340px; padding: 4px 8px 8px; }
+        .pg-chart.tall { height: 420px; }
+
+        /* 조건 띠 */
+        .pg-ctx { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 11px 16px; }
+        .pg-ctx-label { font-size: 11.5px; font-weight: 700; color: var(--ink-3); }
+        .pg-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px; font-size: 12px; font-weight: 600;
+                   background: var(--wash); border: 1px solid var(--rule); color: var(--ink-2); }
+        .pg-chip.blk { font-family: var(--mono); font-weight: 700; color: var(--p2); }
+        .pg-ctx-src { font-size: 11.5px; color: var(--ink-3); }
+        .pg-tools { margin-left: auto; display: flex; gap: 8px; }
+        .pg-tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 7px; cursor: pointer; text-decoration: none;
+                   font-size: 12px; font-weight: 600; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); }
+        .pg-tool:hover { background: var(--wash); color: var(--ink); text-decoration: none; }
+        .pg-tool.primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+        .pg-tool.primary:hover { opacity: .88; background: var(--ink); color: var(--sheet); }
+        .pg-select { height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--rule); background: var(--wash); color: var(--ink);
+                     font-family: var(--mono); font-size: 12px; font-weight: 700; cursor: pointer; }
+        .pg-select option { background: var(--sheet); color: var(--ink); }
+        .pg-seg { display: inline-flex; background: var(--wash); border: 1px solid var(--rule); border-radius: 8px; padding: 2px; gap: 2px; }
+        .pg-seg button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-3);
+                         font-size: 12px; font-weight: 600; cursor: pointer; }
+        .pg-seg button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+
+        /* KPI */
+        .pg-kpis { display: grid; grid-template-columns: 1.3fr repeat(4, minmax(0, 1fr)); overflow: hidden; border: 1.5px solid var(--frame); border-radius: 10px; }
+        @media (max-width: 1000px) { .pg-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .pg-kpi { padding: 14px 16px 15px; min-width: 0; }
+        .pg-kpi + .pg-kpi { border-left: 1px solid var(--rule); }
+        .pg-kpi .lbl { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+        .pg-kpi .val { display: flex; align-items: baseline; gap: 3px; margin-top: 5px; font-size: 24px; font-weight: 750; letter-spacing: -.02em;
+                       line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .pg-kpi .val small { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+        .pg-kpi .sub { display: block; margin-top: 4px; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pg-kpi.hero .val { font-size: 30px; color: var(--accent); }
+
+        .pg-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+        .pg-grid.w2-1 { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+        @media (max-width: 1280px) { .pg-grid, .pg-grid.w2-1 { grid-template-columns: minmax(0, 1fr); } }
+
+        /* 인사이트 */
+        .pg-ins { list-style: none; margin: 0; padding: 4px 16px 10px; }
+        .pg-ins li { display: flex; gap: 11px; padding: 11px 0; }
+        .pg-ins li + li { border-top: 1px solid var(--rule-soft); }
+        .pg-ins .ico { flex-shrink: 0; width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center;
+                       font-size: 12px; font-weight: 800; background: var(--accent-tint); color: var(--accent); }
+        .pg-ins .ico.good { background: var(--t-green); color: var(--green); }
+        .pg-ins .ico.warn { background: var(--t-amber); color: var(--amber); }
+        .pg-ins .txt { min-width: 0; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+        .pg-ins .txt b { color: var(--ink); font-weight: 700; }
+        .pg-ins .txt code { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--ink); }
+
+        /* 상태 */
+        .pg-state { padding: 56px 20px; text-align: center; }
+        .pg-state .t { font-size: 15px; font-weight: 700; }
+        .pg-state .d { font-size: 13px; color: var(--ink-3); margin-top: 6px; }
+        .pg-state .pg-tool { margin-top: 16px; }
+        .pg-note { font-size: 11.5px; color: var(--ink-3); padding: 0 16px 12px; }
+
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+    </style>
+</head>
+<body>
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+<div id="appContent">
+
+<header class="pg-top">
+    <div class="pg-top-l">
+        <button type="button" id="sbToggle" class="pg-iconbtn" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+        <div class="pg-logo" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>
+        </div>
+        <div>
+            <h1>블럭 자재 수량관계 · 그래프 분석</h1>
+            <small>Logic Design Intelligence Platform</small>
+        </div>
+    </div>
+    <div class="pg-theme">
+        <label for="darkModeToggle" id="themeLabel">다크모드</label>
+        <label class="ios-switch">
+            <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+            <span class="track"></span><span class="knob"></span>
+        </label>
+    </div>
+</header>
+
+<main class="pg-main">
+    <!-- 조건 -->
+    <section class="pg-card pg-ctx" aria-label="분석한 조건">
+        <span class="pg-ctx-label">분석 조건</span>
+        <span id="ctxMain" style="display:contents;"><span class="pg-chip">불러오는 중…</span></span>
+        <span class="pg-ctx-src" id="ctxSrc"></span>
+        <div class="pg-tools">
+            <a class="pg-tool primary" href="/dash/searchPartRelation">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                분석 화면으로
+            </a>
+        </div>
+    </section>
+
+    <!-- 상태 -->
+    <section class="pg-card pg-hide" id="stateBox">
+        <div class="pg-state" role="status">
+            <p class="t">그래프로 볼 분석 결과가 없습니다</p>
+            <p class="d">블럭 자재 수량관계 화면에서 분석한 뒤 <b>그래프 분석</b> 버튼을 눌러 주세요.</p>
+            <a class="pg-tool primary" href="/dash/searchPartRelation">분석 화면으로 가기</a>
+        </div>
+    </section>
+
+    <div id="pgBody" class="pg-hide" style="display:flex; flex-direction:column; gap:18px;">
+        <!-- KPI -->
+        <section class="pg-card pg-kpis" aria-label="핵심 지표">
+            <div class="pg-kpi hero"><span class="lbl">모든 블럭 사용 제품</span><span class="val"><span id="kAll">-</span><small>호기</small></span><span class="sub" id="kAllSub"></span></div>
+            <div class="pg-kpi"><span class="lbl">대상 제품</span><span class="val"><span id="kProd">-</span><small>호기</small></span><span class="sub">블럭 중 하나라도 사용</span></div>
+            <div class="pg-kpi"><span class="lbl">수량 패턴</span><span class="val"><span id="kPat">-</span><small>종</small></span><span class="sub" id="kPatSub"></span></div>
+            <div class="pg-kpi"><span class="lbl">고정 비율 블럭 쌍</span><span class="val"><span id="kFix">-</span><small id="kFixOf"></small></span><span class="sub">일관성 90% 이상</span></div>
+            <div class="pg-kpi"><span class="lbl">2자재 이상 합산</span><span class="val"><span id="kMulti">-</span><small>건</small></span><span class="sub">제품 × 블럭 기준</span></div>
+        </section>
+
+        <div class="pg-grid w2-1">
+            <section class="pg-card" aria-labelledby="t1">
+                <div class="pg-card-head"><h3 id="t1">블럭별 사용 제품 · 평균 수량</h3><span class="pg-sub">막대 = 사용 제품 수 · 선 = 제품당 평균 수량(합산)</span></div>
+                <div class="pg-chart" id="chBlock"></div>
+            </section>
+            <section class="pg-card" aria-labelledby="t2">
+                <div class="pg-card-head"><h3 id="t2">자동 인사이트</h3><span class="pg-sub">결과에서 눈에 띄는 점</span></div>
+                <ul class="pg-ins" id="insList"></ul>
+            </section>
+        </div>
+
+        <section class="pg-card" aria-labelledby="t3">
+            <div class="pg-card-head">
+                <h3 id="t3">블럭 간 수량 관계</h3>
+                <span class="pg-sub">점 하나 = 같은 수량 조합 · 크기 = 제품 수 · 점선 = 가장 많은 비율</span>
+                <div class="pg-right">
+                    <label class="pg-sub" for="selA">X</label><select id="selA" class="pg-select" aria-label="X축 블럭"></select>
+                    <label class="pg-sub" for="selB">Y</label><select id="selB" class="pg-select" aria-label="Y축 블럭"></select>
+                </div>
+            </div>
+            <div class="pg-chart tall" id="chScatter"></div>
+            <p class="pg-note" id="scatterNote"></p>
+        </section>
+
+        <div class="pg-grid">
+            <section class="pg-card" aria-labelledby="t4">
+                <div class="pg-card-head"><h3 id="t4">블럭 쌍 비율 일관성</h3><span class="pg-sub">가장 많은 비율을 따르는 제품 비율 · 90% 이상 = 고정</span></div>
+                <div class="pg-chart" id="chPair"></div>
+            </section>
+            <section class="pg-card" aria-labelledby="t5">
+                <div class="pg-card-head"><h3 id="t5">수량 패턴 Top 10</h3><span class="pg-sub">블럭별 수량 조합 · 0 = 미사용</span></div>
+                <div class="pg-chart" id="chPattern"></div>
+            </section>
+        </div>
+
+        <section class="pg-card" aria-labelledby="t6">
+            <div class="pg-card-head">
+                <h3 id="t6">블럭별 수량 분포</h3>
+                <span class="pg-sub">블럭마다 제품당 수량(합산)이 어떻게 나뉘는지</span>
+                <div class="pg-right pg-seg" role="group" aria-label="표시 방식">
+                    <button type="button" data-mode="percent" aria-pressed="true">비율</button>
+                    <button type="button" data-mode="normal" aria-pressed="false">제품 수</button>
+                </div>
+            </div>
+            <div class="pg-chart" id="chDist"></div>
+        </section>
+
+        <section class="pg-card" aria-labelledby="t8">
+            <div class="pg-card-head">
+                <h3 id="t8">기계담당자별 분석</h3>
+                <span class="pg-sub">제품 수 상위 15명 · 최다 수량 패턴 <code id="mgrTopPat"></code> 을 따르는 제품과 다른 패턴 제품</span>
+            </div>
+            <div class="pg-chart tall" id="chMgr"></div>
+            <p class="pg-note" id="mgrNote"></p>
+        </section>
+
+        <section class="pg-card" aria-labelledby="t7">
+            <div class="pg-card-head"><h3 id="t7">브랜드별 평균 수량</h3><span class="pg-sub">제품 수 상위 8개 브랜드 · 그 블럭을 쓰는 제품 기준 평균</span></div>
+            <div class="pg-chart" id="chBrand"></div>
+        </section>
+    </div>
+</main>
+</div>
+
+<script src="/resources/dist/js/highcharts.js"></script>
+<script>
+(function () {
+    'use strict';
+
+    var GRAPH_KEY = 'partRelation.graphPayload';
+    var FONT = "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif";
+    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var charts = {};
+    var S = null;          // { cond, blocks, products, src }
+    var distMode = 'percent';
+
+    function $(id) { return document.getElementById(id); }
+    function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function fmt(n) { if (n == null || isNaN(n)) return '-'; return Number.isInteger(n) ? n.toLocaleString('ko-KR') : (Math.round(n * 100) / 100).toLocaleString('ko-KR'); }
+    function round(n) { return Math.round(n * 1000) / 1000; }
+    function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { var t = b; b = a % b; a = t; } return a; }
+    function ratioText(a, b) {
+        if (Number.isInteger(a) && Number.isInteger(b) && a > 0 && b > 0) { var g = gcd(a, b); return (a / g) + ' : ' + (b / g); }
+        return '1 : ' + fmt(b / a);
+    }
+    function qtyOf(p, b) { var c = p.cells[b]; return c ? round(c.qty) : 0; }
+    function has(p, b) { return !!p.cells[b]; }
+    /* 수량 0 이 아닌 자재 수 (분석 화면 'N자재' 와 같은 기준) */
+    function nzParts(c) { return (c.parts || []).filter(function (x) { return round(x.qty) !== 0; }).length; }
+
+    /* ───── 데이터 불러오기 ───── */
+    function load() {
+        var p = null, src = '';
+        try {
+            if (window.opener && window.opener.__prGraph) {
+                p = JSON.parse(JSON.stringify(window.opener.__prGraph));
+                src = '분석 화면에서 넘겨받은 결과';
+            }
+        } catch (e) { p = null; }
+        if (!p) {
+            try { p = JSON.parse(localStorage.getItem(GRAPH_KEY)); src = '최근 분석 결과'; } catch (e) { p = null; }
+        }
+        if (!p || !Array.isArray(p.blocks) || !Array.isArray(p.products) || !p.products.length) return null;
+        if (p.at) src += ' · ' + new Date(p.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        p.src = src;
+        return p;
+    }
+
+    /* ───── 집계 ───── */
+    function pairStats(a, b) {
+        var both = S.products.filter(function (p) { return qtyOf(p, a) > 0 && qtyOf(p, b) > 0; });
+        if (!both.length) return null;
+        var freq = {};
+        both.forEach(function (p) { var k = ratioText(qtyOf(p, a), qtyOf(p, b)); freq[k] = (freq[k] || 0) + 1; });
+        var sorted = Object.keys(freq).map(function (k) { return { k: k, n: freq[k] }; }).sort(function (x, y) { return y.n - x.n; });
+        var top = sorted[0];
+        return { a: a, b: b, n: both.length, ratio: top.k, top: top.n, pct: Math.round(top.n / both.length * 100), kinds: sorted.length };
+    }
+    function allPairs() {
+        var out = [], bl = S.blocks;
+        for (var i = 0; i < bl.length; i++) for (var j = i + 1; j < bl.length; j++) { var st = pairStats(bl[i], bl[j]); if (st) out.push(st); }
+        return out;
+    }
+    function patterns() {
+        var map = {};
+        S.products.forEach(function (p) {
+            var vals = S.blocks.map(function (b) { return qtyOf(p, b); });
+            var k = vals.join(' / ');
+            if (!map[k]) map[k] = { k: k, vals: vals, n: 0 };
+            map[k].n++;
+        });
+        return Object.keys(map).map(function (k) { return map[k]; }).sort(function (x, y) { return y.n - x.n; });
+    }
+
+    /* ───── Highcharts 공통 (CSS 토큰으로 라이트/다크 맞춤) ───── */
+    function tok(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+    function palette() { return ['--p1', '--p2', '--p3', '--p4', '--p5', '--p6', '--p7', '--p8'].map(tok); }
+    function baseOpts() {
+        var ink = tok('--ink'), ink2 = tok('--ink-2'), ink3 = tok('--ink-3'), rule = tok('--rule'), soft = tok('--rule-soft'), sheet = tok('--sheet');
+        return {
+            colors: palette(),
+            chart: { backgroundColor: 'transparent', style: { fontFamily: FONT }, spacing: [10, 8, 8, 8], animation: !reduceMotion },
+            title: { text: null }, credits: { enabled: false }, exporting: { enabled: false }, accessibility: { enabled: false },
+            xAxis: { lineColor: rule, tickColor: rule, labels: { style: { color: ink2, fontSize: '11.5px' } }, title: { style: { color: ink3, fontSize: '11px', fontWeight: '600' } } },
+            yAxis: { gridLineColor: soft, labels: { style: { color: ink3, fontSize: '11px' } }, title: { text: null, style: { color: ink3, fontSize: '11px', fontWeight: '600' } } },
+            legend: { itemStyle: { color: ink2, fontWeight: '600', fontSize: '11.5px' }, itemHoverStyle: { color: ink }, itemHiddenStyle: { color: rule } },
+            tooltip: { backgroundColor: sheet, borderColor: rule, borderRadius: 8, style: { color: ink, fontSize: '12px' }, padding: 10, useHTML: true },
+            plotOptions: { series: { animation: reduceMotion ? false : { duration: 450 }, states: { inactive: { opacity: .35 } } } }
+        };
+    }
+    function makeChart(id, opts) {
+        if (charts[id]) { try { charts[id].destroy(); } catch (e) { /* 무시 */ } }
+        charts[id] = Highcharts.chart($(id), Highcharts.merge(baseOpts(), opts));
+        return charts[id];
+    }
+
+    /* ───── 렌더 ───── */
+    function renderContext() {
+        var html = '';
+        if (S.cond) html += '<span class="pg-chip">' + esc(S.cond) + '</span>';
+        S.blocks.forEach(function (b) { html += '<span class="pg-chip blk">' + esc(b) + '</span>'; });
+        $('ctxMain').innerHTML = html;
+        $('ctxSrc').textContent = S.src || '';
+    }
+
+    function renderKpis(pairs, pats) {
+        var prods = S.products, all = prods.filter(function (p) { return S.blocks.every(function (b) { return has(p, b); }); }).length;
+        var multi = 0;
+        prods.forEach(function (p) { S.blocks.forEach(function (b) { var c = p.cells[b]; if (c && nzParts(c) > 1) multi++; }); });
+        $('kAll').textContent = fmt(all);
+        $('kAllSub').textContent = '대상 제품의 ' + (prods.length ? Math.round(all / prods.length * 100) : 0) + '%';
+        $('kProd').textContent = fmt(prods.length);
+        $('kPat').textContent = fmt(pats.length);
+        $('kPatSub').textContent = pats.length ? '최다 패턴 ' + Math.round(pats[0].n / prods.length * 100) + '% 차지' : '';
+        $('kFix').textContent = fmt(pairs.filter(function (s) { return s.pct >= 90; }).length);
+        $('kFixOf').textContent = '/ ' + pairs.length + '쌍';
+        $('kMulti').textContent = fmt(multi);
+    }
+
+    function renderBlockChart() {
+        var cnt = [], avg = [];
+        S.blocks.forEach(function (b) {
+            var qs = S.products.filter(function (p) { return has(p, b); }).map(function (p) { return qtyOf(p, b); });
+            cnt.push(qs.length);
+            avg.push(qs.length ? round(qs.reduce(function (s, q) { return s + q; }, 0) / qs.length) : null);
+        });
+        makeChart('chBlock', {
+            xAxis: { categories: S.blocks, labels: { style: { fontFamily: 'Consolas, monospace' } } },
+            yAxis: [{ title: { text: '사용 제품 (호기)' }, allowDecimals: false }, { title: { text: '평균 수량' }, opposite: true, gridLineWidth: 0 }],
+            tooltip: { shared: true },
+            series: [
+                { type: 'column', name: '사용 제품', data: cnt, color: tok('--p1'), borderRadius: 4, borderWidth: 0,
+                  dataLabels: { enabled: S.blocks.length <= 12, style: { color: tok('--ink-2'), fontSize: '11px', fontWeight: '600', textOutline: 'none' } } },
+                { type: 'line', name: '평균 수량', yAxis: 1, data: avg, color: tok('--p3'), lineWidth: 2.5, marker: { radius: 4, symbol: 'circle' } }
+            ]
+        });
+    }
+
+    function scatterSeries(a, b) {
+        var map = {};
+        S.products.forEach(function (p) {
+            if (!has(p, a) && !has(p, b)) return;
+            var x = qtyOf(p, a), y = qtyOf(p, b), k = x + '|' + y;
+            if (!map[k]) map[k] = { x: x, y: y, n: 0 };
+            map[k].n++;
+        });
+        var pts = Object.keys(map).map(function (k) { return map[k]; });
+        var max = Math.max.apply(null, pts.map(function (p) { return p.n; }).concat(1));
+        return pts.map(function (p) {
+            return { x: p.x, y: p.y, n: p.n, marker: { radius: Math.max(5, Math.round(Math.sqrt(p.n / max) * 26)) } };
+        });
+    }
+
+    function renderScatter() {
+        var a = $('selA').value, b = $('selB').value;
+        var data = scatterSeries(a, b);
+        var st = pairStats(a, b);
+        var series = [{
+            type: 'scatter', name: '수량 조합', data: data, color: Highcharts.color(tok('--p1')).setOpacity(.55).get(),
+            marker: { symbol: 'circle', lineWidth: 1.5, lineColor: tok('--p1') },
+            dataLabels: { enabled: true, format: '{point.n}', style: { color: tok('--ink'), fontSize: '10.5px', fontWeight: '700', textOutline: 'none' } }
+        }];
+        if (st) {
+            var parts = st.ratio.split(' : ').map(Number), k = parts[1] / parts[0];
+            var maxX = Math.max.apply(null, data.map(function (p) { return p.x; }).concat(1));
+            series.push({ type: 'line', name: '가장 많은 비율 ' + st.ratio, data: [{ x: 0, y: 0 }, { x: maxX, y: round(maxX * k) }],
+                          color: tok('--p3'), dashStyle: 'Dash', lineWidth: 1.5, marker: { enabled: false }, enableMouseTracking: false });
+        }
+        makeChart('chScatter', {
+            xAxis: { title: { text: a + ' 수량' }, allowDecimals: false, min: 0, gridLineWidth: 1, gridLineColor: tok('--rule-soft') },
+            yAxis: { title: { text: b + ' 수량' }, allowDecimals: false, min: 0 },
+            tooltip: { formatter: function () {
+                if (this.series.type !== 'scatter') return false;
+                return '<b>' + esc(a) + '</b> ' + fmt(this.x) + ' · <b>' + esc(b) + '</b> ' + fmt(this.y) + '<br>제품 <b>' + fmt(this.point.n) + '</b>호기'
+                    + (this.x > 0 && this.y > 0 ? '<br><span style="color:' + tok('--ink-3') + '">비율 ' + ratioText(this.x, this.y) + '</span>' : '<br><span style="color:' + tok('--ink-3') + '">한쪽 블럭 미사용</span>');
+            } },
+            series: series
+        });
+        $('scatterNote').textContent = st
+            ? '두 블럭을 함께 쓰는 ' + fmt(st.n) + '호기 중 ' + fmt(st.top) + '호기(' + st.pct + '%)가 ' + st.ratio + ' 비율입니다. 축의 0 위치 점은 한쪽 블럭만 쓰는 제품입니다.'
+            : '두 블럭을 함께 쓰는 제품이 없습니다.';
+    }
+
+    function renderPairChart(pairs) {
+        var list = pairs.slice().sort(function (x, y) { return y.pct - x.pct || y.n - x.n; }).slice(0, 15);
+        var good = tok('--green'), mid = tok('--amber'), low = tok('--p8');
+        makeChart('chPair', {
+            chart: { type: 'bar' },
+            xAxis: { categories: list.map(function (s) { return s.a + ' ↔ ' + s.b; }), labels: { style: { fontFamily: 'Consolas, monospace', fontSize: '11px' } } },
+            yAxis: { max: 100, title: { text: '일관성 (%)' }, plotLines: [{ value: 90, color: good, dashStyle: 'Dash', width: 1, zIndex: 5 }] },
+            legend: { enabled: false },
+            tooltip: { formatter: function () {
+                var s = list[this.point.index];
+                return '<b>' + esc(s.a) + ' : ' + esc(s.b) + '</b> = <b>' + esc(s.ratio) + '</b><br>함께 사용 ' + fmt(s.n) + '호기 중 ' + fmt(s.top) + '호기 (' + s.pct + '%)<br>비율 종류 ' + s.kinds + '가지';
+            } },
+            series: [{ name: '일관성', borderRadius: 3, borderWidth: 0,
+                data: list.map(function (s) { return { y: s.pct, color: s.pct >= 90 ? good : s.pct >= 60 ? mid : low }; }),
+                dataLabels: { enabled: true, formatter: function () { return list[this.point.index].ratio + ' · ' + this.y + '%'; },
+                              style: { color: tok('--ink-2'), fontSize: '11px', fontWeight: '600', textOutline: 'none' } } }]
+        });
+    }
+
+    function renderPatternChart(pats) {
+        var top = pats.slice(0, 10), total = S.products.length;
+        makeChart('chPattern', {
+            chart: { type: 'bar' },
+            xAxis: { categories: top.map(function (p) { return p.k; }), labels: { style: { fontFamily: 'Consolas, monospace', fontSize: '11px' } } },
+            yAxis: { title: { text: '제품 (호기)' }, allowDecimals: false },
+            legend: { enabled: false },
+            tooltip: { formatter: function () {
+                var p = top[this.point.index];
+                return S.blocks.map(function (b, i) { return '<span class="pg-mono">' + esc(b) + '</span> <b>' + fmt(p.vals[i]) + '</b>'; }).join('<br>')
+                    + '<br>제품 <b>' + fmt(p.n) + '</b>호기 (' + (p.n / total * 100).toFixed(1) + '%)';
+            } },
+            series: [{ name: '제품 수', data: top.map(function (p) { return p.n; }), color: tok('--p4'), borderRadius: 3, borderWidth: 0,
+                dataLabels: { enabled: true, formatter: function () { return fmt(this.y) + ' (' + (this.y / total * 100).toFixed(0) + '%)'; },
+                              style: { color: tok('--ink-2'), fontSize: '11px', fontWeight: '600', textOutline: 'none' } } }]
+        });
+    }
+
+    function renderDistChart() {
+        var freq = {};
+        S.products.forEach(function (p) { S.blocks.forEach(function (b) { if (has(p, b)) { var q = qtyOf(p, b); freq[q] = (freq[q] || 0) + 1; } }); });
+        var vals = Object.keys(freq).map(Number).sort(function (x, y) { return freq[y] - freq[x]; });
+        var keep = vals.slice(0, 7).sort(function (x, y) { return x - y; });
+        var series = keep.map(function (q) {
+            return { name: '수량 ' + fmt(q), data: S.blocks.map(function (b) {
+                return S.products.filter(function (p) { return has(p, b) && qtyOf(p, b) === q; }).length;
+            }) };
+        });
+        if (vals.length > keep.length) {
+            series.push({ name: '기타', color: tok('--p8'), data: S.blocks.map(function (b) {
+                return S.products.filter(function (p) { return has(p, b) && keep.indexOf(qtyOf(p, b)) < 0; }).length;
+            }) });
+        }
+        makeChart('chDist', {
+            chart: { type: 'column' },
+            xAxis: { categories: S.blocks, labels: { style: { fontFamily: 'Consolas, monospace' } } },
+            yAxis: { title: { text: distMode === 'percent' ? '비율 (%)' : '제품 (호기)' }, allowDecimals: false },
+            tooltip: { shared: true, formatter: function () {
+                var head = '<b class="pg-mono">' + esc(this.x) + '</b>';
+                return head + this.points.filter(function (pt) { return pt.y > 0; }).map(function (pt) {
+                    return '<br><span style="color:' + pt.color + '">●</span> ' + esc(pt.series.name) + ' <b>' + fmt(pt.y) + '</b>호기' + (distMode === 'percent' ? ' (' + Math.round(pt.percentage) + '%)' : '');
+                }).join('');
+            } },
+            plotOptions: { column: { stacking: distMode, borderWidth: 0, borderRadius: 0, groupPadding: .12 } },
+            series: series
+        });
+    }
+
+    function renderBrandChart() {
+        var cnt = {};
+        S.products.forEach(function (p) { var k = p.brand || '(없음)'; cnt[k] = (cnt[k] || 0) + 1; });
+        var brands = Object.keys(cnt).sort(function (x, y) { return cnt[y] - cnt[x]; }).slice(0, 8);
+        var series = S.blocks.map(function (b) {
+            return { name: b, data: brands.map(function (br) {
+                var qs = S.products.filter(function (p) { return (p.brand || '(없음)') === br && has(p, b); }).map(function (p) { return qtyOf(p, b); });
+                return qs.length ? round(qs.reduce(function (s, q) { return s + q; }, 0) / qs.length) : null;
+            }) };
+        });
+        makeChart('chBrand', {
+            chart: { type: 'column' },
+            xAxis: { categories: brands.map(function (br) { return br + ' (' + cnt[br] + ')'; }) },
+            yAxis: { title: { text: '평균 수량' } },
+            tooltip: { shared: true, valueDecimals: 2 },
+            plotOptions: { column: { borderWidth: 0, borderRadius: 3, groupPadding: .14 } },
+            series: series
+        });
+    }
+
+    /* 기계담당자별 : 제품 수 + 최다 패턴 준수 여부 (담당자 값이 없으면 안내만) */
+    function managerStats(pats) {
+        var topKey = pats.length ? pats[0].k : null, map = {};
+        S.products.forEach(function (p) {
+            var m = (p.managerM || '').trim();
+            if (!m) return;
+            if (!map[m]) map[m] = { m: m, n: 0, std: 0, patKinds: {}, sums: {}, cnts: {} };
+            var r = map[m], key = S.blocks.map(function (b) { return qtyOf(p, b); }).join(' / ');
+            r.n++;
+            if (key === topKey) r.std++;
+            r.patKinds[key] = true;
+            S.blocks.forEach(function (b) { if (has(p, b)) { r.sums[b] = (r.sums[b] || 0) + qtyOf(p, b); r.cnts[b] = (r.cnts[b] || 0) + 1; } });
+        });
+        return Object.keys(map).map(function (k) { var r = map[k]; r.kinds = Object.keys(r.patKinds).length; return r; })
+            .sort(function (x, y) { return y.n - x.n; });
+    }
+
+    function renderManagerChart(pats) {
+        var list = managerStats(pats), top = list.slice(0, 15);
+        var withMgr = S.products.filter(function (p) { return (p.managerM || '').trim(); }).length;
+        $('mgrTopPat').textContent = pats.length ? pats[0].k : '-';
+        if (!top.length) {
+            if (charts.chMgr) { try { charts.chMgr.destroy(); } catch (e) { /* 무시 */ } delete charts.chMgr; }
+            $('chMgr').innerHTML = '<div class="pg-state"><p class="t">기계담당자 정보가 없습니다</p><p class="d">분석 화면에서 담당자가 모두 채워진 뒤(… 표시가 사라진 뒤) 그래프 분석을 다시 열어 주세요.</p></div>';
+            $('mgrNote').textContent = '';
+            return;
+        }
+        makeChart('chMgr', {
+            chart: { type: 'bar' },
+            xAxis: { categories: top.map(function (r) { return r.m; }) },
+            yAxis: { title: { text: '제품 (호기)' }, allowDecimals: false, stackLabels: { enabled: true,
+                formatter: function () { var r = top[this.x]; return r ? Math.round(r.std / r.n * 100) + '%' : ''; },
+                style: { color: tok('--ink-2'), fontSize: '11px', fontWeight: '700', textOutline: 'none' } } },
+            tooltip: { shared: true, formatter: function () {
+                var r = top[this.points[0].point.index];
+                var avg = S.blocks.map(function (b) {
+                    return '<span class="pg-mono">' + esc(b) + '</span> ' + (r.cnts[b] ? '<b>' + fmt(round(r.sums[b] / r.cnts[b])) + '</b>' : '<span style="color:' + tok('--ink-3') + '">-</span>');
+                }).join(' · ');
+                return '<b>' + esc(r.m) + '</b> · 제품 ' + fmt(r.n) + '호기<br>최다 패턴 ' + fmt(r.std) + '호기 (' + Math.round(r.std / r.n * 100) + '%) · 패턴 ' + r.kinds + '가지'
+                    + '<br><span style="color:' + tok('--ink-3') + '">블럭별 평균 수량</span><br>' + avg;
+            } },
+            plotOptions: { bar: { stacking: 'normal', borderWidth: 0, borderRadius: 0, groupPadding: .1 } },
+            series: [
+                { name: '최다 패턴과 같음', color: tok('--p2'), data: top.map(function (r) { return r.std; }), legendIndex: 0 },
+                { name: '다른 패턴', color: tok('--p3'), data: top.map(function (r) { return r.n - r.std; }), legendIndex: 1 }
+            ].reverse()
+        });
+        $('mgrNote').textContent = '담당자 ' + list.length + '명 · 담당자 정보가 있는 제품 ' + fmt(withMgr) + ' / ' + fmt(S.products.length) + '호기'
+            + (list.length > 15 ? ' · 상위 15명만 표시' : '') + ' · 막대 끝 % = 최다 패턴을 따르는 비율';
+    }
+
+    function renderInsights(pairs, pats) {
+        var items = [], prods = S.products, n = prods.length;
+        var all = prods.filter(function (p) { return S.blocks.every(function (b) { return has(p, b); }); }).length;
+        items.push({ c: '', i: 'Σ', t: '대상 <b>' + fmt(n) + '호기</b> 중 <b>' + fmt(all) + '호기(' + Math.round(all / n * 100) + '%)</b>가 입력한 블럭을 모두 사용합니다.' });
+        if (pats.length) {
+            var p0 = pats[0];
+            items.push({ c: '', i: '#', t: '가장 흔한 수량 조합은 <code>' + esc(p0.k) + '</code> 로 <b>' + fmt(p0.n) + '호기(' + Math.round(p0.n / n * 100) + '%)</b>입니다.'
+                + (pats.length > 1 ? ' 전체 ' + pats.length + '가지 조합이 있습니다.' : '') });
+        }
+        var fixed = pairs.filter(function (s) { return s.pct >= 90 && s.n >= 3; }).sort(function (x, y) { return y.n - x.n; });
+        if (fixed.length) {
+            items.push({ c: 'good', i: '✓', t: '고정 비율 관계: ' + fixed.slice(0, 3).map(function (s) {
+                return '<code>' + esc(s.a) + '</code> : <code>' + esc(s.b) + '</code> = <b>' + esc(s.ratio) + '</b> (' + s.pct + '%)';
+            }).join(', ') + (fixed.length > 3 ? ' 외 ' + (fixed.length - 3) + '쌍' : '') });
+        }
+        var loose = pairs.filter(function (s) { return s.pct < 60 && s.n >= 5; }).sort(function (x, y) { return x.pct - y.pct; });
+        if (loose.length) {
+            var s = loose[0];
+            items.push({ c: 'warn', i: '!', t: '<code>' + esc(s.a) + '</code> ↔ <code>' + esc(s.b) + '</code> 는 비율이 <b>' + s.kinds + '가지</b>로 흩어져 있습니다 (최다 ' + esc(s.ratio) + ' ' + s.pct + '%). 사양에 따라 수량이 달라지는지 확인해 볼 만합니다.' });
+        }
+        var multiBlk = S.blocks.map(function (b) {
+            return { b: b, n: prods.filter(function (p) { var c = p.cells[b]; return c && nzParts(c) > 1; }).length };
+        }).filter(function (x) { return x.n > 0; }).sort(function (x, y) { return y.n - x.n; });
+        if (multiBlk.length) {
+            items.push({ c: 'warn', i: '+', t: '한 블럭에 자재가 2개 이상이라 수량을 합친 경우: ' + multiBlk.slice(0, 3).map(function (x) {
+                return '<code>' + esc(x.b) + '</code> ' + fmt(x.n) + '호기';
+            }).join(', ') + '.' });
+        }
+        var mgr = managerStats(pats).filter(function (r) { return r.n >= 3; });
+        if (mgr.length >= 2) {
+            var byRate = mgr.slice().sort(function (x, y) { return (x.std / x.n) - (y.std / y.n); });
+            var lo = byRate[0], hi = byRate[byRate.length - 1];
+            if (hi.std / hi.n - lo.std / lo.n >= 0.2) {
+                items.push({ c: 'warn', i: '人', t: '기계담당자별 최다 패턴 비율 차이: <b>' + esc(hi.m) + '</b> ' + Math.round(hi.std / hi.n * 100) + '% ↔ <b>'
+                    + esc(lo.m) + '</b> ' + Math.round(lo.std / lo.n * 100) + '% (3호기 이상 담당자 기준).' });
+            }
+        }
+        var none = S.blocks.filter(function (b) { return !prods.some(function (p) { return has(p, b); }); });
+        if (none.length) items.push({ c: 'warn', i: '∅', t: '결과가 없는 블럭: ' + none.map(function (b) { return '<code>' + esc(b) + '</code>'; }).join(', ') });
+        $('insList').innerHTML = items.map(function (x) {
+            return '<li><span class="ico ' + x.c + '" aria-hidden="true">' + x.i + '</span><span class="txt">' + x.t + '</span></li>';
+        }).join('');
+    }
+
+    function fillSelects() {
+        var opts = S.blocks.map(function (b) { return '<option value="' + esc(b) + '">' + esc(b) + '</option>'; }).join('');
+        $('selA').innerHTML = opts; $('selB').innerHTML = opts;
+        /* 기본: 함께 쓰는 제품이 가장 많은 쌍 */
+        var best = allPairs().sort(function (x, y) { return y.n - x.n; })[0];
+        $('selA').value = best ? best.a : S.blocks[0];
+        $('selB').value = best ? best.b : S.blocks[1];
+    }
+
+    function renderAll() {
+        if (!S) return;
+        var pairs = allPairs(), pats = patterns();
+        renderKpis(pairs, pats);
+        renderInsights(pairs, pats);
+        renderBlockChart();
+        renderScatter();
+        renderPairChart(pairs);
+        renderPatternChart(pats);
+        renderDistChart();
+        renderBrandChart();
+        renderManagerChart(pats);
+    }
+
+    /* ───── 이벤트 ───── */
+    $('selA').addEventListener('change', renderScatter);
+    $('selB').addEventListener('change', renderScatter);
+    document.querySelectorAll('.pg-seg button').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            distMode = btn.getAttribute('data-mode');
+            document.querySelectorAll('.pg-seg button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === btn)); });
+            renderDistChart();
+        });
+    });
+
+    (function initTheme() {
+        var dark = localStorage.getItem('theme') !== 'light';
+        document.documentElement.classList.toggle('dark', dark);
+        $('darkModeToggle').checked = dark;
+        $('themeLabel').textContent = dark ? '다크모드' : '라이트모드';
+    })();
+    $('darkModeToggle').addEventListener('change', function () {
+        document.documentElement.classList.toggle('dark', this.checked);
+        localStorage.setItem('theme', this.checked ? 'dark' : 'light');
+        $('themeLabel').textContent = this.checked ? '다크모드' : '라이트모드';
+        renderAll();   // 그래프 색을 새 테마 토큰으로 다시 그림
+    });
+
+    var link = document.querySelector('#sidebar a[href="/dash/searchPartRelation"]');
+    if (link) {
+        document.querySelectorAll('#sidebar .sb-link').forEach(function (a) { a.classList.remove('active'); });
+        link.classList.add('active');
+    }
+
+    /* ───── 시작 ───── */
+    Highcharts.setOptions({ lang: { thousandsSep: ',', decimalPoint: '.', numericSymbols: null } });
+    S = load();
+    if (!S) {
+        $('stateBox').classList.remove('pg-hide');
+        $('ctxMain').innerHTML = '<span class="pg-chip">없음</span>';
+        return;
+    }
+    renderContext();
+    fillSelects();
+    $('pgBody').classList.remove('pg-hide');
+    renderAll();
+    var rt = null;
+    window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { Object.keys(charts).forEach(function (k) { charts[k].reflow(); }); }, 150); });
+})();
+</script>
+</body>
+</html>

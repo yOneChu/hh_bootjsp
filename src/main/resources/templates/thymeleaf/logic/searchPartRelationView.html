@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>블럭 자재 수량관계 분석</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+
+    <script>
+        // 페이지 렌더 전 다크모드/사이드바 상태 적용 (깜빡임 방지) — 기본값: 다크 (searchPartAnalysisV2 와 같은 키 공유)
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+    <script>
+        tailwind.config = { important: true, darkMode: 'class' };
+    </script>
+
+    <style>
+        /* ════════════ 토큰 (gongsaExtract 와 같은 용지/잉크 체계) ════════════
+           클래스 이름은 모두 pr- 접두사 — 사이드바의 Tailwind(important) 유틸리티와 겹치지 않게 */
+        :root {
+            --paper: #F4F5F3; --sheet: #FFFFFF; --ink: #1D1F22; --ink-2: #565B61; --ink-3: #737980;
+            --rule: #D9DCD8; --rule-soft: #ECEEEB; --wash: #F8F9F7; --zebra: #FAFBFA; --hover: #EDF3FB;
+            --focus: #0071E3; --accent: #0071E3; --accent-tint: rgba(0,113,227,.07);
+            --teal: #0E7C86; --t-teal: rgba(14,124,134,.10);
+            --amber: #A86200; --t-amber: rgba(168,98,0,.10);
+            --green: #1E7B3A; --t-green: rgba(30,123,58,.10);
+            --danger: #C42B25; --t-danger: rgba(196,43,37,.07);
+            --frame: #1D1F22;
+            --mono: Consolas, "D2Coding", "SF Mono", Menlo, monospace;
+        }
+        html.dark {
+            --paper: #000000; --sheet: #1C1C1E; --ink: #F2F2F0; --ink-2: #B0B4B8; --ink-3: #8D9297;
+            --rule: #3A3A3C; --rule-soft: #2A2A2C; --wash: #232325; --zebra: #202022; --hover: #1E2833;
+            --focus: #0A84FF; --accent: #0A84FF; --accent-tint: rgba(10,132,255,.10);
+            --teal: #3FC1C9; --t-teal: rgba(63,193,201,.14);
+            --amber: #F0A33A; --t-amber: rgba(240,163,58,.14);
+            --green: #5BD27A; --t-green: rgba(91,210,122,.14);
+            --danger: #FF6B61; --t-danger: rgba(255,107,97,.12);
+            --frame: #4A4A4E;
+        }
+        html.dark select { color-scheme: dark; }
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            margin: 0; font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--paper); color: var(--ink); font-size: 14px; word-break: keep-all; overflow-wrap: anywhere;
+        }
+        h1, h2, h3, p { margin: 0; }
+        button, input, select, textarea { font-family: inherit; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .pr-hide { display: none !important; }
+        .pr-num  { text-align: right !important; font-variant-numeric: tabular-nums; }
+        .pr-mono { font-family: var(--mono); }
+        .pr-muted { color: var(--ink-3); }
+        .pr-zero { color: var(--ink-3); opacity: .55; }
+
+        /* ── 상단 바 ── */
+        .pr-top {
+            position: sticky; top: 0; z-index: 40; height: 58px; display: flex; align-items: center; justify-content: space-between;
+            padding: 0 24px; background: color-mix(in srgb, var(--sheet) 72%, transparent); backdrop-filter: blur(18px);
+            border-bottom: 1px solid var(--rule);
+        }
+        .pr-top-l { display: flex; align-items: center; gap: 12px; }
+        .pr-logo { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+                   background: linear-gradient(135deg, #0071E3, #5856D6); box-shadow: 0 2px 10px rgba(0,113,227,.35); }
+        .pr-top h1 { font-size: 16px; font-weight: 700; letter-spacing: -.01em; line-height: 1; }
+        .pr-top small { display: block; font-size: 11px; color: var(--ink-3); margin-top: 4px; line-height: 1; }
+        .pr-iconbtn { width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); cursor: pointer;
+                      display: inline-flex; align-items: center; justify-content: center; transition: background .15s; }
+        .pr-iconbtn:hover { background: rgba(127,127,127,.12); }
+        .pr-theme-wrap { display: flex; align-items: center; gap: 8px; }
+        .pr-theme-wrap > label:first-child { font-size: 12.5px; font-weight: 500; color: var(--ink-3); cursor: pointer; }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; border-radius: 50%;
+                            background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s; }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        .pr-main { padding: 26px 24px 64px; display: flex; flex-direction: column; gap: 18px; }
+
+        /* ════════════ 표제란 (조건) ════════════ */
+        .pr-tblock { background: var(--sheet); border: 1.5px solid var(--frame); border-radius: 10px; overflow: hidden; }
+        .pr-tb-row { display: grid; }
+        .pr-tb-row + .pr-tb-row { border-top: 1.5px solid var(--frame); }
+        .pr-tb-input { grid-template-columns: minmax(220px, 1fr) minmax(200px, .85fr) minmax(220px, .95fr) minmax(300px, 1.6fr) 200px; }
+        .pr-tb-input > .pr-cell + .pr-cell { border-left: 1px solid var(--rule); }
+        @media (max-width: 1280px) {
+            .pr-tb-input { grid-template-columns: 1fr 1fr; }
+            .pr-tb-input > .pr-cell { border-left: 0 !important; border-top: 1px solid var(--rule); }
+            .pr-tb-input > .pr-cell:first-child { grid-column: 1 / -1; border-top: 0; }
+            .pr-tb-input > .pr-cell.pr-c-blocks, .pr-tb-input > .pr-cell.pr-c-action { grid-column: 1 / -1; }
+        }
+        .pr-cell { padding: 13px 15px 14px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+        .pr-c-title h2 { font-size: 18px; font-weight: 750; letter-spacing: -.02em; line-height: 1.25; }
+        .pr-c-title p { font-size: 12px; color: var(--ink-2); line-height: 1.6; max-width: 38ch; }
+        .pr-c-title .pr-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: auto; font-size: 11.5px; color: var(--ink-3); }
+        .pr-c-title .pr-legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .pr-c-title .pr-legend i { width: 9px; height: 9px; border-radius: 2px; background: var(--c); }
+
+        .pr-label { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
+        .pr-label .pr-code { font-family: var(--mono); font-weight: 500; color: var(--ink-3); margin-left: 4px; font-size: 10.5px; }
+        .pr-label .pr-req { color: var(--danger); margin-left: 3px; }
+        .pr-input, .pr-select, .pr-textarea {
+            width: 100%; height: 36px; padding: 0 10px; box-sizing: border-box;
+            font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink);
+            background: var(--wash); border: 1px solid var(--rule); border-radius: 7px; outline: none;
+            transition: border-color .15s, background .15s, box-shadow .15s;
+        }
+        .pr-select { cursor: pointer; }
+        .pr-select option { background: var(--sheet); color: var(--ink); }
+        .pr-input::placeholder, .pr-textarea::placeholder { color: var(--ink-3); font-weight: 400; }
+        .pr-input:focus, .pr-select:focus, .pr-textarea:focus { border-color: var(--focus); background: var(--sheet); box-shadow: 0 0 0 3px rgba(0,113,227,.18); }
+        .pr-textarea { height: auto; min-height: 96px; padding: 8px 10px; resize: vertical; line-height: 1.6;
+                       font-family: var(--mono); font-size: 13px; text-transform: uppercase; border-left: 3px solid var(--teal); }
+        .pr-textarea[aria-invalid="true"] { border-color: var(--danger); }
+        .dark input[type="search"]::-webkit-search-cancel-button { filter: invert(1) opacity(.55); }
+        .pr-help { font-size: 11px; color: var(--ink-3); margin-top: 6px; line-height: 1.5; }
+
+        .pr-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+        .pr-chips:empty { display: none; }
+        .pr-chip { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 3px 0 9px; border-radius: 6px;
+                   background: var(--t-teal); color: var(--teal); font-family: var(--mono); font-size: 12px; font-weight: 700; }
+        .pr-chip button { border: 0; background: transparent; color: inherit; cursor: pointer; width: 20px; height: 20px; border-radius: 4px; font-size: 14px; line-height: 1; }
+        .pr-chip button:hover { background: var(--t-danger); color: var(--danger); }
+
+        .pr-c-action { justify-content: center; gap: 8px; }
+        .pr-run {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; padding: 0 20px;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 14.5px; font-weight: 700; white-space: nowrap;
+            background: var(--ink); color: var(--sheet); transition: transform .08s, opacity .15s;
+        }
+        .pr-run:hover:not(:disabled) { opacity: .88; }
+        .pr-run:active { transform: scale(.98); }
+        .pr-run:disabled { opacity: .5; cursor: progress; }
+        .pr-run .pr-spin { display: none; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: pr-spin .7s linear infinite; }
+        .pr-run:disabled .pr-spin { display: inline-block; }
+        .pr-run:disabled .pr-ico { display: none; }
+        @keyframes pr-spin { to { transform: rotate(360deg); } }
+        .pr-ghost {
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 11px;
+            border: 1px solid var(--rule); border-radius: 7px; background: transparent; cursor: pointer;
+            font-size: 12px; font-weight: 600; color: var(--ink-2); transition: background .15s, color .15s;
+        }
+        .pr-ghost:hover { background: var(--wash); color: var(--ink); }
+        .pr-kbd { font-size: 10.5px; color: var(--ink-3); text-align: center; }
+        kbd { display: inline-block; padding: 0 5px; border-radius: 4px; border: 1px solid var(--rule); background: var(--wash);
+              color: var(--ink-2); font-family: inherit; font-size: 10.5px; }
+
+        /* 진행 / 안내 행 */
+        .pr-tb-status { padding: 10px 15px; display: flex; flex-direction: column; gap: 8px; background: var(--wash); }
+        .pr-tb-status:has(> .pr-hide:first-child + .pr-hide) { display: none; }
+        .pr-progress { display: flex; align-items: center; gap: 12px; }
+        .pr-progress-bar { flex: 1; max-width: 520px; height: 6px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
+        .pr-progress-bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+        .pr-progress-text { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+        .pr-msg { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+                  background: var(--t-amber); color: var(--amber); box-shadow: inset 3px 0 0 var(--amber); }
+
+        /* ════════════ 집계 띠 ════════════ */
+        .pr-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--sheet);
+                    border: 1.5px solid var(--frame); border-radius: 10px; overflow: hidden; }
+        .pr-stats > .pr-kpi + .pr-kpi { border-left: 1px solid var(--rule); }
+        @media (max-width: 900px) { .pr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .pr-kpi { padding: 12px 16px 13px; min-width: 0; }
+        .pr-kpi > p:first-child { font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+        .pr-kpi .pr-kpi-v { font-size: 26px; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; }
+        .pr-kpi.pr-hero .pr-kpi-v { color: var(--accent); font-size: 30px; }
+        .pr-kpi .pr-kpi-s { font-size: 11px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pr-criteria { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-2); padding: 7px 10px 7px 16px;
+                       background: var(--wash); border-top: 1px solid var(--rule); grid-column: 1 / -1; }
+        .pr-graph-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 7px;
+                        cursor: pointer; font-size: 12px; font-weight: 700; border: 0; background: var(--ink); color: var(--sheet); transition: opacity .15s; }
+        .pr-graph-btn:hover:not(:disabled) { opacity: .88; }
+        .pr-graph-btn:disabled { opacity: .45; cursor: progress; }
+        .pr-criteria b { font-weight: 600; color: var(--ink-3); margin-right: 6px; }
+
+        /* ════════════ 결과 시트 ════════════ */
+        .pr-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+        @media (max-width: 1280px) { .pr-grid2 { grid-template-columns: minmax(0, 1fr); } }
+        .pr-sheet { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+        .pr-sheet-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 11px 15px; border-bottom: 1px solid var(--rule); }
+        .pr-sheet-head h3 { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; }
+        .pr-sheet-head h3 .pr-no { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px;
+                                   background: var(--ink); color: var(--sheet); font-size: 11px; font-weight: 800; }
+        .pr-sheet-head .pr-note { font-size: 12px; color: var(--ink-3); }
+        .pr-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 15px; border-bottom: 1px solid var(--rule); background: var(--wash); }
+        .pr-toolbar .pr-input { width: 260px; height: 32px; font-size: 12.5px; font-weight: 500; background: var(--sheet); }
+        .pr-check { display: inline-flex; align-items: center; gap: 6px; height: 32px; font-size: 12px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+        .pr-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+        .pr-tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 7px; cursor: pointer;
+                   font-size: 12px; font-weight: 600; border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+        .pr-tool:hover { opacity: .9; }
+        .pr-filterchip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 3px 0 10px; border-radius: 6px;
+                         background: var(--accent-tint); color: var(--accent); font-size: 12px; font-weight: 700; box-shadow: inset 2px 0 0 var(--accent); }
+        .pr-filterchip button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 14px; width: 20px; height: 20px; border-radius: 4px; }
+        .pr-filterchip button:hover { background: var(--accent-tint); }
+
+        .pr-tablewrap { overflow: auto; max-height: 560px; overscroll-behavior: contain; }
+        .pr-tablewrap::-webkit-scrollbar { width: 10px; height: 10px; }
+        .pr-tablewrap::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 8px; border: 2px solid var(--sheet); }
+        .pr-tablewrap::-webkit-scrollbar-corner { background: transparent; }
+        table.pr-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .pr-table th { position: sticky; top: 0; z-index: 2; text-align: left; padding: 9px 12px; background: var(--sheet);
+                       border-bottom: 1px solid var(--frame); font-size: 11.5px; font-weight: 700; color: var(--ink-2); }
+        .pr-table th.pr-sort { cursor: pointer; user-select: none; }
+        .pr-table th.pr-sort:hover { color: var(--ink); background: var(--wash); }
+        .pr-table th[aria-sort="ascending"], .pr-table th[aria-sort="descending"] { color: var(--accent); }
+        .pr-table td { padding: 8px 12px; color: var(--ink); background: var(--sheet); border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+        .pr-table tbody tr:nth-child(even) td { background: var(--zebra); }
+        .pr-table tbody tr:hover td { background: var(--hover); }
+        .pr-table tbody tr:last-child td { border-bottom: 0; }
+        .pr-table td b { font-weight: 700; }
+
+        .pr-multi { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 4px;
+                    background: var(--t-amber); color: var(--amber); font-size: 10.5px; font-weight: 700; vertical-align: 1px; }
+        .pr-bar { position: relative; height: 6px; min-width: 90px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
+        .pr-bar span { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
+        .pr-pattern-row { cursor: pointer; }
+        .pr-pattern-row.pr-active td { background: var(--accent-tint) !important; }
+        .pr-pattern-row.pr-active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+        .pr-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+        .pr-tag.pr-good { background: var(--t-green); color: var(--green); }
+        .pr-tag.pr-mid  { background: var(--t-amber); color: var(--amber); }
+        .pr-tag.pr-low  { background: var(--rule-soft); color: var(--ink-3); }
+        .pr-empty { padding: 32px; text-align: center; color: var(--ink-3); font-size: 13px; }
+        .pr-foot-note { font-size: 11.5px; color: var(--ink-3); padding: 8px 15px; border-top: 1px solid var(--rule-soft); }
+        .pr-foot-note:empty { display: none; }
+
+        /* 도움말 */
+        details.pr-help-box { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; }
+        details.pr-help-box > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 10px 15px;
+                                        font-size: 13px; font-weight: 700; }
+        details.pr-help-box > summary::-webkit-details-marker { display: none; }
+        details.pr-help-box > summary .pr-chev { margin-left: auto; color: var(--ink-3); transition: transform .2s; }
+        details.pr-help-box[open] > summary { border-bottom: 1px solid var(--rule-soft); }
+        details.pr-help-box[open] > summary .pr-chev { transform: rotate(90deg); }
+        .pr-help-list { margin: 0; padding: 10px 15px 14px 34px; font-size: 12.5px; line-height: 1.85; color: var(--ink-2); }
+        .pr-help-list b { color: var(--ink); }
+
+        @keyframes pr-reveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+        #prResult:not(.pr-hide) { animation: pr-reveal .35s ease-out both; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+        }
+    </style>
+</head>
+<body>
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+<div id="appContent">
+
+<header class="pr-top">
+    <div class="pr-top-l">
+        <button type="button" id="sbToggle" class="pr-iconbtn" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기" style="margin-left:-8px;">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+        <div class="pr-logo" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4a3 3 0 0 1 3 3V14"/></svg>
+        </div>
+        <div>
+            <h1>블럭 자재 수량관계 분석</h1>
+            <small>Logic Design Intelligence Platform</small>
+        </div>
+    </div>
+    <div class="pr-theme-wrap">
+        <label for="darkModeToggle" id="themeLabel">다크모드</label>
+        <label class="ios-switch">
+            <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+            <span class="track"></span><span class="knob"></span>
+        </label>
+    </div>
+</header>
+
+<main class="pr-main">
+
+    <!-- ═══════════ 표제란 : 조건 ═══════════ -->
+    <section class="pr-tblock" aria-label="분석 조건">
+        <div class="pr-tb-row pr-tb-input">
+            <div class="pr-cell pr-c-title">
+                <h2>블럭 자재 수량관계</h2>
+                <p>여러 블럭번호를 넣으면 제품마다 각 블럭의 자재 수량을 모아, 블럭 사이의 수량 비율과 패턴을 보여줍니다.</p>
+                <div class="pr-legend">
+                    <span><i style="--c: var(--teal);"></i>블럭</span>
+                    <span><i style="--c: var(--amber);"></i>2자재 이상 합산</span>
+                    <span><i style="--c: var(--green);"></i>고정 비율</span>
+                </div>
+            </div>
+
+            <div class="pr-cell">
+                <div>
+                    <label class="pr-label" for="prYear">년도 <span class="pr-code">수정일 기준</span></label>
+                    <select id="prYear" class="pr-select"></select>
+                </div>
+                <div>
+                    <label class="pr-label" for="prStatus">제품 상태</label>
+                    <select id="prStatus" class="pr-select">
+                        <option value="">전체</option>
+                        <option value="RLS" selected>릴리즈</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="pr-cell">
+                <div>
+                    <label class="pr-label" for="prBrand">브랜드<span class="pr-code">EL_ABRAND</span></label>
+                    <input type="search" id="prBrand" class="pr-input pr-upper" list="prBrandList" placeholder="전체" autocomplete="off" spellcheck="false" aria-describedby="prCodeHelp">
+                    <datalist id="prBrandList"></datalist>
+                </div>
+                <div>
+                    <label class="pr-label" for="prAtyp">기종<span class="pr-code">EL_ATYP</span></label>
+                    <input type="search" id="prAtyp" class="pr-input pr-upper" list="prAtypList" placeholder="전체" autocomplete="off" spellcheck="false" aria-describedby="prCodeHelp">
+                    <datalist id="prAtypList"></datalist>
+                    <p class="pr-help" id="prCodeHelp">목록 선택 또는 코드 직접 입력 · 끝에 <b>*</b> 면 Like</p>
+                </div>
+            </div>
+
+            <div class="pr-cell pr-c-blocks">
+                <div>
+                    <label class="pr-label" for="prBlocks">블럭번호<span class="pr-req" aria-hidden="true">*</span><span class="pr-code">2개 이상</span></label>
+                    <textarea id="prBlocks" class="pr-textarea" spellcheck="false" aria-describedby="prBlocksHelp"
+                              placeholder="예)&#10;HB1234A&#10;HB5678B, HB9012C"></textarea>
+                    <p class="pr-help" id="prBlocksHelp">줄바꿈 · 쉼표 · 공백으로 구분 · 엑셀 한 열 붙여넣기 가능 · 중복은 하나만 남김</p>
+                </div>
+                <div class="pr-chips" id="prChips" aria-live="polite"></div>
+            </div>
+
+            <div class="pr-cell pr-c-action">
+                <button type="button" class="pr-run" id="prSearch">
+                    <svg class="pr-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                    <span class="pr-spin" aria-hidden="true"></span>
+                    분석
+                </button>
+                <button type="button" class="pr-ghost" id="prReset">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                    초기화
+                </button>
+                <p class="pr-kbd"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 로 분석</p>
+            </div>
+        </div>
+
+        <div class="pr-tb-row pr-tb-status">
+            <div class="pr-progress pr-hide" id="prProgress">
+                <div class="pr-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="블럭 조회 진행률" id="prProgressBar"><span></span></div>
+                <p class="pr-progress-text" id="prProgressText" role="status" aria-live="polite"></p>
+            </div>
+            <p class="pr-msg pr-hide" id="prMsg" role="alert"></p>
+        </div>
+    </section>
+
+    <details class="pr-help-box">
+        <summary>
+            도움말 · 결과 읽는 법
+            <svg class="pr-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </summary>
+        <ul class="pr-help-list">
+            <li>한 블럭에 자재가 2개 이상이면 그 제품의 블럭 수량은 <b>자재 수량을 합친 값</b>입니다. 표에 <b>N자재</b> 표시가 붙고, 셀에 마우스를 올리면 자재별 수량이 보입니다.</li>
+            <li><b>블럭 쌍 관계</b> — 두 블럭을 함께 쓰는 제품에서 가장 많이 나온 수량 비율과, 그 비율을 따르는 제품의 비율(일관성)입니다. 90% 이상이면 <b>고정</b>.</li>
+            <li><b>수량 패턴</b> — 블럭별 수량 조합이 같은 제품끼리 묶은 결과입니다. 행을 누르면 제품별 상세가 그 패턴으로 걸러집니다.</li>
+            <li>선택한 <b>년도(제품 수정일 기준)</b> · 제품 상태 · 브랜드 · 기종 범위만 분석합니다. TEST, Q호기는 제외됩니다.</li>
+            <li>블럭마다 <b>제품-자재 Analytics</b> 조회를 한 번씩 호출하므로, 블럭이 많으면 시간이 걸립니다.</li>
+        </ul>
+    </details>
+
+    <div id="prResult" class="pr-hide" style="display:flex; flex-direction:column; gap:18px;">
+        <!-- ═══════════ 집계 띠 ═══════════ -->
+        <section class="pr-stats" aria-label="요약">
+            <div class="pr-kpi pr-hero"><p>모든 블럭 사용 제품</p><p class="pr-kpi-v" id="kAll">-</p><p class="pr-kpi-s" id="kAllSub"></p></div>
+            <div class="pr-kpi"><p>대상 제품</p><p class="pr-kpi-v" id="kProducts">-</p><p class="pr-kpi-s">블럭 중 하나라도 사용</p></div>
+            <div class="pr-kpi"><p>분석 블럭</p><p class="pr-kpi-v" id="kBlocks">-</p><p class="pr-kpi-s" id="kBlocksSub"></p></div>
+            <div class="pr-kpi"><p>수량 패턴</p><p class="pr-kpi-v" id="kPatterns">-</p><p class="pr-kpi-s" id="kPatternsSub"></p></div>
+            <div class="pr-criteria">
+                <b>조회 조건</b><span id="prSummaryNote"></span>
+                <button type="button" class="pr-graph-btn" id="prGraph" title="분석 결과를 새 탭에서 그래프로 분석">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>
+                    <span class="pr-graph-label">그래프 분석</span>
+                </button>
+            </div>
+        </section>
+
+        <div class="pr-grid2">
+            <section class="pr-sheet">
+                <div class="pr-sheet-head"><h3><span class="pr-no">1</span>블럭별 요약</h3><span class="pr-note">제품당 수량 = 같은 블럭 자재 수량의 합</span></div>
+                <div class="pr-tablewrap" style="max-height:380px;">
+                    <table class="pr-table">
+                        <thead><tr>
+                            <th>블럭번호</th><th class="pr-num">사용 제품</th><th class="pr-num">자재 종류</th>
+                            <th class="pr-num">2자재 이상</th><th class="pr-num">최소</th><th class="pr-num">최대</th><th class="pr-num">평균</th><th>주요 수량 (제품 수)</th>
+                        </tr></thead>
+                        <tbody id="prBlockBody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="pr-sheet">
+                <div class="pr-sheet-head"><h3><span class="pr-no">2</span>블럭 쌍 관계</h3><span class="pr-note">함께 쓰는 제품 기준 · 비율 = A : B</span></div>
+                <div class="pr-tablewrap" style="max-height:380px;">
+                    <table class="pr-table">
+                        <thead><tr>
+                            <th>블럭 A</th><th>블럭 B</th><th class="pr-num">함께 사용</th><th>가장 많은 비율</th><th class="pr-num">일관성</th><th>다른 비율</th>
+                        </tr></thead>
+                        <tbody id="prPairBody"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <section class="pr-sheet">
+            <div class="pr-sheet-head"><h3><span class="pr-no">3</span>수량 패턴</h3><span class="pr-note">블럭별 수량 조합이 같은 제품 묶음 · 행을 누르면 제품 상세가 걸러집니다 · 0 = 그 블럭 미사용</span></div>
+            <div class="pr-tablewrap" style="max-height:440px;">
+                <table class="pr-table">
+                    <thead id="prPatternHead"></thead>
+                    <tbody id="prPatternBody"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="pr-sheet">
+            <div class="pr-sheet-head"><h3><span class="pr-no">4</span>제품별 상세</h3><span class="pr-note" id="prDetailNote"></span></div>
+            <div class="pr-toolbar">
+                <input type="search" id="prFilter" class="pr-input" placeholder="호기 · 브랜드 · 기종 · 담당자 검색" aria-label="제품 상세 검색">
+                <label class="pr-check"><input type="checkbox" id="prOnlyAll"> 모든 블럭 사용 제품만</label>
+                <span id="prPatternFilter"></span>
+                <span style="flex:1;"></span>
+                <button type="button" class="pr-tool" id="prCsv">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+                    CSV 다운로드
+                </button>
+            </div>
+            <div class="pr-tablewrap">
+                <table class="pr-table">
+                    <thead id="prDetailHead"></thead>
+                    <tbody id="prDetailBody"></tbody>
+                </table>
+            </div>
+            <p class="pr-foot-note" id="prDetailMore"></p>
+        </section>
+    </div>
+</main>
+</div><!-- /#appContent -->
+
+<script>
+(function () {
+    'use strict';
+
+    const API_URL = '/dash/searchMissPartofProduct';   // 제품-자재 Analytics 와 같은 조회 API (수정 없이 재사용)
+    const CONCURRENCY = 3;                              // 동시에 보낼 블럭 조회 수
+    const DETAIL_LIMIT = 1000;                          // 상세 표 최대 렌더 행 수
+    const STORE_KEY = 'partRelation.lastCond';
+
+    const $id = (id) => document.getElementById(id);
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const fmt = (n) => {
+        if (n == null || isNaN(n)) return '-';
+        return Number.isInteger(n) ? n.toLocaleString('ko-KR') : (Math.round(n * 100) / 100).toLocaleString('ko-KR');
+    };
+
+    /* 결과 상태 */
+    let state = { blocks: [], products: [], patterns: [], patternFilter: null, sortKey: 'productNo', sortDir: 1 };
+    let busy = false;
+
+    /* ───── 입력 ───── */
+    (function initYear() {
+        const sel = $id('prYear');
+        const now = new Date().getFullYear();
+        for (let y = now; y >= 2020; y--) sel.add(new Option(String(y), String(y)));
+    })();
+
+    function parseBlocks() {
+        const raw = ($id('prBlocks').value || '').toUpperCase();
+        const seen = new Set();
+        return raw.split(/[\s,;]+/).map((s) => s.trim()).filter((s) => s && !seen.has(s) && seen.add(s));
+    }
+
+    function renderChips() {
+        const blocks = parseBlocks();
+        $id('prChips').innerHTML = blocks.map((b) =>
+            '<span class="pr-chip">' + esc(b) + '<button type="button" data-rm="' + esc(b) + '" aria-label="' + esc(b) + ' 제거">×</button></span>'
+        ).join('');
+    }
+
+    $id('prBlocks').addEventListener('input', function () {
+        const pos = this.selectionStart;
+        const up = this.value.toUpperCase();
+        if (up !== this.value) { this.value = up; this.setSelectionRange(pos, pos); }
+        renderChips();
+    });
+    $id('prChips').addEventListener('click', function (e) {
+        const btn = e.target.closest('button[data-rm]');
+        if (!btn) return;
+        const rm = btn.getAttribute('data-rm');
+        $id('prBlocks').value = parseBlocks().filter((b) => b !== rm).join('\n');
+        renderChips();
+    });
+
+    function showMsg(text) {
+        const el = $id('prMsg');
+        el.textContent = text || '';
+        el.classList.toggle('pr-hide', !text);
+    }
+
+    function setProgress(done, total, label) {
+        const pct = total ? Math.round(done / total * 100) : 0;
+        $id('prProgress').classList.remove('pr-hide');
+        $id('prProgressBar').setAttribute('aria-valuenow', String(pct));
+        $id('prProgressBar').firstElementChild.style.width = pct + '%';
+        $id('prProgressText').textContent = label || (done + ' / ' + total + ' 블럭 조회 완료');
+    }
+
+    /* ───── 조회 ───── */
+    /* 브랜드 · 기종 코드 목록 (searchPartAnalysisV2 와 같은 /dash/findCodeList 사용) */
+    function loadCodeList(typeName, listId) {
+        fetch('/dash/findCodeList', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: new URLSearchParams({ typeName: typeName })
+        }).then((res) => (res.ok ? res.json() : []))
+          .then((data) => {
+              $id(listId).innerHTML = (data || []).map((d) =>
+                  '<option value="' + esc(d.code) + '">' + esc(d.code) + ' → (' + esc(d.name) + ')</option>').join('');
+          })
+          .catch((err) => console.error('코드 목록 조회 실패', typeName, err));
+    }
+    loadCodeList('EL_ABRAND', 'prBrandList');
+    loadCodeList('EL_ATYP', 'prAtypList');
+
+    document.querySelectorAll('.pr-upper').forEach((el) => el.addEventListener('input', function () {
+        const pos = this.selectionStart;
+        const up = this.value.toUpperCase();
+        if (up !== this.value) { this.value = up; this.setSelectionRange(pos, pos); }
+    }));
+
+    function codeVal(id) { return ($id(id).value || '').trim().toUpperCase() || '-'; }
+
+    function fetchBlock(blockNo, year, status, brand, atyp) {
+        const body = new URLSearchParams({
+            partNo: '', year: year, blockNo: blockNo, cmt: '', status: status, spec: '',
+            brand: brand, EL_ASPSCD: '-', EL_ATYP: atyp, EL_ETHRU: '', EL_COB: '',
+            EL_ZFDA: '', EL_ZFDA_TYPE: '=', EL_ZFDC: '', EL_ZFDC_TYPE: '=', EL_BWALLT: '', kvConditions: '[]'
+        });
+        return fetch(API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: body
+        }).then((res) => {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+        });
+    }
+
+    async function runSearch() {
+        if (busy) return;
+        const blocks = parseBlocks();
+        if (blocks.length < 2) {
+            showMsg('블럭번호를 2개 이상 입력하세요. 수량 관계는 블럭 2개 이상을 비교해야 볼 수 있습니다.');
+            $id('prBlocks').setAttribute('aria-invalid', 'true');
+            $id('prBlocks').focus();
+            return;
+        }
+        $id('prBlocks').removeAttribute('aria-invalid');
+        showMsg('');
+        const year = $id('prYear').value;
+        const status = $id('prStatus').value;
+        const brand = codeVal('prBrand');
+        const atyp = codeVal('prAtyp');
+        try { localStorage.setItem(STORE_KEY, JSON.stringify({ year: year, status: status, brand: brand, atyp: atyp, blocks: blocks })); } catch (e) { /* 무시 */ }
+
+        busy = true;
+        $id('prSearch').disabled = true;
+        const started = performance.now();
+        let done = 0;
+        const results = {};
+        const failed = [];
+        setProgress(0, blocks.length);
+
+        const queue = blocks.slice();
+        async function worker() {
+            while (queue.length) {
+                const b = queue.shift();
+                try {
+                    const data = await fetchBlock(b, year, status, brand, atyp);
+                    results[b] = Array.isArray(data) ? data : [];
+                } catch (err) {
+                    console.error('블럭 조회 실패', b, err);
+                    failed.push(b + ' (' + err.message + ')');
+                    results[b] = [];
+                }
+                done++;
+                setProgress(done, blocks.length);
+            }
+        }
+        const workers = [];
+        for (let i = 0; i < Math.min(CONCURRENCY, blocks.length); i++) workers.push(worker());
+        await Promise.all(workers);
+
+        const sec = ((performance.now() - started) / 1000).toFixed(1);
+        setProgress(blocks.length, blocks.length, blocks.length + '개 블럭 조회 완료 · ' + sec + '초');
+        busy = false;
+        $id('prSearch').disabled = false;
+
+        const notFound = blocks.filter((b) => results[b].length === 0 && !failed.some((f) => f.indexOf(b + ' ') === 0));
+        const msgs = [];
+        if (failed.length) msgs.push('조회 실패: ' + failed.join(', '));
+        if (notFound.length) msgs.push('결과 없는 블럭: ' + notFound.join(', '));
+        showMsg(msgs.join(' · '));
+
+        analyze(blocks, results, year, status, brand, atyp);
+        loadManagers();
+    }
+
+    /* 기계담당자 (ELV_INFO$VF.MANAGER_M) — 전용 API 로 따로 받아 제품별 상세에만 채운다 */
+    let managerReq = 0;
+    function loadManagers() {
+        const prods = state.products;
+        if (!prods.length) return;
+        const reqId = ++managerReq;
+        prods.forEach((p) => { p.managerM = null; });     // null = 불러오는 중
+        setGraphBtnLoading(true);
+        const body = new URLSearchParams();
+        Array.from(new Set(prods.map((p) => p.productNo).filter(Boolean))).forEach((no) => body.append('productNos', no));
+        fetch('/dash/searchPartRelation/managers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: body
+        }).then((res) => (res.ok ? res.json() : {}))
+          .catch((err) => { console.error('기계담당자 조회 실패', err); return {}; })
+          .then((map) => {
+              if (reqId !== managerReq || state.products !== prods) return;   // 그사이 다시 분석했으면 버림
+              prods.forEach((p) => { p.managerM = (map && map[p.productNo]) || ''; });
+              renderDetail();
+              setGraphBtnLoading(false);
+          });
+    }
+
+    /* 담당자를 불러오는 동안 그래프 분석 버튼을 막는다 (담당자 없는 데이터가 넘어가지 않게) */
+    function setGraphBtnLoading(loading) {
+        const btn = $id('prGraph');
+        btn.disabled = loading;
+        btn.setAttribute('aria-busy', String(loading));
+        btn.title = loading ? '기계담당자를 불러오는 중입니다. 잠시 후 눌러 주세요.' : '분석 결과를 새 탭에서 그래프로 분석';
+        btn.querySelector('.pr-graph-label').textContent = loading ? '담당자 불러오는 중…' : '그래프 분석';
+    }
+
+    /* ───── 집계 ───── */
+    function toNum(v) {
+        const n = parseFloat(String(v == null ? '' : v).replace(/,/g, ''));
+        return isNaN(n) ? 0 : n;
+    }
+
+    function analyze(blocks, results, year, status, brand, atyp) {
+        const prodMap = new Map();
+        blocks.forEach((b) => {
+            results[b].forEach((d) => {
+                const key = (d.productNo || '') + '|' + (d.productVersion || '');
+                let p = prodMap.get(key);
+                if (!p) {
+                    p = { key: key, productNo: d.productNo || '', productVersion: d.productVersion || '',
+                          brand: d.brand || '', gisong: d.gisong || '', aspscd: d.aspscd || '', cells: {} };
+                    prodMap.set(key, p);
+                }
+                /* 첫 행에 브랜드 · 기종 · 생산거점이 비어 있으면 같은 제품의 다른 행 값으로 채움 */
+                if (!p.brand && d.brand) p.brand = d.brand;
+                if (!p.gisong && d.gisong) p.gisong = d.gisong;
+                if (!p.aspscd && d.aspscd) p.aspscd = d.aspscd;
+                let c = p.cells[b];
+                if (!c) { c = p.cells[b] = { qty: 0, parts: new Map() }; }
+                const q = toNum(d.qty);
+                c.qty += q;                                   // 같은 블럭의 자재 수량은 합산
+                const pn = d.partNo || '(자재번호 없음)';
+                const prev = c.parts.get(pn);
+                c.parts.set(pn, { name: d.partName || (prev ? prev.name : ''), qty: (prev ? prev.qty : 0) + q });
+            });
+        });
+
+        const products = Array.from(prodMap.values());
+        products.forEach((p) => {
+            p.used = blocks.filter((b) => p.cells[b]).length;
+            p.all = p.used === blocks.length;
+            p.pattern = blocks.map((b) => (p.cells[b] ? round(p.cells[b].qty) : 0)).join(' / ');
+        });
+
+        /* 패턴 */
+        const patMap = new Map();
+        products.forEach((p) => {
+            let pt = patMap.get(p.pattern);
+            if (!pt) { pt = { key: p.pattern, values: blocks.map((b) => (p.cells[b] ? round(p.cells[b].qty) : 0)), count: 0, brands: new Map(), gisongs: new Map() }; patMap.set(p.pattern, pt); }
+            pt.count++;
+            if (p.brand) pt.brands.set(p.brand, (pt.brands.get(p.brand) || 0) + 1);
+            if (p.gisong) pt.gisongs.set(p.gisong, (pt.gisongs.get(p.gisong) || 0) + 1);
+        });
+        const patterns = Array.from(patMap.values()).sort((a, b) => b.count - a.count);
+
+        state = { blocks: blocks, products: products, patterns: patterns, patternFilter: null, sortKey: 'productNo', sortDir: 1 };
+
+        $id('prResult').classList.toggle('pr-hide', products.length === 0);
+        if (!products.length) {
+            showMsg(($id('prMsg').textContent ? $id('prMsg').textContent + ' · ' : '') + '입력한 블럭을 사용하는 제품이 없습니다. 년도 · 제품 상태 · 브랜드 · 기종 · 블럭번호를 확인하세요.');
+            return;
+        }
+        $id('prSummaryNote').textContent = year + '년 · ' + (status ? '릴리즈' : '전체 상태')
+            + (brand !== '-' ? ' · 브랜드 ' + brand : '') + (atyp !== '-' ? ' · 기종 ' + atyp : '');
+        renderKpis();
+        renderBlockSummary();
+        renderPairs();
+        renderPatterns();
+        renderDetail();
+    }
+
+    function round(n) { return Math.round(n * 1000) / 1000; }
+
+    function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { const t = b; b = a % b; a = t; } return a; }
+    function ratioText(a, b) {
+        if (Number.isInteger(a) && Number.isInteger(b) && a > 0 && b > 0) {
+            const g = gcd(a, b);
+            return (a / g) + ' : ' + (b / g);
+        }
+        return '1 : ' + fmt(b / a);
+    }
+
+    /* ───── 렌더 ───── */
+    function renderKpis() {
+        const { blocks, products, patterns } = state;
+        const all = products.filter((p) => p.all).length;
+        const foundBlocks = blocks.filter((b) => products.some((p) => p.cells[b])).length;
+        $id('kBlocks').textContent = fmt(blocks.length);
+        $id('kBlocksSub').textContent = '결과 있음 ' + foundBlocks + '개';
+        $id('kProducts').textContent = fmt(products.length);
+        $id('kAll').textContent = fmt(all);
+        $id('kAllSub').textContent = '전체 제품의 ' + (products.length ? Math.round(all / products.length * 100) : 0) + '%';
+        $id('kPatterns').textContent = fmt(patterns.length);
+        $id('kPatternsSub').textContent = patterns.length
+            ? '가장 많은 패턴 ' + Math.round(patterns[0].count / products.length * 100) + '%'
+            : '';
+    }
+
+    function renderBlockSummary() {
+        const { blocks, products } = state;
+        const rows = blocks.map((b) => {
+            const cells = products.filter((p) => p.cells[b]).map((p) => p.cells[b]);
+            if (!cells.length) {
+                return '<tr><td class="pr-mono">' + esc(b) + '</td><td class="pr-num pr-zero">0</td><td colspan="6" class="pr-muted">결과 없음</td></tr>';
+            }
+            const qtys = cells.map((c) => c.qty);
+            const partSet = new Set();
+            cells.forEach((c) => c.parts.forEach((v, k) => partSet.add(k)));
+            /* 수량 0 이 아닌 자재가 2개 이상인 제품만 (제품별 상세 'N자재' 와 같은 기준) */
+            const multi = cells.filter((c) => Array.from(c.parts.values()).filter((v) => round(v.qty) !== 0).length > 1).length;
+            const freq = new Map();
+            qtys.forEach((q) => { const k = round(q); freq.set(k, (freq.get(k) || 0) + 1); });
+            const top = Array.from(freq.entries()).sort((x, y) => y[1] - x[1]).slice(0, 3)
+                .map((e) => '<b>' + fmt(e[0]) + '</b><span class="pr-muted"> (' + e[1] + ')</span>').join(', ');
+            const sum = qtys.reduce((s, q) => s + q, 0);
+            return '<tr><td class="pr-mono">' + esc(b) + '</td>'
+                + '<td class="pr-num">' + fmt(cells.length) + '</td>'
+                + '<td class="pr-num" title="' + esc(Array.from(partSet).join(', ')) + '">' + fmt(partSet.size) + '</td>'
+                + '<td class="pr-num">' + (multi ? '<span class="pr-multi">' + fmt(multi) + '</span>' : '<span class="pr-zero">0</span>') + '</td>'
+                + '<td class="pr-num">' + fmt(Math.min.apply(null, qtys)) + '</td>'
+                + '<td class="pr-num">' + fmt(Math.max.apply(null, qtys)) + '</td>'
+                + '<td class="pr-num">' + fmt(sum / qtys.length) + '</td>'
+                + '<td>' + top + '</td></tr>';
+        });
+        $id('prBlockBody').innerHTML = rows.join('');
+    }
+
+    function renderPairs() {
+        const { blocks, products } = state;
+        const rows = [];
+        for (let i = 0; i < blocks.length; i++) {
+            for (let j = i + 1; j < blocks.length; j++) {
+                const a = blocks[i], b = blocks[j];
+                const both = products.filter((p) => p.cells[a] && p.cells[b] && p.cells[a].qty > 0 && p.cells[b].qty > 0);
+                if (!both.length) {
+                    rows.push('<tr><td class="pr-mono">' + esc(a) + '</td><td class="pr-mono">' + esc(b) + '</td><td class="pr-num pr-zero">0</td><td colspan="3" class="pr-muted">함께 쓰는 제품 없음</td></tr>');
+                    continue;
+                }
+                const freq = new Map();
+                both.forEach((p) => { const k = ratioText(round(p.cells[a].qty), round(p.cells[b].qty)); freq.set(k, (freq.get(k) || 0) + 1); });
+                const sorted = Array.from(freq.entries()).sort((x, y) => y[1] - x[1]);
+                const pct = Math.round(sorted[0][1] / both.length * 100);
+                const cls = pct >= 90 ? 'pr-good' : pct >= 60 ? 'pr-mid' : 'pr-low';
+                const label = pct >= 90 ? '고정' : pct >= 60 ? '대체로' : '불규칙';
+                const others = sorted.slice(1, 4).map((e) => esc(e[0]) + '<span class="pr-muted"> (' + e[1] + ')</span>').join(', ')
+                    + (sorted.length > 4 ? '<span class="pr-muted"> 외 ' + (sorted.length - 4) + '</span>' : '');
+                rows.push({ pct: pct, html: '<tr><td class="pr-mono">' + esc(a) + '</td><td class="pr-mono">' + esc(b) + '</td>'
+                    + '<td class="pr-num">' + fmt(both.length) + '</td>'
+                    + '<td><b class="pr-mono">' + esc(sorted[0][0]) + '</b></td>'
+                    + '<td class="pr-num"><span class="pr-tag ' + cls + '">' + label + ' ' + pct + '%</span></td>'
+                    + '<td>' + (others || '<span class="pr-muted">-</span>') + '</td></tr>' });
+            }
+        }
+        const html = rows.filter((r) => typeof r !== 'string').sort((x, y) => y.pct - x.pct).map((r) => r.html)
+            .concat(rows.filter((r) => typeof r === 'string'));
+        $id('prPairBody').innerHTML = html.join('');
+    }
+
+    function renderPatterns() {
+        const { blocks, products, patterns, patternFilter } = state;
+        $id('prPatternHead').innerHTML = '<tr><th class="pr-num">#</th>'
+            + blocks.map((b) => '<th class="pr-num pr-mono">' + esc(b) + '</th>').join('')
+            + '<th class="pr-num">제품 수</th><th>비중</th><th>주요 브랜드</th><th>주요 기종</th></tr>';
+        const max = patterns.length ? patterns[0].count : 1;
+        $id('prPatternBody').innerHTML = patterns.map((pt, i) => {
+            const pct = products.length ? pt.count / products.length * 100 : 0;
+            const brands = Array.from(pt.brands.entries()).sort((x, y) => y[1] - x[1]).slice(0, 3)
+                .map((e) => esc(e[0]) + '<span class="pr-muted"> (' + e[1] + ')</span>').join(', ');
+            const gisongs = Array.from(pt.gisongs.entries()).sort((x, y) => y[1] - x[1]).slice(0, 3)
+                .map((e) => esc(e[0]) + '<span class="pr-muted"> (' + e[1] + ')</span>').join(', ');
+            return '<tr class="pr-pattern-row' + (patternFilter === pt.key ? ' pr-active' : '') + '" data-pattern="' + esc(pt.key) + '" tabindex="0"'
+                + ' aria-label="패턴 ' + (i + 1) + ' 로 제품 상세 거르기">'
+                + '<td class="pr-num pr-muted">' + (i + 1) + '</td>'
+                + pt.values.map((v) => '<td class="pr-num' + (v === 0 ? ' pr-zero' : '') + '">' + fmt(v) + '</td>').join('')
+                + '<td class="pr-num"><b>' + fmt(pt.count) + '</b></td>'
+                + '<td><div style="display:flex; align-items:center; gap:8px;"><div class="pr-bar"><span style="width:' + (pt.count / max * 100) + '%"></span></div>'
+                + '<span class="pr-muted" style="font-size:12px;">' + pct.toFixed(1) + '%</span></div></td>'
+                + '<td>' + (brands || '<span class="pr-muted">-</span>') + '</td>'
+                + '<td>' + (gisongs || '<span class="pr-muted">-</span>') + '</td></tr>';
+        }).join('');
+    }
+
+    function filteredProducts() {
+        const { products, patternFilter, sortKey, sortDir } = state;
+        const q = ($id('prFilter').value || '').trim().toUpperCase();
+        const onlyAll = $id('prOnlyAll').checked;
+        const list = products.filter((p) => {
+            if (patternFilter !== null && p.pattern !== patternFilter) return false;
+            if (onlyAll && !p.all) return false;
+            if (q && (p.productNo + ' ' + p.brand + ' ' + p.gisong + ' ' + p.aspscd + ' ' + (p.managerM || '')).toUpperCase().indexOf(q) < 0) return false;
+            return true;
+        });
+        const val = (p) => {
+            if (sortKey.indexOf('blk:') === 0) { const c = p.cells[sortKey.slice(4)]; return c ? c.qty : -1; }
+            return p[sortKey];
+        };
+        return list.sort((a, b) => {
+            const x = val(a), y = val(b);
+            if (typeof x === 'number' && typeof y === 'number') return (x - y) * sortDir;
+            return String(x).localeCompare(String(y), 'ko') * sortDir;
+        });
+    }
+
+    function renderDetail() {
+        const { blocks, products, patternFilter, sortKey, sortDir } = state;
+        const arrow = (k) => (sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : '');
+        const ariaSort = (k) => (sortKey === k ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
+        const th = (k, label, cls) => '<th class="pr-sort ' + (cls || '') + '" data-sort="' + esc(k) + '" aria-sort="' + ariaSort(k) + '" tabindex="0">' + label + arrow(k) + '</th>';
+        $id('prDetailHead').innerHTML = '<tr>' + th('productNo', '호기') + th('productVersion', '버전') + th('brand', '브랜드')
+            + th('gisong', '기종') + th('aspscd', '생산거점') + th('managerM', '기계담당자')
+            + blocks.map((b) => th('blk:' + b, esc(b), 'pr-num pr-mono')).join('')
+            + th('used', '사용 블럭', 'pr-num') + '</tr>';
+
+        const list = filteredProducts();
+        const shown = list.slice(0, DETAIL_LIMIT);
+        $id('prDetailBody').innerHTML = shown.length ? shown.map((p) => {
+            const cells = blocks.map((b) => {
+                const c = p.cells[b];
+                if (!c) return '<td class="pr-num pr-zero">-</td>';
+                /* 'N자재' 표시는 수량이 0 이 아닌 자재만 센다 (0 수량 자재는 툴팁에만 남김) */
+                const nz = Array.from(c.parts.values()).filter((v) => round(v.qty) !== 0).length;
+                const title = Array.from(c.parts.entries()).map((e) => e[0] + (e[1].name ? ' ' + e[1].name : '') + ' × ' + fmt(round(e[1].qty))).join('\n');
+                return '<td class="pr-num" title="' + esc(title) + '"><b>' + fmt(round(c.qty)) + '</b>'
+                    + (nz > 1 ? '<span class="pr-multi">' + nz + '자재</span>' : '') + '</td>';
+            }).join('');
+            return '<tr><td class="pr-mono">' + esc(p.productNo) + '</td><td>' + esc(p.productVersion) + '</td><td>' + esc(p.brand) + '</td>'
+                + '<td>' + esc(p.gisong) + '</td><td>' + esc(p.aspscd) + '</td>'
+                + '<td>' + (p.managerM == null ? '<span class="pr-muted">…</span>' : (esc(p.managerM) || '<span class="pr-muted">-</span>')) + '</td>' + cells
+                + '<td class="pr-num">' + p.used + ' / ' + blocks.length + '</td></tr>';
+        }).join('') : '<tr><td colspan="' + (blocks.length + 7) + '" class="pr-empty">조건에 맞는 제품이 없습니다.</td></tr>';
+
+        $id('prDetailNote').textContent = list.length.toLocaleString('ko-KR') + ' / ' + products.length.toLocaleString('ko-KR') + '개 제품 · 셀에 마우스를 올리면 자재별 수량을 볼 수 있습니다';
+        $id('prDetailMore').textContent = list.length > DETAIL_LIMIT
+            ? '화면에는 ' + DETAIL_LIMIT.toLocaleString('ko-KR') + '개까지만 표시합니다. 전체는 CSV 로 받으세요.' : '';
+
+        if (patternFilter !== null) {
+            const idx = state.patterns.findIndex((pt) => pt.key === patternFilter) + 1;
+            $id('prPatternFilter').innerHTML = '<span class="pr-filterchip">패턴 #' + idx + ' : ' + esc(patternFilter)
+                + '<button type="button" id="prClearPattern" aria-label="패턴 필터 해제">×</button></span>';
+        } else {
+            $id('prPatternFilter').innerHTML = '';
+        }
+    }
+
+    /* ───── CSV ───── */
+    function downloadCsv() {
+        const { blocks } = state;
+        const list = filteredProducts();
+        const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const lines = [];
+        lines.push(['호기', '버전', '브랜드', '기종', '생산거점', '기계담당자'].concat(blocks.map((b) => b + ' 수량'), blocks.map((b) => b + ' 자재'), ['사용 블럭']).map(q).join(','));
+        list.forEach((p) => {
+            const qtys = blocks.map((b) => (p.cells[b] ? round(p.cells[b].qty) : ''));
+            const parts = blocks.map((b) => (p.cells[b] ? Array.from(p.cells[b].parts.entries()).map((e) => e[0] + '×' + round(e[1].qty)).join(' + ') : ''));
+            lines.push([p.productNo, p.productVersion, p.brand, p.gisong, p.aspscd, p.managerM || ''].concat(qtys, parts, [p.used + '/' + blocks.length]).map(q).join(','));
+        });
+        const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = '블럭수량관계_' + new Date().toISOString().slice(0, 10) + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+    }
+
+    /* ───── 이벤트 ───── */
+    $id('prSearch').addEventListener('click', runSearch);
+    $id('prReset').addEventListener('click', function () {
+        $id('prBlocks').value = '';
+        $id('prStatus').value = 'RLS';
+        $id('prBrand').value = '';
+        $id('prAtyp').value = '';
+        $id('prYear').selectedIndex = 0;
+        renderChips();
+        showMsg('');
+        $id('prProgress').classList.add('pr-hide');
+        $id('prResult').classList.add('pr-hide');
+        $id('prBlocks').focus();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); runSearch(); }
+    });
+
+    function selectPattern(row) {
+        const key = row.getAttribute('data-pattern');
+        state.patternFilter = state.patternFilter === key ? null : key;
+        renderPatterns();
+        renderDetail();
+    }
+    $id('prPatternBody').addEventListener('click', function (e) {
+        const row = e.target.closest('tr[data-pattern]');
+        if (row) selectPattern(row);
+    });
+    $id('prPatternBody').addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const row = e.target.closest('tr[data-pattern]');
+        if (row) { e.preventDefault(); selectPattern(row); }
+    });
+    $id('prPatternFilter').addEventListener('click', function (e) {
+        if (e.target.closest('#prClearPattern')) { state.patternFilter = null; renderPatterns(); renderDetail(); }
+    });
+
+    function sortBy(th) {
+        const k = th.getAttribute('data-sort');
+        if (state.sortKey === k) state.sortDir = -state.sortDir;
+        else { state.sortKey = k; state.sortDir = k.indexOf('blk:') === 0 || k === 'used' ? -1 : 1; }
+        renderDetail();
+    }
+    $id('prDetailHead').addEventListener('click', function (e) {
+        const th = e.target.closest('th[data-sort]');
+        if (th) sortBy(th);
+    });
+    $id('prDetailHead').addEventListener('keydown', function (e) {
+        const th = e.target.closest('th[data-sort]');
+        if (th && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sortBy(th); }
+    });
+
+    let filterTimer = null;
+    $id('prFilter').addEventListener('input', function () {
+        clearTimeout(filterTimer);
+        filterTimer = setTimeout(renderDetail, 200);
+    });
+    $id('prOnlyAll').addEventListener('change', renderDetail);
+    $id('prCsv').addEventListener('click', downloadCsv);
+
+    /* ───── 그래프 분석 (새 탭 : /dash/searchPartRelation/graph) ─────
+       gongsaExtract 와 같은 방식: window.__prGraph 로 바로 넘기고, 새로 고침 대비 localStorage 에도 담는다 */
+    function openGraph() {
+        if (!state.products.length || $id('prGraph').disabled) return;
+        const payload = {
+            v: 1, at: Date.now(), cond: $id('prSummaryNote').textContent, blocks: state.blocks,
+            products: state.products.map((p) => {
+                const cells = {};
+                state.blocks.forEach((b) => {
+                    const c = p.cells[b];
+                    if (c) cells[b] = { qty: c.qty, parts: Array.from(c.parts.entries()).map((e) => ({ partNo: e[0], name: e[1].name, qty: e[1].qty })) };
+                });
+                return { productNo: p.productNo, productVersion: p.productVersion, brand: p.brand, gisong: p.gisong, aspscd: p.aspscd, managerM: p.managerM || '', cells: cells };
+            })
+        };
+        window.__prGraph = payload;
+        try { localStorage.setItem('partRelation.graphPayload', JSON.stringify(payload)); }
+        catch (e) { try { localStorage.removeItem('partRelation.graphPayload'); } catch (e2) { /* 무시 */ } }
+        const w = window.open('/dash/searchPartRelation/graph', 'partRelationGraph');
+        if (!w) location.href = '/dash/searchPartRelation/graph';
+        else w.focus();
+    }
+    $id('prGraph').addEventListener('click', openGraph);
+
+    /* 마지막 조건 복원 */
+    try {
+        const last = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+        if (last) {
+            if (last.year && Array.from($id('prYear').options).some((o) => o.value === last.year)) $id('prYear').value = last.year;
+            if (last.status != null) $id('prStatus').value = last.status;
+            if (last.brand && last.brand !== '-') $id('prBrand').value = last.brand;
+            if (last.atyp && last.atyp !== '-') $id('prAtyp').value = last.atyp;
+            if (Array.isArray(last.blocks)) $id('prBlocks').value = last.blocks.join('\n');
+            renderChips();
+        }
+    } catch (e) { /* 무시 */ }
+
+    /* ───── 다크모드 (localStorage 'theme' 공유) ───── */
+    (function initTheme() {
+        const dark = localStorage.getItem('theme') !== 'light';
+        document.documentElement.classList.toggle('dark', dark);
+        $id('darkModeToggle').checked = dark;
+        $id('themeLabel').textContent = dark ? '다크모드' : '라이트모드';
+    })();
+    $id('darkModeToggle').addEventListener('change', function () {
+        document.documentElement.classList.toggle('dark', this.checked);
+        localStorage.setItem('theme', this.checked ? 'dark' : 'light');
+        $id('themeLabel').textContent = this.checked ? '다크모드' : '라이트모드';
+    });
+
+    /* 사이드바 현재 메뉴 활성화 (메뉴가 있을 때만) */
+    const link = document.querySelector('#sidebar a[href="/dash/searchPartRelation"]');
+    if (link) {
+        document.querySelectorAll('#sidebar .sb-link').forEach((a) => a.classList.remove('active'));
+        link.classList.add('active');
+    }
+})();
+</script>
+</body>
+</html>
