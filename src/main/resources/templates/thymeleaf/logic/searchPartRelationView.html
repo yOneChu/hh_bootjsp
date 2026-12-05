@@ -219,6 +219,9 @@
         .pr-table tbody tr:last-child td { border-bottom: 0; }
         .pr-table td b { font-weight: 700; }
 
+        .pr-mod { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 4px;
+                  background: var(--t-danger); color: var(--danger); font-size: 10.5px; font-weight: 700; vertical-align: 1px; cursor: help; }
+        td > .pr-mod:first-child { margin-left: 0; }
         .pr-multi { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 4px;
                     background: var(--t-amber); color: var(--amber); font-size: 10.5px; font-weight: 700; vertical-align: 1px; }
         .pr-bar { position: relative; height: 6px; min-width: 90px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
@@ -674,7 +677,8 @@
                 c.qty += q;                                   // 같은 블럭의 자재 수량은 합산
                 const pn = d.partNo || '(자재번호 없음)';
                 const prev = c.parts.get(pn);
-                c.parts.set(pn, { name: d.partName || (prev ? prev.name : ''), qty: (prev ? prev.qty : 0) + q });
+                c.parts.set(pn, { name: d.partName || (prev ? prev.name : ''), qty: (prev ? prev.qty : 0) + q,
+                                  mod: (prev ? prev.mod : false) || String(d.ucheck || '').trim() === '1' });   // 수정여부 (V2 의 ucheck, 1 = 수정)
             });
         });
 
@@ -682,6 +686,10 @@
         products.forEach((p) => {
             p.used = blocks.filter((b) => p.cells[b]).length;
             p.all = p.used === blocks.length;
+            /* 수정된 자재 목록 (블럭 · 자재번호) */
+            p.modList = [];
+            blocks.forEach((b) => { const c = p.cells[b]; if (c) c.parts.forEach((v, pn) => { if (v.mod) p.modList.push(b + ' · ' + pn); }); });
+            p.modCount = p.modList.length;
             p.pattern = blocks.map((b) => (p.cells[b] ? round(p.cells[b].qty) : 0)).join(' / ');
         });
 
@@ -850,7 +858,7 @@
         const ariaSort = (k) => (sortKey === k ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
         const th = (k, label, cls) => '<th class="pr-sort ' + (cls || '') + '" data-sort="' + esc(k) + '" aria-sort="' + ariaSort(k) + '" tabindex="0">' + label + arrow(k) + '</th>';
         $id('prDetailHead').innerHTML = '<tr>' + th('productNo', '호기') + th('productVersion', '버전') + th('brand', '브랜드')
-            + th('gisong', '기종') + th('aspscd', '생산거점') + th('managerM', '기계담당자')
+            + th('gisong', '기종') + th('aspscd', '생산거점') + th('managerM', '기계담당자') + th('modCount', '자재 수정')
             + blocks.map((b) => th('blk:' + b, esc(b), 'pr-num pr-mono')).join('')
             + th('used', '사용 블럭', 'pr-num') + '</tr>';
 
@@ -862,15 +870,21 @@
                 if (!c) return '<td class="pr-num pr-zero">-</td>';
                 /* 'N자재' 표시는 수량이 0 이 아닌 자재만 센다 (0 수량 자재는 툴팁에만 남김) */
                 const nz = Array.from(c.parts.values()).filter((v) => round(v.qty) !== 0).length;
-                const title = Array.from(c.parts.entries()).map((e) => e[0] + (e[1].name ? ' ' + e[1].name : '') + ' × ' + fmt(round(e[1].qty))).join('\n');
+                const title = Array.from(c.parts.entries()).map((e) => e[0] + (e[1].name ? ' ' + e[1].name : '') + ' × ' + fmt(round(e[1].qty)) + (e[1].mod ? ' (수정)' : '')).join('\n');
+                const anyMod = Array.from(c.parts.values()).some((v) => v.mod);
                 return '<td class="pr-num" title="' + esc(title) + '"><b>' + fmt(round(c.qty)) + '</b>'
-                    + (nz > 1 ? '<span class="pr-multi">' + nz + '자재</span>' : '') + '</td>';
+                    + (nz > 1 ? '<span class="pr-multi">' + nz + '자재</span>' : '')
+                    + (anyMod ? '<span class="pr-mod" aria-label="수정된 자재 포함">수정</span>' : '') + '</td>';
             }).join('');
+            const modCell = p.modCount
+                ? '<span class="pr-mod" title="' + esc(p.modList.join('\n')) + '">수정 ' + p.modCount + '</span>'
+                : '<span class="pr-muted">-</span>';
             return '<tr><td class="pr-mono">' + esc(p.productNo) + '</td><td>' + esc(p.productVersion) + '</td><td>' + esc(p.brand) + '</td>'
                 + '<td>' + esc(p.gisong) + '</td><td>' + esc(p.aspscd) + '</td>'
-                + '<td>' + (p.managerM == null ? '<span class="pr-muted">…</span>' : (esc(p.managerM) || '<span class="pr-muted">-</span>')) + '</td>' + cells
+                + '<td>' + (p.managerM == null ? '<span class="pr-muted">…</span>' : (esc(p.managerM) || '<span class="pr-muted">-</span>')) + '</td>'
+                + '<td>' + modCell + '</td>' + cells
                 + '<td class="pr-num">' + p.used + ' / ' + blocks.length + '</td></tr>';
-        }).join('') : '<tr><td colspan="' + (blocks.length + 7) + '" class="pr-empty">조건에 맞는 제품이 없습니다.</td></tr>';
+        }).join('') : '<tr><td colspan="' + (blocks.length + 8) + '" class="pr-empty">조건에 맞는 제품이 없습니다.</td></tr>';
 
         $id('prDetailNote').textContent = list.length.toLocaleString('ko-KR') + ' / ' + products.length.toLocaleString('ko-KR') + '개 제품 · 셀에 마우스를 올리면 자재별 수량을 볼 수 있습니다';
         $id('prDetailMore').textContent = list.length > DETAIL_LIMIT
@@ -891,11 +905,11 @@
         const list = filteredProducts();
         const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
         const lines = [];
-        lines.push(['호기', '버전', '브랜드', '기종', '생산거점', '기계담당자'].concat(blocks.map((b) => b + ' 수량'), blocks.map((b) => b + ' 자재'), ['사용 블럭']).map(q).join(','));
+        lines.push(['호기', '버전', '브랜드', '기종', '생산거점', '기계담당자', '자재 수정'].concat(blocks.map((b) => b + ' 수량'), blocks.map((b) => b + ' 자재'), ['사용 블럭']).map(q).join(','));
         list.forEach((p) => {
             const qtys = blocks.map((b) => (p.cells[b] ? round(p.cells[b].qty) : ''));
             const parts = blocks.map((b) => (p.cells[b] ? Array.from(p.cells[b].parts.entries()).map((e) => e[0] + '×' + round(e[1].qty)).join(' + ') : ''));
-            lines.push([p.productNo, p.productVersion, p.brand, p.gisong, p.aspscd, p.managerM || ''].concat(qtys, parts, [p.used + '/' + blocks.length]).map(q).join(','));
+            lines.push([p.productNo, p.productVersion, p.brand, p.gisong, p.aspscd, p.managerM || '', p.modCount ? '수정 ' + p.modCount + ' (' + p.modList.join(', ') + ')' : ''].concat(qtys, parts, [p.used + '/' + blocks.length]).map(q).join(','));
         });
         const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
         const a = document.createElement('a');
