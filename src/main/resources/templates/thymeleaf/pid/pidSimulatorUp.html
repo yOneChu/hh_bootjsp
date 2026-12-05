@@ -820,6 +820,11 @@
         }
         header .qf input:focus-visible, header .qf select:focus-visible, header .qf select:focus { outline: none; }
         header .qf select { min-width: 110px; padding: 0 6px; }
+        /* select 배경이 transparent 라 드롭다운 목록이 밝은 바탕+흰 글자로 보이지 않는 문제 → option 색 명시 */
+        header select { color-scheme: dark; }
+        header select option { background: #0f172a; color: #e2e8f0; }
+        header select option:checked { background: #1e3a5f; color: #fff; }
+        header select option:disabled { color: #64748b; }
         header .qf select + input { border-left: 1px solid var(--head-border); }
         header .qf #baseDate { width: 132px; border-left: 1px solid var(--head-border); }
         header .qf input:disabled { background: rgba(15, 23, 42, .5); }
