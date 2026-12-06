@@ -277,6 +277,13 @@
         return 'etc';
     }
 
+    // 열 구분 배경용 클래스 (표시 전용)
+    function kindCls(col) {
+        if (/^SPEC\d+$/.test(col)) return ' ld-col-spec';
+        if (/^KEY\d+$/.test(col)) return ' ld-col-key';
+        return '';
+    }
+
     // ADDR 은 고정 열로 따로 그리므로 제외
     function visibleColumns() {
         return state.columns.filter(col => {
@@ -367,7 +374,7 @@
         cols.forEach(col => {
             const g = groupOf(col);
             const st = state.colStats[col] || {};
-            const cls = 'ld-g-' + g + (g !== prevGroup ? ' ld-g-start' : '') + (st.diff ? ' ld-th-diff' : '');
+            const cls = 'ld-g-' + g + (g !== prevGroup ? ' ld-g-start' : '') + (st.diff ? ' ld-th-diff' : '') + kindCls(col);
             prevGroup = g;
             head += '<th scope="col" class="' + cls + '"' + (st.diff ? ' title="' + col + ' · 차이 ' + st.diff + '행"' : '') + '>'
                 + esc(col) + diffBadge(col) + '</th>';
@@ -403,7 +410,7 @@
             let pg = '';
             cols.forEach(col => {
                 const g = groupOf(col);
-                html += cellTd(col, cells[col], row, g !== pg ? 'ld-g-start' : '');
+                html += cellTd(col, cells[col], row, (g !== pg ? 'ld-g-start' : '') + kindCls(col));
                 pg = g;
             });
             parts.push(html + '</tr>');
@@ -672,6 +679,60 @@
             selectRow(i);
         }
     });
+
+    /* ---------- 결과 표 확대/축소 (배율은 브라우저에 기억) ---------- */
+
+    const ZOOM = { min: 0.5, max: 2, step: 0.1, key: 'logicViewDiffV3.tableZoom' };
+    let tableZoom = 1;
+
+    function setZoom(z, save) {
+        const next = Math.round(Math.min(ZOOM.max, Math.max(ZOOM.min, Number(z) || 1)) * 10) / 10;
+        const wrap = $id('ld-wrap');
+        const ratio = next / tableZoom;
+        tableZoom = next;
+        wrap.style.setProperty('--tz', String(next));
+
+        // 표 크기가 배율만큼 바뀌므로 보던 위치를 같은 비율로 유지
+        if (ratio !== 1) {
+            wrap.scrollTop = Math.round(wrap.scrollTop * ratio);
+            wrap.scrollLeft = Math.round(wrap.scrollLeft * ratio);
+            const tr = state.selected >= 0 ? rowEl(state.selected) : null;
+            if (tr && tr.style.display !== 'none') scrollToRow(tr);
+        }
+
+        const pct = Math.round(next * 100) + '%';
+        const level = $id('ld-zoom-level');
+        level.textContent = pct;
+        level.classList.toggle('is-changed', next !== 1);
+        level.setAttribute('aria-label', '표 배율 ' + pct + ', 눌러서 100%로 되돌리기');
+        $id('ld-zoom-out').disabled = next <= ZOOM.min;
+        $id('ld-zoom-in').disabled = next >= ZOOM.max;
+
+        if (save === false) return;
+        try { localStorage.setItem(ZOOM.key, String(next)); } catch (e) { /* 저장 불가 환경은 무시 */ }
+    }
+
+    $id('ld-zoom-out').addEventListener('click', () => setZoom(tableZoom - ZOOM.step));
+    $id('ld-zoom-in').addEventListener('click', () => setZoom(tableZoom + ZOOM.step));
+    $id('ld-zoom-level').addEventListener('click', () => setZoom(1));
+
+    // Ctrl + 휠: 표 위에서는 브라우저 전체 확대 대신 표만 확대/축소
+    $id('ld-wrap').addEventListener('wheel', (e) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        setZoom(tableZoom + (e.deltaY < 0 ? ZOOM.step : -ZOOM.step));
+    }, { passive: false });
+
+    // + / - / 0 : 입력 중이 아닐 때만 (Ctrl 조합은 브라우저 확대에 그대로 둔다)
+    document.addEventListener('keydown', (e) => {
+        const tag = (e.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'select' || tag === 'textarea' || e.ctrlKey || e.altKey || e.metaKey) return;
+        if (e.key === '+' || e.key === '=') { e.preventDefault(); setZoom(tableZoom + ZOOM.step); }
+        else if (e.key === '-' || e.key === '_') { e.preventDefault(); setZoom(tableZoom - ZOOM.step); }
+        else if (e.key === '0') { e.preventDefault(); setZoom(1); }
+    });
+
+    try { setZoom(localStorage.getItem(ZOOM.key) || 1, false); } catch (e) { setZoom(1, false); }
 
     // 단축키: N / P = 다음 / 이전 변경, Esc = 상세 닫기
     document.addEventListener('keydown', (e) => {

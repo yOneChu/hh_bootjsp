@@ -1,11 +1,39 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/png" href="/resources/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>로직 비교 분석</title>
-    <!-- 사내망에서 CDN 이 차단되므로 외부 CSS/JS 없이 이 파일의 스타일만 사용한다 -->
+    <title>로직 변경 이력 분석</title>
+    <script>
+        // 첫 화면 렌더 전에 적용 (깜빡임 방지)
+        //  - 다크모드 : commonUtil.js 와 같은 localStorage 'theme' 값 사용 ('dark' 일 때만)
+        //  - 사이드바 : 이 화면은 접힌 상태로 시작 (진입 시 아래 '사이드바 미리보기'가 잠깐 열었다 닫음)
+        if (localStorage.getItem('theme') === 'dark') document.documentElement.classList.add('dark');
+        document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <!-- 사이드바(fragments/newSideBar.html) 마크업용 Tailwind : 이 화면 스타일과 섞이지 않도록 #sidebar 안에만 적용
+         (이 화면 자체는 외부 CSS 없이 아래 스타일만 사용한다) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+    <script>
+        tailwind.config = {
+            corePlugins: { preflight: false },
+            important: '#sidebar',
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        apple: { blue: '#0071E3', blueD: '#0A84FF', ink: '#1D1D1F', gray1: '#8E8E93' }
+                    },
+                    boxShadow: {
+                        btn: '0 2px 10px rgba(0,113,227,.35)',
+                    }
+                }
+            }
+        }
+    </script>
     <style>
         :root {
             --bg: #f1f4f8;
@@ -19,6 +47,8 @@
             --primary: #2563eb;
             --primary-hover: #1d4ed8;
             --focus: #2563eb;
+            --ring: rgba(37, 99, 235, .18);   /* 입력칸 포커스 테두리 */
+            --accent-text: #2563eb;           /* 글자로 쓰는 강조색 */
 
             --add-row: #f0fdf4;  --add-bg: #bbf7d0;  --add-fg: #166534;
             --mod-row: #fffbeb;  --mod-bg: #fde68a;  --mod-fg: #92400e;
@@ -27,13 +57,19 @@
             --eq-bg: #e2e8f0;    --eq-fg: #475569;
             --sel: #dbeafe;      --hover: #f1f5f9;
             --mark: #f59e0b55;
+            --spec-tint: #eef1f5; /* SPEC 열: 연한 회색 */
+            --key-tint: #fdedea;  /* KEY 열: 아주 연한 분홍 */
+            --tint-blend: multiply;
 
             --s0: 164px; /* 생성/수정일 열 폭 */
             --s1: 96px;  /* 상태 열 폭 */
             --s2: 84px;  /* NO 열 폭 */
             --s3: 150px; /* ADDR 열 폭 */
         }
-        body.dark-mode {
+        /* 다크모드 : body.dark-mode (commonUtil.js) 또는 html.dark (렌더 전 적용 / 사이드바)
+           - 글자/배경 대비 4.5:1 이상이 되도록 밝은 글자 + 짙은 남색 배경 조합 */
+        html.dark { color-scheme: dark; }   /* select 목록, 체크박스, 스크롤바 등 기본 컨트롤도 어둡게 */
+        html.dark body, body.dark-mode {
             --bg: #0b1220;
             --surface: #111a2e;
             --surface-2: #16213a;
@@ -43,8 +79,10 @@
             --text-2: #b6c2d6;
             --text-3: #94a3b8;
             --primary: #2563eb;
-            --primary-hover: #3b82f6;
+            --primary-hover: #1d4ed8;          /* 흰 글자 대비 유지 */
             --focus: #60a5fa;
+            --ring: rgba(96, 165, 250, .28);
+            --accent-text: #60a5fa;
 
             --add-row: #0f2419;  --add-bg: #14532d;  --add-fg: #86efac;
             --mod-row: #241d0c;  --mod-bg: #713f12;  --mod-fg: #fde68a;
@@ -53,6 +91,9 @@
             --eq-bg: #26334f;    --eq-fg: #b6c2d6;
             --sel: #1e3a5f;      --hover: #18243d;
             --mark: #f59e0b66;
+            --spec-tint: rgba(148, 163, 184, .10);
+            --key-tint: rgba(251, 113, 133, .10);
+            --tint-blend: normal;
         }
 
         * { box-sizing: border-box; }
@@ -72,26 +113,93 @@
         ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 7px; border: 3px solid var(--surface-2); }
         ::-webkit-scrollbar-track { background: var(--surface-2); }
 
-        .ld-app { height: 100vh; display: flex; flex-direction: column; padding: 12px; gap: 10px; }
-
-        /* 상단: 제목 + 조회 조건 */
-        .ld-top {
-            background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
-            padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px;
+        .ld-app {
+            height: 100vh; display: flex; flex-direction: column; padding: 12px; gap: 10px;
+            container-type: inline-size; container-name: ldapp;   /* 사이드바를 펼치면 본문 폭 기준으로 배치 */
         }
-        .ld-title { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.3; }
-        .ld-context { margin: 2px 0 0; font-size: 12px; color: var(--text-3); min-height: 18px; }
-        .ld-head { min-width: 180px; margin-right: auto; }
-        .ld-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-        .ld-field { display: flex; flex-direction: column; gap: 4px; }
-        .ld-field label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+
+        /* ===== 사이드바 (fragments/newSideBar.html) ===== */
+        #sidebar { font-family: "Pretendard Variable", "Pretendard", "Malgun Gothic", sans-serif; color: var(--text); }
+        #sidebar p { margin: 0; }
+        html.dark #sidebar { background: rgba(11, 18, 32, .94); border-right-color: var(--line); }
+        /* 진입 시 미리보기 : 본문을 밀지 않고 위에 겹쳐서 표시 */
+        @media (min-width: 768px) {
+            html.sb-collapsed.sb-peek #sidebar { transform: translateX(0); box-shadow: 8px 0 32px rgba(15, 23, 42, .22); }
+        }
+
+        /* 상단: 제목 + 조회 조건
+           - 비교 전/후에 문맥 문구 길이만 바뀌므로, 레이아웃이 문구 길이에 영향받지 않도록 grid + 한 줄 말줄임으로 고정 */
+        .ld-top {
+            background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+            padding: 14px 18px; display: grid; grid-template-columns: minmax(240px, 1fr) auto auto;
+            grid-template-areas: "head form opts";
+            align-items: center; gap: 12px 20px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+        }
+        .ld-head { grid-area: head; display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .ld-btn.ld-btn-ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+        .ld-btn.ld-btn-ghost:hover { background: var(--hover); color: var(--text); }
+        .ld-head #sbToggle { margin-left: -6px; }
+
+        /* 다크모드 스위치 (글자 라벨은 commonUtil.js 가 '🌙 다크모드 / ☀️ 라이트모드' 로 바꾼다) */
+        .ld-opts { grid-area: opts; display: flex; align-items: center; gap: 8px; justify-self: end; }
+        .ld-theme-label { font-size: 12.5px; font-weight: 600; color: var(--text-2); cursor: pointer; white-space: nowrap; user-select: none; }
+        .ld-switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; cursor: pointer; }
+        .ld-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+        .ld-switch-track { position: absolute; inset: 0; border-radius: 11px; background: var(--line-strong); transition: background-color .2s; }
+        .ld-switch-knob {
+            position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+            background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s;
+        }
+        .ld-switch input:checked ~ .ld-switch-track { background: var(--primary); }
+        .ld-switch input:checked ~ .ld-switch-knob { transform: translateX(18px); }
+        .ld-switch input:focus-visible ~ .ld-switch-track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ld-logo {
+            flex: none; width: 40px; height: 40px; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            background: linear-gradient(135deg, #2563eb, #4f46e5); color: #fff;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, .3);
+        }
+        .ld-logo svg { width: 20px; height: 20px; }
+        .ld-head-text { min-width: 0; }
+        .ld-title { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; }
+        .ld-context {
+            margin: 3px 0 0; font-size: 12px; line-height: 18px; color: var(--text-3);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        .ld-form {
+            grid-area: form; display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 10px;
+            padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+        }
+        .ld-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+        .ld-field label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+        .ld-step {
+            width: 16px; height: 16px; border-radius: 50%; flex: none;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: var(--primary); color: #fff; font-size: 10px; font-weight: 700; line-height: 1;
+        }
         .ld-input, .ld-select {
             height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px;
             background: var(--surface); min-width: 0;
+            transition: border-color .15s, box-shadow .15s;
         }
-        .ld-input { width: 150px; text-transform: uppercase; }
-        .ld-select { width: 250px; max-width: 100%; }
-        .ld-sep { width: 1px; height: 36px; background: var(--line); margin: 0 4px; }
+        .ld-input:hover, .ld-select:hover { border-color: var(--text-3); }
+        .ld-input:focus, .ld-select:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--ring); }
+        .ld-input { width: 150px; text-transform: uppercase; font-weight: 600; letter-spacing: .02em; }
+        .ld-input::placeholder { text-transform: none; font-weight: 400; letter-spacing: 0; color: var(--text-3); }
+        .ld-select { width: 240px; max-width: 100%; text-overflow: ellipsis; cursor: pointer; }
+        .ld-sep { width: 1px; height: 36px; background: var(--line-strong); margin: 0 4px; flex: none; }
+
+        /* 좁은 화면(또는 사이드바를 펼쳐 본문이 좁아졌을 때) : 제목줄 아래로 조회 조건 */
+        @media (max-width: 1360px) {
+            .ld-top { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head opts" "form form"; }
+            .ld-form { flex-wrap: wrap; }
+        }
+        @container ldapp (max-width: 1336px) {
+            .ld-top { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head opts" "form form"; }
+            .ld-form { flex-wrap: wrap; }
+        }
 
         .ld-btn {
             height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 6px;
@@ -142,6 +250,21 @@
         .ld-count { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
         .ld-tools .ld-btn { height: 30px; font-size: 13px; }
 
+        /* 결과 표 확대/축소 버튼 묶음 */
+        .ld-zoom {
+            display: inline-flex; align-items: center; height: 30px; overflow: hidden;
+            border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface);
+        }
+        .ld-zoom .ld-btn { height: 28px; border: 0; border-radius: 0; background: transparent; }
+        .ld-zoom .ld-btn:hover:not(:disabled) { background: var(--hover); }
+        .ld-zoom .ld-btn-icon { width: 28px; }
+        .ld-zoom .ld-zoom-level {
+            min-width: 54px; padding: 0 6px; justify-content: center; font-size: 12px;
+            font-variant-numeric: tabular-nums; color: var(--text-2);
+            border-left: 1px solid var(--line); border-right: 1px solid var(--line);
+        }
+        .ld-zoom .ld-zoom-level.is-changed { color: var(--accent-text); }
+
         /* 본문: 표 + 상세 패널 */
         .ld-main { flex: 1; min-height: 0; display: flex; gap: 10px; }
         .ld-wrap {
@@ -182,6 +305,11 @@
         .ld-r-del { --row: var(--del-row); }
         .ld-r-del td:not(.ld-s0):not(.ld-s1) { color: var(--del-fg); text-decoration: line-through; }
         .ld-r-eq td:not(.ld-s0):not(.ld-s1) { color: var(--text-3); }
+        /* SPEC / KEY 열 구분 배경: 행 상태 색(--row) 위에 겹쳐서 변경·추가·삭제 행에서도 열 구분이 유지되게 한다 */
+        .ld-table td.ld-col-spec, .ld-table th.ld-col-spec,
+        .ld-table td.ld-col-key,  .ld-table th.ld-col-key { background-blend-mode: var(--tint-blend); }
+        .ld-table td.ld-col-spec, .ld-table th.ld-col-spec { background-image: linear-gradient(var(--spec-tint), var(--spec-tint)); }
+        .ld-table td.ld-col-key,  .ld-table th.ld-col-key  { background-image: linear-gradient(var(--key-tint), var(--key-tint)); }
         .ld-table tbody tr:hover { --row: var(--hover); }
         .ld-table tbody tr.is-sel { --row: var(--sel); }
         .ld-table tbody tr.is-sel td { border-bottom-color: var(--primary); }
@@ -267,6 +395,41 @@
         .ld-nil { color: var(--text-3); }
         .ld-d-none { text-align: center; padding: 24px 0; }
 
+        /* 결과 표 확대/축소
+           - CSS zoom 대신 표 안의 글자·여백·고정 열 폭을 배율(--tz, #ld-wrap 에 설정)로 함께 키운다.
+             실제 px 로 그려지므로 고정 열 위치, 변경 행 이동(offsetTop) 계산이 배율과 무관하게 그대로 맞는다.
+           - 위의 원래 규칙과 같은(또는 더 높은) 선택자로 뒤에서 덮어쓴다. */
+        .ld-table {
+            --s0: calc(164px * var(--tz, 1));
+            --s1: calc(96px * var(--tz, 1));
+            --s2: calc(84px * var(--tz, 1));
+            --s3: calc(150px * var(--tz, 1));
+            font-size: calc(12.5px * var(--tz, 1));
+        }
+        .ld-table th, .ld-table td { padding: calc(5px * var(--tz, 1)) calc(10px * var(--tz, 1)); }
+        .ld-table thead th { font-size: calc(12px * var(--tz, 1)); }
+        .ld-table tbody td { max-width: calc(420px * var(--tz, 1)); }
+        .ld-table tbody td.ld-s0 { font-size: calc(11.5px * var(--tz, 1)); }
+        .ld-table .ld-th-n {
+            margin-left: calc(5px * var(--tz, 1)); padding: 0 calc(5px * var(--tz, 1));
+            min-width: calc(16px * var(--tz, 1)); border-radius: calc(8px * var(--tz, 1));
+            font-size: calc(11px * var(--tz, 1)); line-height: calc(16px * var(--tz, 1));
+        }
+        .ld-table .ld-h { gap: calc(5px * var(--tz, 1)); }
+        .ld-table .ld-h-k { width: calc(24px * var(--tz, 1)); font-size: calc(10.5px * var(--tz, 1)); }
+        .ld-table .ld-h-v { font-size: calc(10.5px * var(--tz, 1)); }
+        .ld-table .ld-badge {
+            gap: calc(4px * var(--tz, 1)); padding: 0 calc(7px * var(--tz, 1)); border-radius: calc(4px * var(--tz, 1));
+            font-size: calc(11.5px * var(--tz, 1)); line-height: calc(19px * var(--tz, 1));
+        }
+        .ld-table .ld-tag {
+            margin-left: calc(3px * var(--tz, 1)); padding: 0 calc(4px * var(--tz, 1));
+            font-size: calc(10.5px * var(--tz, 1)); line-height: calc(17px * var(--tz, 1));
+        }
+        .ld-table .ld-old { font-size: calc(11.5px * var(--tz, 1)); }
+        .ld-table .ld-sign { width: calc(12px * var(--tz, 1)); }
+        .ld-table .ld-from { margin-left: calc(6px * var(--tz, 1)); font-size: calc(11px * var(--tz, 1)); }
+
         /* 범례 / 안내 */
         .ld-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-3); padding: 0 4px; }
         .ld-legend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -282,8 +445,14 @@
         }
         .ld-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
         .ld-toast.is-error { background: #991b1b; }
+        html.dark .ld-toast, body.dark-mode .ld-toast { background: #1e293b; color: #f1f5f9; border: 1px solid #334155; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+        html.dark .ld-toast.is-error, body.dark-mode .ld-toast.is-error { background: #7f1d1d; border-color: #b91c1c; color: #fef2f2; }
 
         @media (max-width: 1100px) {
+            .ld-main { flex-direction: column; }
+            .ld-detail { width: auto; max-width: none; max-height: 45%; }
+        }
+        @container ldapp (max-width: 1076px) {
             .ld-main { flex-direction: column; }
             .ld-detail { width: auto; max-width: none; max-height: 45%; }
         }
@@ -294,26 +463,41 @@
 </head>
 <body>
 
+<!-- ═══════════ Left Sidebar (fragments/newSideBar.html) ═══════════ -->
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+
+<div id="appContent">
 <div class="ld-app">
 
     <!-- 제목 + 조회 조건 -->
     <header class="ld-top">
         <div class="ld-head">
-            <h1 class="ld-title">로직 비교 분석</h1>
-            <p class="ld-context" id="ld-context">PID를 조회한 뒤 비교할 두 버전을 선택하세요.</p>
+            <button type="button" id="sbToggle" class="ld-btn ld-btn-icon ld-btn-ghost" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <span class="ld-logo" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><path d="M6 9h1M6 13h1M17 9h1M17 13h1"/></svg>
+            </span>
+            <div class="ld-head-text">
+                <h1 class="ld-title">로직 변경 이력 분석</h1>
+                <p class="ld-context" id="ld-context">PID를 조회한 뒤 비교할 두 버전을 선택하세요.</p>
+            </div>
         </div>
 
         <div class="ld-form">
             <div class="ld-field">
-                <label for="pidInput">Part ID (PID)</label>
-                <input type="text" id="pidInput" class="ld-input" placeholder="예: P-001" autocomplete="off" spellcheck="false">
+                <label for="pidInput"><span class="ld-step" aria-hidden="true">1</span>로직 PID명</label>
+                <input type="text" id="pidInput" class="ld-input" placeholder="예: EL_PA101A" autocomplete="off" spellcheck="false">
             </div>
-            <button type="button" id="searchBtnPID" class="ld-btn">버전 조회</button>
+            <button type="button" id="searchBtnPID" class="ld-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                버전 조회
+            </button>
 
             <span class="ld-sep" aria-hidden="true"></span>
 
             <div class="ld-field">
-                <label for="baseVersion">기준 버전 (과거)</label>
+                <label for="baseVersion"><span class="ld-step" aria-hidden="true">2</span>기준 버전 (과거)</label>
                 <select id="baseVersion" class="ld-select">
                     <option value="">PID를 먼저 조회하세요</option>
                 </select>
@@ -322,12 +506,24 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13l-3-3M17 17H4l3 3"/></svg>
             </button>
             <div class="ld-field">
-                <label for="compareVersion">비교 버전 (최신)</label>
+                <label for="compareVersion"><span class="ld-step" aria-hidden="true">3</span>비교 버전 (최신)</label>
                 <select id="compareVersion" class="ld-select">
                     <option value="">PID를 먼저 조회하세요</option>
                 </select>
             </div>
-            <button type="button" id="searchBtn" class="ld-btn ld-btn-primary">비교 실행</button>
+            <button type="button" id="searchBtn" class="ld-btn ld-btn-primary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>
+                비교 실행
+            </button>
+        </div>
+
+        <!-- 다크모드 (commonUtil.js 가 #darkModeToggle 로 처리) -->
+        <div class="ld-opts">
+            <label for="darkModeToggle" class="ld-theme-label" id="themeLabel">다크모드</label>
+            <span class="ld-switch">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="ld-switch-track"></span><span class="ld-switch-knob"></span>
+            </span>
         </div>
     </header>
 
@@ -356,6 +552,16 @@
             <label class="ld-check"><input type="checkbox" id="ld-opt-empty" checked> 빈 열 숨기기</label>
 
             <span class="ld-count" id="ld-count"></span>
+
+            <div class="ld-zoom" role="group" aria-label="결과 표 확대/축소 (Ctrl+휠, + / - / 0)">
+                <button type="button" id="ld-zoom-out" class="ld-btn ld-btn-icon" aria-label="표 축소 (-)" title="표 축소 (-)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>
+                </button>
+                <button type="button" id="ld-zoom-level" class="ld-btn ld-zoom-level" title="100%로 되돌리기 (0)" aria-label="표 배율 100%, 눌러서 100%로 되돌리기">100%</button>
+                <button type="button" id="ld-zoom-in" class="ld-btn ld-btn-icon" aria-label="표 확대 (+)" title="표 확대 (+)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+            </div>
 
             <button type="button" id="ld-export" class="ld-btn" title="화면에 표시된 행/열을 CSV로 저장">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>
@@ -417,16 +623,62 @@
         <span><i class="ld-sw" style="background:var(--add-bg)"></i>+ 값 추가</span>
         <span><i class="ld-sw" style="background:var(--del-bg)"></i>− 값 삭제</span>
         <span><i class="ld-sw" style="background:var(--mov-bg)"></i>← 열 위치만 이동</span>
+        <span><i class="ld-sw" style="background:var(--spec-tint);border:1px solid var(--line-strong)"></i>SPEC 열</span>
+        <span><i class="ld-sw" style="background:var(--key-tint);border:1px solid var(--line-strong)"></i>KEY 열</span>
         <span><b>생성</b> 라인이 처음 생긴 버전 · <b>수정</b> 지금 내용이 된 버전 (≤ 최초 버전부터 존재, ~ 유사도 추정)</span>
         <span>행을 클릭하면 과거/최신 상세 비교</span>
         <span><kbd class="ld-kbd">N</kbd><kbd class="ld-kbd">P</kbd> 다음 / 이전 변경</span>
+        <span><kbd class="ld-kbd">Ctrl</kbd>+휠 · <kbd class="ld-kbd">+</kbd><kbd class="ld-kbd">-</kbd><kbd class="ld-kbd">0</kbd> 표 확대 / 축소</span>
     </footer>
 </div>
+</div><!-- /#appContent -->
 
 <div class="ld-toast" id="ld-toast" role="status" aria-live="polite"></div>
 
 <script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
 <script src="/resources/javascript/commonUtil.js"></script>
 <script src="/resources/javascript/logicViewDiffV3.js"></script>
+<script>
+    /* ── 다크모드 : commonUtil.js 는 body.dark-mode 만 바꾸므로 html.dark (사이드바 · 기본 컨트롤 색) 를 맞춘다 ── */
+    (function () {
+        var html = document.documentElement;
+        var sync = function () { html.classList.toggle('dark', document.body.classList.contains('dark-mode')); };
+        sync();
+        var toggle = document.getElementById('darkModeToggle');
+        if (toggle) toggle.addEventListener('change', sync);
+    })();
+
+    /* ── 사이드바 현재 메뉴 활성화 ── */
+    document.querySelectorAll('#sidebar .sb-link').forEach(function (a) { a.classList.remove('active'); });
+    var navLink = document.querySelector('#sidebar a[href="/diff/logicViewUp"]');
+    if (navLink) navLink.classList.add('active');
+
+    /* ── 사이드바 미리보기 : 진입 시 메뉴를 잠깐 보여주고 닫음 (데스크톱 전용) ── */
+    (function () {
+        if (window.innerWidth < 768) return;
+        var PEEK_START_MS = 150;   // 첫 렌더 후 열기까지 대기
+        var PEEK_HOLD_MS = 1500;   // 열린 뒤 닫기까지 (슬라이드 0.28초 포함)
+        var html = document.documentElement;
+        var sidebar = document.getElementById('sidebar');
+        if (!sidebar) return;
+        var closeTimer;
+        function closePeek() { clearTimeout(closeTimer); html.classList.remove('sb-peek'); }
+
+        // 메뉴를 고르는 중에는 닫지 않음
+        sidebar.addEventListener('mouseenter', function () { clearTimeout(closeTimer); });
+        sidebar.addEventListener('mouseleave', function () { closeTimer = setTimeout(closePeek, 300); });
+        // 미리보기 중 토글 버튼은 '닫기'로 동작 (사이드바 기본 토글로 넘기지 않음)
+        document.addEventListener('click', function (e) {
+            if (!html.classList.contains('sb-peek') || !e.target.closest('#sbToggle')) return;
+            e.stopPropagation();
+            closePeek();
+        }, true);
+
+        setTimeout(function () {
+            html.classList.add('sb-peek');
+            closeTimer = setTimeout(closePeek, PEEK_HOLD_MS);
+        }, PEEK_START_MS);
+    })();
+</script>
 </body>
 </html>
