@@ -9,6 +9,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
@@ -91,7 +92,11 @@ public class LaeExtractService {
                 // 일반 도면(형상만)은 LAE 파일명 규칙을 따르지 않아도 됨
                 String problem = mode == Mode.LAE ? checkFileName(name) : null;
                 if (problem != null) { badNames.add(name + " : " + problem); continue; }
-                Files.copy(f.getInputStream(), jobDir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                // 스트림을 꼭 닫는다 : 열린 채로 두면 Windows 에서 Tomcat 이 업로드 임시파일(upload_*.tmp)을
+                // 지우지 못해 "Failed to deleted temporary file used for part [files]" 경고와 함께 임시파일이 쌓인다
+                try (InputStream in = f.getInputStream()) {
+                    Files.copy(in, jobDir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                }
                 copied++;
             }
             if (!badNames.isEmpty()) {
