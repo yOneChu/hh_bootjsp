@@ -250,6 +250,26 @@
         .hd-link { height: 32px; padding: 0 12px; font-size: 12.5px; color: var(--ink); background: var(--sheet); text-decoration: none !important; white-space: nowrap; }
         .hd-link:hover { color: var(--ink); }
         .hd-sep { width: 1px; height: 20px; background: var(--rule); margin: 0 6px; }
+
+        /* ── LIVE 배지 ── */
+        .live-badge {
+            display: inline-flex; align-items: center; gap: 7px;
+            height: 26px; padding: 0 11px 0 9px; margin-right: 4px;
+            border-radius: 999px; user-select: none; white-space: nowrap;
+            font-size: 10.5px; font-weight: 800; letter-spacing: .14em;
+            color: var(--ok); background: var(--t-ok);
+            border: 1px solid rgba(23,128,74,.22);
+            box-shadow: 0 1px 6px -2px rgba(23,128,74,.35);
+        }
+        html.dark .live-badge { border-color: rgba(61,208,127,.3); box-shadow: 0 0 12px -2px rgba(61,208,127,.45); }
+        .live-dot { position: relative; width: 7px; height: 7px; flex-shrink: 0; }
+        .live-dot::before, .live-dot::after {
+            content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--ok);
+        }
+        .live-dot::after { animation: livePulse 1.6s cubic-bezier(0,0,.2,1) infinite; }
+        .live-badge b { font-weight: 800; animation: liveBlink 2.4s ease-in-out infinite; }
+        @keyframes livePulse { 0% { transform: scale(1); opacity: .7; } 80%, 100% { transform: scale(2.8); opacity: 0; } }
+        @keyframes liveBlink { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
         @media (max-width: 639px) { .hd-link { font-size: 0; gap: 0; padding: 0 9px; } .hd-sep { display: none; } }
         .kbd { font-size: 10.5px; color: var(--ink-3); text-align: center; }
         kbd {
@@ -686,6 +706,7 @@
                 현장 BOM 변경 이력
             </a>
             <span class="hd-sep" aria-hidden="true"></span>
+            <span class="live-badge" title="실시간 데이터 기준 조회"><span class="live-dot" aria-hidden="true"></span><b>LIVE</b></span>
             <label for="darkModeToggle" class="text-[12.5px] font-medium text-apple-gray1 cursor-pointer" id="themeLabel" style="margin:0;">다크모드</label>
             <label class="ios-switch">
                 <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
