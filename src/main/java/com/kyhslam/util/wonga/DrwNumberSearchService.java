@@ -78,7 +78,8 @@ public class DrwNumberSearchService implements Callable<DrwNumberSearchResult> {
 
         StringBuilder sql = new StringBuilder();
         sql.append(" select * from( ");
-        sql.append(" select crdat ERP전송일자,woknum 공사번호, decode(matnr,woknum,'*', matnr) 상위자재, idnrk 자재번호,menge 수량,dzeinr 도면번호 from ");
+        sql.append(" select crdat ERP전송일자,woknum 공사번호, decode(matnr,woknum,'*', matnr) 상위자재, idnrk 자재번호,menge 수량,dzeinr 도면번호 ");
+        sql.append(" , " + wokverName("wokver") + " WOKVER, null AENNR, " + prctypName("prctyp") + " PRCTYP from "); // eai_bom 에는 AENNR(ECO번호) 컬럼이 없음
         sql.append(" ( ");
         sql.append(" select a.*,row_number() over(partition by woknum,matnr,idnrk,matkl order by nvl(a.wokver,-1) desc, a.crdat desc, a.seqno desc) rn from eai_bom a, ");
         sql.append(" ( ");
@@ -98,7 +99,8 @@ public class DrwNumberSearchService implements Callable<DrwNumberSearchResult> {
         sql.append(" and prctyp<>'D' ");
         sql.append(" and tp_status='T' ");
         sql.append(" union ");
-        sql.append(" select crdat ERP전송일자,woknum 공사번호, decode(matnr,woknum,'*', matnr) 상위자재, idnrk 자재번호,menge 수량,dzeinr 도면번호 from ");
+        sql.append(" select crdat ERP전송일자,woknum 공사번호, decode(matnr,woknum,'*', matnr) 상위자재, idnrk 자재번호,menge 수량,dzeinr 도면번호 ");
+        sql.append(" , " + wokverName("wokver") + " WOKVER, aennr AENNR, " + prctypName("prctyp") + " PRCTYP from ");
         sql.append(" ( ");
         sql.append(" select a.*,row_number() over(partition by woknum,matnr,idnrk,matkl order by nvl(a.wokver,-1) desc, a.crdat desc, a.seqno desc) rn from eai_bom_body a, ");
         sql.append(" ( ");
@@ -177,12 +179,17 @@ public class DrwNumberSearchService implements Callable<DrwNumberSearchResult> {
         sql.append(" menge 수량, ");
         sql.append(" dzeinr 도면번호, ");
         sql.append(" matkl 블럭번호, ");
+        sql.append(" " + wokverName("bom.wokver") + " WOKVER, "); // 공사 버전 : 0 = 최초전송, 1 이상 = 이후 변경 ECO 차수
+        sql.append(" bom.aennr AENNR, ");   // ECO 번호 (eai_bom 은 null)
+        sql.append(" " + prctypName("bom.prctyp") + " PRCTYP, "); // 처리 구분 : 추가 / 신규 / 변경 (삭제는 제외됨)
         sql.append(" md$desc 공사명, ");
         sql.append(specQuery);
         sql.append(" c.manager_m 기계담당자, ");
         sql.append(" c.manager_e 전기담당자");
         sql.append(" from ( ");
-        sql.append(" select crdat,woknum,matnr, idnrk,menge,dzeinr,matkl from ");
+        sql.append(" select crdat,woknum,matnr, idnrk,menge,dzeinr,matkl, wokver, prctyp, ");
+        sql.append("eai_bom".equals(bomTable) ? " null aennr " : " aennr "); // eai_bom 에는 AENNR 컬럼이 없음
+        sql.append(" from ");
         sql.append(" ( ");
         sql.append(" select /*+ INDEX_COMBINE(A) */ a.*,row_number() over(partition by woknum,matnr,idnrk,matkl order by nvl(a.wokver,-1) desc, a.crdat desc, a.seqno desc) rn from " + bomTable + " a, ");
         sql.append(" (select woknum first_woknum,matnr first_matnr, idnrk first_idnrk,matkl first_matkl ");
@@ -287,7 +294,8 @@ public class DrwNumberSearchService implements Callable<DrwNumberSearchResult> {
 
         StringBuilder sql = new StringBuilder();
         sql.append(" SELECT * FROM (");
-        sql.append(" select crdat ERP전송일자, woknum 공사번호, decode(PLM.matnr,woknum,'*', PLM.matnr) 상위자재, PLM.idnrk 자재번호,menge 수량,dzeinr 도면번호, matkl 블럭번호, md$desc 공사명 ");
+        sql.append(" select crdat ERP전송일자, woknum 공사번호, decode(PLM.matnr,woknum,'*', PLM.matnr) 상위자재, PLM.idnrk 자재번호,menge 수량,dzeinr 도면번호, matkl 블럭번호 ");
+        sql.append(" , " + wokverName("PLM.wokver") + " WOKVER, PLM.aennr AENNR, " + prctypName("PLM.prctyp") + " PRCTYP, md$desc 공사명 ");
         sql.append(" , (SELECT LISTAGG(b.TEXT, CHR(13) || CHR(10)) WITHIN GROUP (ORDER BY b.SERIAL) ");
         sql.append(" 	FROM EAI_BOM_CMT b");
         sql.append(" 	WHERE PLM.AENNR = b.AENNR AND PLM.WOKNUM = b.WOKNUM AND PLM.MATNR = b.MATNR AND PLM.IDNRK = b.IDNRK ) AS 주석");
@@ -334,6 +342,20 @@ public class DrwNumberSearchService implements Callable<DrwNumberSearchResult> {
         } finally {
             PLMDBConnection.disconnect(con, stat, null);
         }
+    }
+
+    /**
+     * 공사 버전(WOKVER) : 0 이면 '최초전송', 그 밖에는 차수 숫자 그대로 (null 은 null)
+     */
+    private static String wokverName(String column) {
+        return " decode(" + column + ",0,'최초전송',to_char(" + column + ")) ";
+    }
+
+    /**
+     * 처리 구분(PRCTYP) 코드를 한글로 : A 추가 / N 신규 / C 변경 / D 삭제 (그 밖의 코드는 그대로)
+     */
+    private static String prctypName(String column) {
+        return " decode(" + column + ",'A','추가','N','신규','C','변경','D','삭제'," + column + ") ";
     }
 
     /**

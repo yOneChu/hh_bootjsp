@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>현장 BOM 변경 이력</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+
+    <!--
+        현장 BOM 변경 이력
+          화면 : GET  /extract/wonga/bom            (WongaController.searchWongaBom, ?site=209460 이면 바로 조회)
+          조회 : POST /extract/wonga/bom/search     (SiteBomHistoryService.search : EAI_BOM_BODY 전송 이력 전체, 조회 전용)
+          주석 : GET  /extract/wonga/bom/comments   (자재 한 건을 열 때만, 그 자재가 전송된 일자로 EAI_BOM_CMT 조회)
+
+        구분 (자재 = 공사번호 + 상위자재 + 자재번호 + 블럭, 차수 · 전송일 순서로 본다)
+          최초 전송 : PRCTYP A 이고 그 호기에 처음 실린 자재
+          추가      : PRCTYP A 인데 이미 실린 적 있는 자재 (다시 전송 / 삭제 후 재추가)
+          수정      : PRCTYP C (CTYP Q·B 수량 변경 : OLD_QUAN → MENGE, T 주석 변경)
+          신규      : PRCTYP N (ECO 로 새로 들어온 자재)
+          삭제      : PRCTYP D
+        신규와 삭제는 짝을 짓지 않고 따로 보여준다 (데이터에 짝을 잇는 값이 없음).
+        기간 안에 그 호기의 0차 전송이 없으면, 이전에 실린 자재가 '최초'로 잡힐 수 있어 경고를 띄운다.
+    -->
+
+    <script>
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <link rel="stylesheet" href="/resources/dist/plugins/fontawesome-free/css/all.min.css">
+    <link rel="stylesheet" href="/resources/dist/css/adminlte.min.css">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+
+    <script>
+        tailwind.config = {
+            corePlugins: { preflight: false },
+            important: true,
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { apple: { blue: '#0071E3', gray1: '#8E8E93' } },
+                    fontFamily: { sans: ['Pretendard Variable', '-apple-system', 'BlinkMacSystemFont', 'Helvetica Neue', 'Arial', 'sans-serif'] },
+                    boxShadow: { btn: '0 2px 10px rgba(0,113,227,.35)' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* ════════════ 토큰 (원가절감 실적 조회 / 시각화 Graphy 와 같은 용지·잉크) ════════════ */
+        :root {
+            --paper:     #F4F5F3;
+            --sheet:     #FFFFFF;
+            --ink:       #1D1F22;
+            --ink-2:     #565B61;
+            --ink-3:     #737980;
+            --rule:      #D9DCD8;
+            --rule-soft: #ECEEEB;
+            --wash:      #F8F9F7;
+            --focus:     #0071E3;
+            --accent:      #0071E3;
+            --accent-head: #EAF2FC;
+            --accent-tint: rgba(0,113,227,.07);
+            --warn:      #9A5B00;
+            --t-warn:    rgba(217,115,13,.10);
+            --danger:    #C42B25;
+            --t-danger:  rgba(196,43,37,.08);
+
+            /* 구분 색 : 최초 / 추가 / 수정 / 신규 / 삭제 — 색만으로 구분하지 않도록 늘 글자 라벨과 함께 쓴다 */
+            --k-first: #0071E3; --k-add: #0E8C96; --k-mod: #D9730D; --k-new: #6E56CF; --k-del: #C93B3B;
+
+            --mono: Consolas, "D2Coding", "SF Mono", Menlo, monospace;
+        }
+        html.dark {
+            --paper:     #000000;
+            --sheet:     #1C1C1E;
+            --ink:       #F2F2F0;
+            --ink-2:     #B0B4B8;
+            --ink-3:     #8D9297;
+            --rule:      #3A3A3C;
+            --rule-soft: #2A2A2C;
+            --wash:      #232325;
+            --focus:     #0A84FF;
+            --accent:      #0A84FF;
+            --accent-head: #172435;
+            --accent-tint: rgba(10,132,255,.10);
+            --warn:      #F0A33A;
+            --t-warn:    rgba(240,163,58,.12);
+            --danger:    #FF6B61;
+            --t-danger:  rgba(255,107,97,.10);
+
+            --k-first: #0A84FF; --k-add: #3FC1C9; --k-mod: #F0A33A; --k-new: #A391FF; --k-del: #FF6B61;
+        }
+
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--paper);
+            color: var(--ink);
+            word-break: keep-all;
+            overflow-wrap: anywhere;
+        }
+        h1, h2, h3, h4 { margin: 0; }
+        main p, header p, footer p, aside p { margin: 0; }
+        main label { margin-bottom: 0; font-weight: inherit; }
+        main code, aside code { color: inherit; font-size: inherit; }
+        .tnum { font-variant-numeric: tabular-nums; }
+        .mono { font-family: var(--mono); }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        [hidden] { display: none !important; }
+
+        /* ── 상단 바 ── */
+        .icon-btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; border-radius: 9px; border: none; cursor: pointer;
+            background: transparent; color: var(--ink); transition: background .15s;
+        }
+        .icon-btn:hover { background: rgba(127,127,127,.12); }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob {
+            position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px;
+            border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s;
+        }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        /* ── 공통 버튼 / 입력 ── */
+        .tool {
+            display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
+            border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); cursor: pointer;
+            font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink); text-decoration: none !important;
+            white-space: nowrap; transition: background .15s;
+        }
+        .tool:hover { background: var(--wash); color: var(--ink); }
+        .tool:disabled { opacity: .45; cursor: default; }
+        .tool.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .tool.primary:hover:not(:disabled) { opacity: .9; background: var(--accent); color: #fff; }
+        .tool.dark { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+        .tool.dark:hover { opacity: .88; color: var(--sheet); background: var(--ink); }
+
+        .field {
+            height: 36px; padding: 0 11px; border: 1px solid var(--rule); border-radius: 9px; outline: none;
+            background: var(--sheet); color: var(--ink); font-family: inherit; font-size: 13.5px; transition: border-color .15s, box-shadow .15s;
+        }
+        .field:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(0,113,227,.16); }
+        .field[aria-invalid="true"] { border-color: var(--danger); }
+        .field.code { font-family: var(--mono); font-weight: 600; letter-spacing: .02em; }
+        html.dark input[type=date] { color-scheme: dark; }
+        .lbl { display: block; font-size: 11.5px; font-weight: 700; color: var(--ink-2); margin-bottom: 6px; }
+
+        .seg { display: inline-flex; background: var(--wash); border: 1px solid var(--rule); border-radius: 8px; padding: 2px; gap: 2px; }
+        .seg button {
+            height: 28px; padding: 0 11px; border: none; border-radius: 6px; cursor: pointer; background: transparent;
+            font-family: inherit; font-size: 12px; font-weight: 600; color: var(--ink-3); white-space: nowrap; transition: background .15s, color .15s;
+        }
+        .seg button:hover { color: var(--ink); }
+        .seg button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+
+        /* ════════════ 카드 / 섹션 ════════════ */
+        .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; min-width: 0; }
+        .card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 14px 16px 10px; }
+        .card-head h3 { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+        .card-head .sub { font-size: 12px; color: var(--ink-3); }
+        .card-tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 8px 2px 10px; }
+        .sec-head .no { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--accent); letter-spacing: .08em; }
+        .sec-head h2 { font-size: 16.5px; font-weight: 750; letter-spacing: -.02em; }
+        .sec-head p { font-size: 12.5px; color: var(--ink-3); }
+
+        /* ── 조회 조건 ── */
+        .query { display: grid; grid-template-columns: minmax(240px, 1.3fr) auto auto; gap: 14px 20px; align-items: end; padding: 16px; }
+        .q-range { display: flex; align-items: center; gap: 6px; }
+        .q-range .field { width: 148px; }
+        .q-range span { color: var(--ink-3); }
+        .q-side { display: flex; align-items: center; gap: 8px; }
+        .q-run { height: 36px; padding: 0 20px; font-size: 13.5px; font-weight: 700; border-radius: 9px; }
+        .q-help { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11.5px; color: var(--ink-3); }
+        .q-help b { color: var(--ink-2); font-weight: 600; }
+        .q-err { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: var(--danger); background: var(--t-danger); }
+
+        /* ── 결과 머리 ── */
+        .ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px; }
+        .ctx-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+        .ctx-title b { font-size: 16px; font-weight: 750; letter-spacing: -.02em; }
+        .ctx-title span { font-size: 12px; color: var(--ink-3); }
+        .chip {
+            display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 6px;
+            background: var(--wash); border: 1px solid var(--rule); font-size: 12px; color: var(--ink-2); white-space: nowrap;
+        }
+        .chip b { color: var(--ink); font-weight: 700; }
+        .warnbox { display: flex; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--t-warn); color: var(--warn); font-size: 12.5px; line-height: 1.55; }
+        .warnbox b { font-weight: 700; }
+        .warnbox svg { flex-shrink: 0; margin-top: 2px; }
+
+        /* ── KPI ── */
+        .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, .8fr)) repeat(5, minmax(0, 1fr)); overflow: hidden; }
+        .kpi { position: relative; padding: 14px 16px 14px; min-width: 0; text-align: left; border: none; background: transparent; font-family: inherit; color: var(--ink); }
+        .kpi + .kpi { border-left: 1px solid var(--rule); }
+        .kpi .l { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+        .kpi .v { display: flex; align-items: baseline; gap: 3px; margin-top: 5px; font-size: 24px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .kpi .v small { font-size: 12.5px; font-weight: 600; color: var(--ink-3); }
+        .kpi .s { display: block; margin-top: 3px; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        button.kpi { cursor: pointer; transition: background .15s; }
+        button.kpi:hover { background: var(--wash); }
+        button.kpi::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--kc); }
+        button.kpi[aria-pressed="true"] { background: var(--accent-tint); }
+        button.kpi[aria-pressed="true"] .v { color: var(--kc); }
+
+        /* 구분 표시 : 점 + 글자 */
+        .kd { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--kc); flex-shrink: 0; }
+        .k-first { --kc: var(--k-first); } .k-add { --kc: var(--k-add); } .k-mod { --kc: var(--k-mod); }
+        .k-new { --kc: var(--k-new); } .k-del { --kc: var(--k-del); }
+        .badge {
+            display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px 0 7px; border-radius: 6px;
+            font-size: 11.5px; font-weight: 700; color: var(--ink); white-space: nowrap;
+            background: color-mix(in srgb, var(--kc) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kc) 35%, transparent);
+        }
+
+        /* ── 01 ECO 타임라인 ── */
+        .eco-list { list-style: none; margin: 0; padding: 0 8px 10px; max-height: 460px; overflow: auto; overscroll-behavior: contain; }
+        .eco {
+            display: grid; grid-template-columns: 92px 108px 70px 64px minmax(160px, 1fr) minmax(230px, auto) 56px; align-items: center; gap: 12px;
+            width: 100%; padding: 9px 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; cursor: pointer;
+            font-family: inherit; font-size: 12.5px; color: var(--ink); text-align: left;
+        }
+        .eco:hover { background: var(--wash); }
+        .eco[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-tint); }
+        .eco .dt { font-weight: 700; font-variant-numeric: tabular-nums; }
+        .eco .dt small { display: block; font-size: 10.5px; font-weight: 500; color: var(--ink-3); }
+        .eco .no { font-family: var(--mono); font-weight: 700; }
+        .eco .vr, .eco .hg { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+        .eco .tt { text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
+        .stack { display: flex; gap: 2px; height: 10px; border-radius: 3px; overflow: hidden; background: var(--rule-soft); }
+        .stack i { display: block; height: 100%; min-width: 2px; background: var(--kc); }
+        .cnts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+        .cnts span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+        .cnts b { color: var(--ink); font-weight: 700; }
+        .eco-head { display: grid; grid-template-columns: 92px 108px 70px 64px minmax(160px, 1fr) minmax(230px, auto) 56px; gap: 12px; padding: 0 19px 6px; font-size: 11px; font-weight: 700; color: var(--ink-3); }
+        .eco-head span:last-child { text-align: right; }
+        .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--ink-2); }
+        .legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+        /* ── 02 호기 × 차수 ── */
+        .mx-wrap { overflow: auto; max-height: 520px; margin: 0 12px 12px; border: 1px solid var(--rule-soft); border-radius: 9px; overscroll-behavior: contain; }
+        table.mx { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .mx th, .mx td { border-bottom: 1px solid var(--rule-soft); border-right: 1px solid var(--rule-soft); }
+        .mx thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); padding: 8px 10px; font-size: 11.5px; font-weight: 700; color: var(--ink-2); text-align: center; white-space: nowrap; border-bottom: 1px solid var(--ink); }
+        .dark .mx thead th { border-bottom-color: #4A4A4E; }
+        .mx th.rh { position: sticky; left: 0; z-index: 1; background: var(--sheet); text-align: left; padding: 7px 12px; font-family: var(--mono); font-weight: 700; color: var(--ink); white-space: nowrap; }
+        .mx thead th.rh { z-index: 3; font-family: inherit; color: var(--ink-3); }
+        .mx th.rh .w { color: var(--warn); margin-left: 6px; font-family: inherit; font-size: 11px; font-weight: 700; }
+        .mx td { padding: 0; }
+        .mx .cell {
+            display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; min-width: 78px; padding: 7px 9px;
+            border: none; background: transparent; cursor: pointer; font-family: inherit; color: var(--ink); text-align: right;
+        }
+        .mx .cell b { font-size: 12.5px; font-weight: 700; }
+        .mx .cell .stack { height: 5px; }
+        .mx .cell:hover { box-shadow: inset 0 0 0 2px var(--accent); }
+        .mx .cell[aria-pressed="true"] { background: var(--accent-tint); box-shadow: inset 0 0 0 2px var(--accent); }
+        .mx .cell.zero { color: var(--ink-3); opacity: .5; cursor: default; text-align: center; }
+        .mx .cell.zero:hover { box-shadow: none; }
+        .mx .tot { background: var(--wash); font-weight: 700; padding: 7px 10px; text-align: right; }
+
+        /* ── 03 자재 변경 내역 ── */
+        .tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
+        .tab {
+            display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+            border: 1px solid var(--rule); background: var(--sheet); font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-2);
+            transition: background .15s, border-color .15s, color .15s;
+        }
+        .tab:hover { background: var(--wash); color: var(--ink); }
+        .tab em { font-style: normal; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+        .tab[aria-selected="true"] { border-color: var(--ink); background: var(--ink); color: var(--sheet); }
+        .tab[aria-selected="true"] em { color: var(--sheet); }
+        .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 10px; }
+        .fchip {
+            display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 10px; border-radius: 999px;
+            border: none; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 600; background: var(--accent); color: #fff;
+        }
+        .fchip .k { opacity: .8; font-weight: 500; }
+        .fchip .x { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; align-items: center; justify-content: center; background: rgba(255,255,255,.22); }
+        .search { width: 260px; height: 32px; font-size: 12.5px; }
+
+        .tbl-wrap { overflow: auto; max-height: 720px; border-top: 1px solid var(--rule); overscroll-behavior: contain; }
+        table.tbl { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .tbl thead th {
+            position: sticky; top: 0; z-index: 2; background: var(--wash); padding: 9px 10px; text-align: left; white-space: nowrap;
+            font-size: 11.5px; font-weight: 700; color: var(--ink-2); border-bottom: 1px solid var(--rule);
+        }
+        .tbl td { padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); white-space: nowrap; vertical-align: middle; }
+        .tbl tbody tr { cursor: pointer; }
+        .tbl tbody tr:hover td { background: var(--wash); }
+        .tbl tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+        .tbl .r { text-align: right; }
+        .tbl .m { font-family: var(--mono); font-weight: 600; }
+        .tbl .dim { color: var(--ink-3); }
+        .qchg { display: inline-flex; align-items: baseline; gap: 5px; font-weight: 700; }
+        .qchg s { color: var(--ink-3); font-weight: 500; text-decoration: line-through; }
+        .qchg .up { color: var(--k-add); font-size: 11px; }
+        .qchg .dn { color: var(--k-del); font-size: 11px; }
+        .hist { display: inline-flex; gap: 4px; }
+        .hist .badge { height: 20px; padding: 0 6px; font-size: 11px; }
+        .state-del { color: var(--k-del); font-weight: 700; }
+        .more { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 12px; font-size: 12px; color: var(--ink-3); border-top: 1px solid var(--rule-soft); }
+        .empty { padding: 40px 16px; text-align: center; font-size: 13px; color: var(--ink-3); }
+
+        /* ── 상태 ── */
+        .state { padding: 60px 20px 66px; text-align: center; }
+        .state .t { font-size: 15.5px; font-weight: 700; color: var(--ink); }
+        .state .d { font-size: 13px; color: var(--ink-2); margin-top: 6px; line-height: 1.6; }
+        .state.error .t { color: var(--danger); }
+        .calc-dots { display: inline-flex; gap: 5px; margin-bottom: 16px; }
+        .calc-dots i { width: 7px; height: 7px; border-radius: 2px; background: var(--ink); animation: blink 1.1s infinite both; }
+        .calc-dots i:nth-child(2) { animation-delay: .15s; }
+        .calc-dots i:nth-child(3) { animation-delay: .3s; }
+        @keyframes blink { 0%, 80%, 100% { opacity: .15; } 40% { opacity: 1; } }
+        .steps { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+        .step { display: flex; gap: 10px; width: 250px; padding: 12px 14px; text-align: left; border: 1px solid var(--rule); border-radius: 10px; background: var(--wash); }
+        .step .badge { flex-shrink: 0; }
+        .step span { font-size: 12px; color: var(--ink-2); line-height: 1.5; }
+
+        /* ── 자재 이력 패널 ── */
+        .scrim { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.32); animation: fade .2s ease-out both; }
+        .drawer {
+            position: fixed; top: 0; right: 0; bottom: 0; z-index: 71; width: min(560px, 100%); display: flex; flex-direction: column;
+            background: var(--sheet); border-left: 1px solid var(--rule); box-shadow: -16px 0 40px rgba(0,0,0,.18);
+            animation: slide .25s cubic-bezier(.2,.7,.2,1) both;
+        }
+        @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slide { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+        .dr-head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 18px 12px; border-bottom: 1px solid var(--rule); }
+        .dr-head h3 { font-family: var(--mono); font-size: 17px; font-weight: 750; letter-spacing: .01em; }
+        .dr-head .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .dr-head .icon-btn { margin-left: auto; flex-shrink: 0; }
+        .dr-body { flex: 1; overflow: auto; padding: 14px 18px 24px; }
+        .dr-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; margin-bottom: 16px; }
+        .dr-sum div { padding: 9px 12px; min-width: 0; }
+        .dr-sum div + div { border-left: 1px solid var(--rule); }
+        .dr-sum span { display: block; font-size: 11px; color: var(--ink-3); }
+        .dr-sum b { display: block; font-size: 15px; font-weight: 750; margin-top: 2px; font-variant-numeric: tabular-nums; }
+        .tl { list-style: none; margin: 0; padding: 0; position: relative; }
+        .tl::before { content: ''; position: absolute; left: 7px; top: 8px; bottom: 8px; width: 2px; background: var(--rule-soft); }
+        .tl li { position: relative; padding: 0 0 16px 28px; }
+        .tl li::before { content: ''; position: absolute; left: 2px; top: 5px; width: 12px; height: 12px; border-radius: 50%; background: var(--kc); box-shadow: 0 0 0 3px var(--sheet); }
+        .tl .row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+        .tl .dt { font-weight: 700; font-variant-numeric: tabular-nums; }
+        .tl .eco-no { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+        .tl .row2 { margin-top: 5px; font-size: 12.5px; color: var(--ink-2); }
+        .tl .cmt { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--wash); font-size: 12px; line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; }
+        .tl .cmt.loading { color: var(--ink-3); }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+        }
+        @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        .body.show > * { animation: rise .4s ease-out both; }
+
+        /* ── 반응형 ── */
+        @media (max-width: 1279px) {
+            .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+            .kpi + .kpi { border-left: none; }
+            .kpi:nth-child(n+5) { border-top: 1px solid var(--rule); }
+            .kpi:not(:nth-child(4n+1)) { border-left: 1px solid var(--rule); }
+            .eco, .eco-head { grid-template-columns: 84px 100px 60px 56px minmax(120px, 1fr) 48px; }
+            .eco .cnts, .eco-head .c-cnt { display: none; }
+            .query { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 639px) {
+            .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .kpi { border-left: none !important; border-top: 1px solid var(--rule); }
+            .kpi:nth-child(-n+2) { border-top: none; }
+            .kpi:nth-child(even) { border-left: 1px solid var(--rule) !important; }
+            .search { width: 100%; }
+            .q-range .field { width: auto; flex: 1; }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+<!-- ═══════════ Left Sidebar ═══════════ -->
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+
+<div id="appContent">
+
+<!-- ═══════════ Top Bar ═══════════ -->
+<header class="sticky top-0 z-40 backdrop-blur-xl bg-white/70 dark:bg-black/60 border-b border-black/5 dark:border-white/10">
+    <div class="w-full px-5 xl:px-8 h-[58px] flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <button type="button" id="sbToggle" class="icon-btn -ml-2" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="w-8 h-8 rounded-[9px] bg-gradient-to-br from-apple-blue to-indigo-500 flex items-center justify-center shadow-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-[16px] font-bold tracking-tight leading-none">현장 BOM 변경 이력</h1>
+                <p class="text-[11px] text-apple-gray1 leading-none mt-[3px]">Logic Design Intelligence Platform</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <label for="darkModeToggle" class="text-[12.5px] font-medium text-apple-gray1 cursor-pointer" id="themeLabel" style="margin:0;">다크모드</label>
+            <label class="ios-switch">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="track"></span><span class="knob"></span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main class="w-full px-4 sm:px-5 xl:px-8 py-7 space-y-5">
+
+    <!-- ═══════════ 조회 조건 ═══════════ -->
+    <form class="card query" id="qForm" autocomplete="off" novalidate>
+        <div>
+            <label class="lbl" for="sites">현장번호 / 공사번호</label>
+            <input type="text" id="sites" class="field code" style="width:100%;" placeholder="예) 209460  또는  209460L03, 211134" spellcheck="false" aria-describedby="qHelp qErr">
+        </div>
+        <div>
+            <span class="lbl" id="periodLbl">전송 기간 <span style="font-weight:500;color:var(--ink-3);">(최대 1년)</span></span>
+            <div class="q-range" role="group" aria-labelledby="periodLbl">
+                <input type="date" id="start" class="field" max="9999-12-31" aria-label="기간 시작" aria-describedby="qErr">
+                <span aria-hidden="true">~</span>
+                <input type="date" id="end" class="field" max="9999-12-31" aria-label="기간 종료" aria-describedby="qErr">
+            </div>
+        </div>
+        <div class="q-side">
+            <div class="seg" id="preset" role="group" aria-label="기간 빠른 선택">
+                <button type="button" data-m="3" aria-pressed="false">3개월</button>
+                <button type="button" data-m="6" aria-pressed="false">6개월</button>
+                <button type="button" data-m="12" aria-pressed="true">1년</button>
+            </div>
+            <button type="submit" class="tool primary q-run" id="runBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <span id="runText">조회</span>
+            </button>
+        </div>
+        <p class="q-help" id="qHelp">
+            <span><b>6자리 현장번호</b>를 넣으면 그 현장의 모든 호기, <b>공사번호</b>(209460L03)를 넣으면 그 호기만 봅니다</span>
+            <span>여러 개는 콤마나 공백으로 구분 (최대 20개)</span>
+        </p>
+        <p class="q-err" id="qErr" role="alert" hidden></p>
+    </form>
+
+    <!-- ═══════════ 상태 ═══════════ -->
+    <section class="card" id="stateBox">
+        <div class="state">
+            <p class="t">현장번호를 넣고 조회해 주세요</p>
+            <p class="d">현장의 BOM 자재가 어떻게 넘어갔는지 전송 이력 전체를 다섯 가지로 나눠 보여줍니다.</p>
+            <div class="steps">
+                <div class="step"><span class="badge k-first"><i class="kd"></i>최초 전송</span><span>그 호기에 처음 실린 자재</span></div>
+                <div class="step"><span class="badge k-add"><i class="kd"></i>추가</span><span>이미 실린 적 있는 자재가 다시 전송됨</span></div>
+                <div class="step"><span class="badge k-mod"><i class="kd"></i>수정</span><span>수량 변경 (이전 → 이후) · 주석 변경</span></div>
+                <div class="step"><span class="badge k-new"><i class="kd"></i>신규</span><span>ECO 로 새로 들어온 자재</span></div>
+                <div class="step"><span class="badge k-del"><i class="kd"></i>삭제</span><span>ECO 로 빠진 자재</span></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ═══════════ 결과 ═══════════ -->
+    <div class="body space-y-5" id="resultBody" hidden>
+
+        <section class="card ctx" aria-label="조회 결과 요약">
+            <div class="ctx-title">
+                <b id="siteTitle">-</b>
+                <span id="siteSub"></span>
+            </div>
+            <div class="card-tools">
+                <span class="chip tnum" id="metaChip"></span>
+                <button type="button" class="tool primary" id="graphyBtn" title="조회 결과로 여러 관점의 분석 대시보드를 새 탭에서 엽니다">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/></svg>
+                    시각화 Graphy
+                </button>
+                <button type="button" class="tool" id="csvBtn">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                    CSV 다운로드
+                </button>
+            </div>
+        </section>
+
+        <div class="warnbox" id="warnBox" role="note" hidden></div>
+
+        <section class="card kpis" id="kpis" aria-label="핵심 지표"></section>
+
+        <!-- 01 ECO 타임라인 -->
+        <section aria-labelledby="ecoTitle">
+            <div class="sec-head">
+                <span class="no">01</span>
+                <h2 id="ecoTitle">ECO 전송 타임라인</h2>
+                <p>전송 순서대로 · 누르면 아래 자재 목록을 그 ECO 로 걸러 봅니다</p>
+            </div>
+            <div class="card">
+                <div class="card-head">
+                    <div class="legend" id="ecoLegend"></div>
+                    <span class="card-tools sub" id="ecoSub"></span>
+                </div>
+                <div class="eco-head" aria-hidden="true"><span>전송일</span><span>ECO 번호</span><span>차수</span><span>호기</span><span>구성</span><span class="c-cnt">구분별 건수</span><span>합계</span></div>
+                <ul class="eco-list" id="ecoList"></ul>
+            </div>
+        </section>
+
+        <!-- 02 호기 × 차수 -->
+        <section aria-labelledby="mxTitle">
+            <div class="sec-head">
+                <span class="no">02</span>
+                <h2 id="mxTitle">호기 × 차수</h2>
+                <p>호기마다 어느 차수에 몇 건이 넘어갔는지 · 칸을 누르면 그 호기 · 차수로 걸러 봅니다</p>
+            </div>
+            <div class="card" style="padding-top:12px;">
+                <div id="mxBox"></div>
+            </div>
+        </section>
+
+        <!-- 03 자재 변경 내역 -->
+        <section aria-labelledby="listTitle" id="listSec">
+            <div class="sec-head">
+                <span class="no">03</span>
+                <h2 id="listTitle">자재 변경 내역</h2>
+                <p>행을 누르면 그 자재의 전송 이력 전체와 주석을 봅니다</p>
+            </div>
+            <div class="card">
+                <div class="card-head">
+                    <div class="seg" id="viewSeg" role="group" aria-label="보기 방식">
+                        <button type="button" data-v="event" aria-pressed="true">변경 내역</button>
+                        <button type="button" data-v="item" aria-pressed="false">자재별</button>
+                    </div>
+                    <span class="sub" id="listSub"></span>
+                    <div class="card-tools">
+                        <input type="search" id="q" class="field search" placeholder="자재번호, 상위자재, 블럭, 도면번호, ECO 찾기" aria-label="자재 목록에서 찾기">
+                    </div>
+                </div>
+                <div class="tabs" id="tabs" role="tablist" aria-label="구분"></div>
+                <div class="filters" id="filters" hidden></div>
+                <div class="tbl-wrap" id="tblWrap"><table class="tbl" id="tbl"></table></div>
+                <div class="more" id="more" hidden></div>
+            </div>
+        </section>
+    </div>
+
+    <footer class="pt-3 pb-8 text-center">
+        <p class="text-[12px]" style="color:var(--ink-3);">Copyright © 2026 <b>수배로직설계팀 김영환 M</b>. All rights reserved. Version 1.0.0</p>
+    </footer>
+</main>
+
+</div><!-- /#appContent -->
+
+<!-- 자재 이력 패널 -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drTitle" hidden>
+    <div class="dr-head">
+        <div style="min-width:0;">
+            <h3 id="drTitle">-</h3>
+            <div class="meta" id="drMeta"></div>
+        </div>
+        <button type="button" class="icon-btn" id="drClose" aria-label="닫기" title="닫기 (Esc)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+    </div>
+    <div class="dr-body" id="drBody"></div>
+</aside>
+
+<script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
+<script src="/resources/dist/plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
+
+<!-- th:inline="none" : 스크립트 안의 대괄호를 Thymeleaf 인라인 표현식으로 해석하지 않도록 -->
+<script th:inline="none">
+    var URL_SEARCH = "/extract/wonga/bom/search";
+    var URL_CMT = "/extract/wonga/bom/comments";
+    var STORE_KEY = "searchWongaBom.lastQuery";
+    var GRAPH_KEY = "searchWongaBom.graphPayload";     // 시각화 Graphy 로 넘기는 결과 (새 탭 새로 고침용)
+    var URL_GRAPH = "/extract/wonga/bom/chart";
+
+    /* 시각화 Graphy : 이미 나눈 구분까지 담아 새 탭으로 넘긴다 (서버 재조회 없음) */
+    function openGraphy() {
+        if (!S.res || !S.events.length) return;
+        var p = {
+            v: 1, at: Date.now(), sites: S.res.sites, start: S.res.start, end: S.res.end, names: S.names,
+            truncated: !!S.res.truncated, warnWoks: S.warnWoks,
+            cols: ["d", "ver", "eco", "wok", "matnr", "idnrk", "matkl", "dwg", "qty", "oldq", "unit", "k", "ct"],
+            rows: S.events.map(function (e) { return [e.cr, e.ver, e.eco, e.wok, e.matnr, e.idnrk, e.matkl, e.dwg, e.qty, e.oldq, e.unit, e.k, e.ct]; })
+        };
+        window.__bomGraph = p;
+        try { localStorage.setItem(GRAPH_KEY, JSON.stringify(p)); }
+        catch (e) { try { localStorage.removeItem(GRAPH_KEY); } catch (e2) { /* 저장 공간 부족 : 새 탭은 이 창에서 받아 감 */ } }
+        window.open(URL_GRAPH, "_blank");
+    }
+    var PAGE = 300;                       // 표에 한 번에 그리는 행 수
+
+    /* 구분 : 순서 = 표시 순서 */
+    var KINDS = [
+        { k: "first", name: "최초 전송", cls: "k-first" },
+        { k: "add",   name: "추가",      cls: "k-add" },
+        { k: "mod",   name: "수정",      cls: "k-mod" },
+        { k: "new",   name: "신규",      cls: "k-new" },
+        { k: "del",   name: "삭제",      cls: "k-del" }
+    ];
+    var KIND = {};
+    KINDS.forEach(function (x) { KIND[x.k] = x; });
+    var CTYP_NAME = { Q: "수량 변경", B: "수량 변경(B)", T: "주석 변경" };
+
+    var $ = function (id) { return document.getElementById(id); };
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    var S = {
+        res: null, events: [], items: [], ecos: [], woks: [], vers: [],
+        names: {}, warnWoks: [],
+        view: "event", tab: "all", f: { eco: null, wok: null, ver: null }, q: "",
+        shown: PAGE, list: [], ctl: null, lastFocus: null
+    };
+
+    /* =========================================================
+       조회 조건 : 기간 (최대 1년, 화면에서만 제한)
+       ========================================================= */
+
+    function toDateStr(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+    function parseDate(s) { var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return p ? new Date(+p[1], +p[2] - 1, +p[3]) : null; }
+    // 시작일로부터 1년이 되는 마지막 날 (예 : 2025-12-07 → 2026-12-06)
+    function maxEndOf(s) { var d = parseDate(s); return d ? new Date(d.getFullYear() + 1, d.getMonth(), d.getDate() - 1) : null; }
+
+    function setPreset(m) {
+        var end = new Date(); end.setHours(0, 0, 0, 0);
+        var start = new Date(end.getFullYear(), end.getMonth() - m, end.getDate() + 1);
+        $("start").value = toDateStr(start);
+        $("end").value = toDateStr(end);
+        markPreset(m);
+        showErr("");
+    }
+    function markPreset(m) {
+        Array.prototype.forEach.call($("preset").querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(+b.dataset.m === m)); });
+    }
+
+    function validate() {
+        var sites = $("sites").value.trim(), s = $("start").value, e = $("end").value;
+        $("sites").removeAttribute("aria-invalid"); $("start").removeAttribute("aria-invalid"); $("end").removeAttribute("aria-invalid");
+        if (!sites) { $("sites").setAttribute("aria-invalid", "true"); return "현장번호(또는 공사번호)를 입력해 주세요."; }
+        var bad = sites.split(/[\s,;]+/).filter(function (t) { return t && !/^[A-Za-z0-9\-]{6,24}$/.test(t); });
+        if (bad.length) { $("sites").setAttribute("aria-invalid", "true"); return "현장번호는 6자리 이상 영문·숫자입니다 : " + bad.slice(0, 3).join(", "); }
+        if (!parseDate(s) || !parseDate(e)) { $("start").setAttribute("aria-invalid", "true"); return "전송 기간을 입력해 주세요."; }
+        if (s > e) { $("end").setAttribute("aria-invalid", "true"); return "종료일이 시작일보다 앞입니다."; }
+        if (parseDate(e) > maxEndOf(s)) { $("end").setAttribute("aria-invalid", "true"); return "기간은 최대 1년입니다. 종료일을 " + toDateStr(maxEndOf(s)) + " 이전으로 해 주세요."; }
+        return "";
+    }
+    function showErr(msg) { $("qErr").textContent = msg; $("qErr").hidden = !msg; }
+
+    /* =========================================================
+       조회
+       ========================================================= */
+
+    function run() {
+        var err = validate();
+        showErr(err);
+        if (err) return;
+        var q = { sites: $("sites").value.trim(), start: $("start").value, end: $("end").value };
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(q)); } catch (e) { /* 무시 */ }
+        if (history.replaceState) history.replaceState(null, "", location.pathname + "?site=" + encodeURIComponent(q.sites.replace(/[\s,;]+/g, ",")));
+
+        if (S.ctl) S.ctl.abort();
+        S.ctl = window.AbortController ? new AbortController() : null;
+        var t0 = Date.now();
+        $("runBtn").disabled = true; $("runText").textContent = "조회 중…";
+        $("resultBody").hidden = true; $("stateBox").hidden = false;
+        $("stateBox").innerHTML = "<div class='state' role='status'><div class='calc-dots' aria-hidden='true'><i></i><i></i><i></i></div>"
+            + "<p class='t'>전송 이력을 읽고 있습니다</p><p class='d'><span id='elapsed'>0</span>초 · 현장 1곳 1년치는 보통 2~6초 걸립니다</p></div>";
+        var timer = setInterval(function () { var el = $("elapsed"); if (el) el.textContent = Math.floor((Date.now() - t0) / 1000); }, 500);
+
+        var body = new URLSearchParams();
+        body.append("sites", q.sites); body.append("start", q.start); body.append("end", q.end);
+        fetch(URL_SEARCH, { method: "POST", body: body, signal: S.ctl ? S.ctl.signal : undefined })
+            .then(function (res) {
+                return res.json().catch(function () { throw new Error("서버 응답을 읽지 못했습니다. (HTTP " + res.status + ")"); })
+                    .then(function (json) { if (!res.ok || json.error) throw new Error(json.error || ("HTTP " + res.status)); return json; });
+            })
+            .then(function (json) { setResult(json); })
+            .catch(function (e) {
+                if (e.name === "AbortError") return;
+                $("stateBox").innerHTML = "<div class='state error' role='alert'><p class='t'>조회하지 못했습니다</p><p class='d'>" + esc(e.message || String(e)) + "</p></div>";
+            })
+            .then(function () { clearInterval(timer); $("runBtn").disabled = false; $("runText").textContent = "조회"; });
+    }
+
+    /* =========================================================
+       분류 : 자재(공사번호 + 상위자재 + 자재번호 + 블럭)마다 차수 · 전송일 순서로
+       ========================================================= */
+
+    function setResult(json) {
+        S.res = json;
+        S.names = json.names || {};
+        var H = {};
+        (json.head || []).forEach(function (h, i) { H[h] = i; });
+        var g = function (r, c) { var v = r[H[c]]; return v == null ? "" : String(v); };
+
+        var byKey = {}, keys = [];
+        S.events = (json.rows || []).map(function (r) {
+            var ver = g(r, "WOKVER");
+            var ev = {
+                d: g(r, "IF_DATE"), t: g(r, "IF_TIME"), cr: g(r, "CRDAT") || g(r, "IF_DATE"), seq: +g(r, "SEQNO") || 0,
+                eco: g(r, "AENNR"), wok: g(r, "WOKNUM"), matnr: g(r, "MATNR"), idnrk: g(r, "IDNRK"), matkl: g(r, "MATKL"),
+                qty: g(r, "MENGE"), unit: g(r, "MEINS"), oldq: g(r, "OLD_QUAN"), pt: g(r, "PRCTYP"), ct: g(r, "CTYP"),
+                ver: ver === "" ? null : +ver, dwg: g(r, "DZEINR")
+            };
+            ev.key = ev.wok + "|" + ev.matnr + "|" + ev.idnrk + "|" + ev.matkl;
+            if (!byKey[ev.key]) { byKey[ev.key] = []; keys.push(ev.key); }
+            byKey[ev.key].push(ev);
+            return ev;
+        });
+
+        S.items = keys.map(function (k) {
+            var evs = byKey[k].sort(cmpEv), seen = false;
+            var it = { key: k, wok: evs[0].wok, matnr: evs[0].matnr, idnrk: evs[0].idnrk, matkl: evs[0].matkl, events: evs, cnt: {} };
+            evs.forEach(function (ev) {
+                ev.k = ev.pt === "D" ? "del" : ev.pt === "N" ? "new" : ev.pt === "C" ? "mod" : ev.pt === "A" ? (seen ? "add" : "first") : "mod";
+                seen = true;
+                ev.item = it;
+                it.cnt[ev.k] = (it.cnt[ev.k] || 0) + 1;
+            });
+            var last = evs[evs.length - 1];
+            it.dwg = last.dwg || evs[0].dwg;
+            it.deleted = last.k === "del";
+            it.cur = it.deleted ? "" : last.qty;
+            it.unit = last.unit;
+            it.firstEv = evs[0];
+            return it;
+        });
+        S.events.sort(cmpEvGlobal);
+
+        // ECO
+        var ecoMap = {};
+        S.events.forEach(function (ev) {
+            var key = ev.eco || "(ECO 없음)";
+            var e = ecoMap[key] || (ecoMap[key] = { eco: key, d: ev.cr, vers: {}, woks: {}, cnt: {}, n: 0 });
+            if (ev.cr && ev.cr < e.d) e.d = ev.cr;
+            if (ev.ver != null) e.vers[ev.ver] = 1;
+            e.woks[ev.wok] = 1;
+            e.cnt[ev.k] = (e.cnt[ev.k] || 0) + 1;
+            e.n++;
+        });
+        S.ecos = Object.keys(ecoMap).map(function (k) { return ecoMap[k]; }).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : a.eco < b.eco ? -1 : 1; });
+
+        // 호기 · 차수
+        var wokSet = {}, verSet = {}, minVer = {};
+        S.events.forEach(function (ev) {
+            wokSet[ev.wok] = 1;
+            var v = ev.ver == null ? -1 : ev.ver;
+            verSet[v] = 1;
+            if (minVer[ev.wok] == null || v < minVer[ev.wok]) minVer[ev.wok] = v;
+        });
+        S.woks = Object.keys(wokSet).sort();
+        S.vers = Object.keys(verSet).map(Number).sort(function (a, b) { return a - b; });
+        S.warnWoks = S.woks.filter(function (w) { return minVer[w] > 0; });
+
+        S.tab = "all"; S.f = { eco: null, wok: null, ver: null }; S.q = ""; $("q").value = ""; S.shown = PAGE;
+
+        if (!S.events.length) {
+            $("resultBody").hidden = true; $("stateBox").hidden = false;
+            $("stateBox").innerHTML = "<div class='state' role='status'><p class='t'>기간 안에 전송 이력이 없습니다</p><p class='d'>현장번호와 기간을 확인해 주세요. "
+                + "현장이 1년보다 오래됐다면 기간을 앞으로 옮겨 보세요.</p></div>";
+            return;
+        }
+        $("stateBox").hidden = true;
+        $("resultBody").hidden = false;
+        renderHead();
+        renderKpis();
+        renderEcos();
+        renderMatrix();
+        renderList();
+        var b = $("resultBody");
+        b.classList.remove("show"); void b.offsetWidth; b.classList.add("show");
+    }
+
+    function verOf(ev) { return ev.ver == null ? -1 : ev.ver; }
+    function cmpEv(a, b) { return verOf(a) - verOf(b) || cmpStr(a.d, b.d) || cmpStr(a.t, b.t) || a.seq - b.seq; }
+    function cmpEvGlobal(a, b) { return cmpStr(a.wok, b.wok) || cmpEv(a, b) || cmpStr(a.matnr, b.matnr) || cmpStr(a.idnrk, b.idnrk); }
+    function cmpStr(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+
+    /* =========================================================
+       그리기
+       ========================================================= */
+
+    function renderHead() {
+        var res = S.res, names = {}, list = [];
+        Object.keys(S.names).forEach(function (w) { var n = S.names[w]; if (n && !names[n]) { names[n] = 1; list.push(n); } });
+        $("siteTitle").textContent = (res.sites || []).join(", ") + (list.length ? "  ·  " + list.slice(0, 2).join(", ") + (list.length > 2 ? " 외 " + (list.length - 2) : "") : "");
+        $("siteSub").textContent = "전송 기간 " + fmtDay(res.start) + " ~ " + fmtDay(res.end) + " · 호기 " + S.woks.length + "개 · ECO " + S.ecos.length + "건";
+        $("metaChip").innerHTML = "전송 이력 <b>" + num(S.events.length) + "</b>행 · " + (res.elapsed / 1000).toFixed(1) + "초";
+
+        var warn = [];
+        if (S.warnWoks.length) warn.push("<b>" + S.warnWoks.length + "개 호기</b>(" + S.warnWoks.slice(0, 6).map(esc).join(", ") + (S.warnWoks.length > 6 ? " …" : "")
+            + ")는 기간 안에 0차 전송이 없습니다. 기간 이전에 넘어간 자재가 '최초 전송'으로 잡힐 수 있으니 기간을 앞으로 옮겨 확인해 주세요.");
+        if (res.truncated) warn.push("결과가 많아 앞쪽 " + num(S.events.length) + "행만 받았습니다. 현장을 나눠서 조회해 주세요.");
+        $("warnBox").hidden = !warn.length;
+        $("warnBox").innerHTML = warn.length ? ICON.warn + "<div>" + warn.join("<br>") + "</div>" : "";
+    }
+
+    function renderKpis() {
+        var tot = {};
+        S.events.forEach(function (ev) { tot[ev.k] = (tot[ev.k] || 0) + 1; });
+        var html = kpi("호기", S.woks.length, "개", "공사번호 기준")
+                 + kpi("ECO", S.ecos.length, "건", "최대 " + (S.vers.length ? S.vers[S.vers.length - 1] : 0) + "차")
+                 + kpi("자재", S.items.length, "종", "삭제로 끝난 자재 " + num(S.items.filter(function (it) { return it.deleted; }).length));
+        KINDS.forEach(function (x) {
+            var n = tot[x.k] || 0;
+            html += "<button type='button' class='kpi " + x.cls + "' data-k='" + x.k + "' aria-pressed='" + (S.tab === x.k) + "' title='" + x.name + "만 보기'>"
+                + "<span class='l'><i class='kd'></i>" + x.name + "</span><span class='v'>" + num(n) + "<small>건</small></span>"
+                + "<span class='s'>전체 이력의 " + fmtPct(pct(n, S.events.length)) + "%</span></button>";
+        });
+        $("kpis").innerHTML = html;
+    }
+    function kpi(l, v, u, s) {
+        return "<div class='kpi'><span class='l'>" + l + "</span><span class='v'>" + num(v) + "<small>" + u + "</small></span><span class='s'>" + esc(s) + "</span></div>";
+    }
+
+    function stackHtml(cnt, total) {
+        return "<span class='stack' aria-hidden='true'>" + KINDS.filter(function (x) { return cnt[x.k]; }).map(function (x) {
+            return "<i class='" + x.cls + "' style='width:" + pct(cnt[x.k], total) + "%'></i>";
+        }).join("") + "</span>";
+    }
+    function cntText(cnt) {
+        return KINDS.filter(function (x) { return cnt[x.k]; }).map(function (x) {
+            return "<span class='" + x.cls + "'><i class='kd'></i>" + x.name + " <b>" + num(cnt[x.k]) + "</b></span>";
+        }).join("");
+    }
+    function cntPlain(cnt) {
+        return KINDS.filter(function (x) { return cnt[x.k]; }).map(function (x) { return x.name + " " + num(cnt[x.k]); }).join(", ");
+    }
+
+    function renderEcos() {
+        $("ecoLegend").innerHTML = KINDS.map(function (x) { return "<span class='" + x.cls + "'><i class='kd'></i>" + x.name + "</span>"; }).join("");
+        $("ecoSub").textContent = num(S.ecos.length) + "건 · " + fmtDay(S.ecos[0].d) + " ~ " + fmtDay(S.ecos[S.ecos.length - 1].d);
+        $("ecoList").innerHTML = S.ecos.map(function (e) {
+            var vers = Object.keys(e.vers).map(Number).sort(function (a, b) { return a - b; });
+            var vt = !vers.length ? "-" : vers.length === 1 ? vers[0] + "차" : vers[0] + "~" + vers[vers.length - 1] + "차";
+            var woks = Object.keys(e.woks).length;
+            return "<li><button type='button' class='eco' data-eco='" + esc(e.eco) + "' aria-pressed='" + (S.f.eco === e.eco) + "'"
+                + " aria-label='" + esc(fmtDay(e.d) + " ECO " + e.eco + ", " + vt + ", 호기 " + woks + "개, " + cntPlain(e.cnt)) + "'>"
+                + "<span class='dt'>" + fmtDay(e.d).slice(5) + "<small>" + e.d.slice(0, 4) + "</small></span>"
+                + "<span class='no'>" + esc(ecoText(e.eco)) + "</span>"
+                + "<span class='vr'>" + vt + "</span>"
+                + "<span class='hg'>" + woks + "호기</span>"
+                + stackHtml(e.cnt, e.n)
+                + "<span class='cnts'>" + cntText(e.cnt) + "</span>"
+                + "<span class='tt'>" + num(e.n) + "</span></button></li>";
+        }).join("");
+    }
+
+    function renderMatrix() {
+        var m = {}, rowT = {}, colT = {};
+        S.events.forEach(function (ev) {
+            var v = verOf(ev), k = ev.wok + "|" + v;
+            var c = m[k] || (m[k] = { n: 0, cnt: {} });
+            c.n++; c.cnt[ev.k] = (c.cnt[ev.k] || 0) + 1;
+            rowT[ev.wok] = (rowT[ev.wok] || 0) + 1;
+            colT[v] = (colT[v] || 0) + 1;
+        });
+        var warn = {};
+        S.warnWoks.forEach(function (w) { warn[w] = 1; });
+        var h = "<div class='mx-wrap'><table class='mx'><thead><tr><th class='rh'>호기  /  차수</th>";
+        S.vers.forEach(function (v) { h += "<th>" + (v < 0 ? "차수 없음" : v + "차") + "</th>"; });
+        h += "<th>합계</th><th>현재 자재</th></tr></thead><tbody>";
+        var live = {};
+        S.items.forEach(function (it) { if (!it.deleted) live[it.wok] = (live[it.wok] || 0) + 1; });
+        S.woks.forEach(function (w) {
+            h += "<tr><th class='rh' title='" + esc(S.names[w] || w) + "'>" + esc(w) + (warn[w] ? "<span class='w' title='기간 안에 0차 전송 없음'>! 0차 없음</span>" : "") + "</th>";
+            S.vers.forEach(function (v) {
+                var c = m[w + "|" + v];
+                if (!c) { h += "<td><span class='cell zero'>·</span></td>"; return; }
+                var on = S.f.wok === w && S.f.ver === v;
+                h += "<td><button type='button' class='cell' data-w='" + esc(w) + "' data-v='" + v + "' aria-pressed='" + on + "'"
+                    + " title='" + esc(w + " · " + (v < 0 ? "차수 없음" : v + "차") + " : " + cntPlain(c.cnt)) + "'"
+                    + " aria-label='" + esc(w + " " + (v < 0 ? "차수 없음" : v + "차") + ", " + cntPlain(c.cnt)) + "'>"
+                    + "<b>" + num(c.n) + "</b>" + stackHtml(c.cnt, c.n) + "</button></td>";
+            });
+            h += "<td class='tot'>" + num(rowT[w]) + "</td><td class='tot'>" + num(live[w] || 0) + "</td></tr>";
+        });
+        h += "<tr><th class='rh tot'>합계</th>";
+        S.vers.forEach(function (v) { h += "<td class='tot'>" + num(colT[v] || 0) + "</td>"; });
+        h += "<td class='tot'>" + num(S.events.length) + "</td><td class='tot'>" + num(S.items.filter(function (it) { return !it.deleted; }).length) + "</td></tr></tbody></table></div>";
+        $("mxBox").innerHTML = h;
+    }
+
+    /* ── 03 자재 목록 ── */
+
+    // 구분 탭을 뺀 나머지 조건 (ECO · 호기 · 차수 · 찾기)
+    function passBase(ev) {
+        if (S.f.eco && (ev.eco || "(ECO 없음)") !== S.f.eco) return false;
+        if (S.f.wok && ev.wok !== S.f.wok) return false;
+        if (S.f.ver != null && verOf(ev) !== S.f.ver) return false;
+        if (S.q) {
+            var q = S.q;
+            if ((ev.idnrk + " " + ev.matnr + " " + ev.matkl + " " + ev.dwg + " " + ev.eco + " " + ev.wok).toLowerCase().indexOf(q) < 0) return false;
+        }
+        return true;
+    }
+
+    function renderList() {
+        var base = S.events.filter(passBase);
+        var cnt = {};
+        base.forEach(function (ev) { cnt[ev.k] = (cnt[ev.k] || 0) + 1; });
+        var evs = S.tab === "all" ? base : base.filter(function (ev) { return ev.k === S.tab; });
+
+        if (S.view === "item") {
+            var seen = {}, items = [];
+            evs.forEach(function (ev) { if (!seen[ev.key]) { seen[ev.key] = 1; items.push(ev.item); } });
+            items.sort(function (a, b) { return cmpStr(a.wok, b.wok) || cmpEv(a.firstEv, b.firstEv) || cmpStr(a.matkl, b.matkl) || cmpStr(a.idnrk, b.idnrk); });
+            S.list = items;
+        } else {
+            S.list = evs;
+        }
+
+        // 탭 (구분별 건수 : 변경 내역 = 이력 행, 자재별 = 그 구분이 있는 자재 수)
+        var tabCnt = cnt;
+        if (S.view === "item") {
+            tabCnt = {};
+            var per = {};
+            base.forEach(function (ev) { var k = ev.k + "|" + ev.key; if (!per[k]) { per[k] = 1; tabCnt[ev.k] = (tabCnt[ev.k] || 0) + 1; } });
+            var all = {}; base.forEach(function (ev) { all[ev.key] = 1; });
+            tabCnt.all = Object.keys(all).length;
+        } else tabCnt.all = base.length;
+        $("tabs").innerHTML = "<button type='button' class='tab' role='tab' data-k='all' aria-selected='" + (S.tab === "all") + "'>전체 <em>" + num(tabCnt.all) + "</em></button>"
+            + KINDS.map(function (x) {
+                return "<button type='button' class='tab " + x.cls + "' role='tab' data-k='" + x.k + "' aria-selected='" + (S.tab === x.k) + "'><i class='kd'></i>" + x.name + " <em>" + num(tabCnt[x.k] || 0) + "</em></button>";
+            }).join("");
+
+        // 걸러 보는 조건
+        var fc = [];
+        if (S.f.eco) fc.push(["eco", "ECO", S.f.eco]);
+        if (S.f.wok) fc.push(["wok", "호기", S.f.wok]);
+        if (S.f.ver != null) fc.push(["ver", "차수", S.f.ver < 0 ? "차수 없음" : S.f.ver + "차"]);
+        $("filters").hidden = !fc.length;
+        $("filters").innerHTML = fc.map(function (x) {
+            return "<button type='button' class='fchip' data-f='" + x[0] + "' title='이 조건 해제'><span class='k'>" + x[1] + "</span>" + esc(x[2]) + "<span class='x'>" + ICON.x + "</span></button>";
+        }).join("") + (fc.length > 1 ? "<button type='button' class='tool' id='fClear' style='height:26px;'>모두 해제</button>" : "");
+
+        $("listSub").textContent = S.view === "item" ? "자재 " + num(S.list.length) + "종" : "이력 " + num(S.list.length) + "행";
+        S.shown = Math.min(PAGE, S.list.length) || PAGE;
+        drawTable();
+        renderKpiPressed();
+    }
+
+    function drawTable() {
+        var rows = S.list.slice(0, S.shown), h;
+        if (S.view === "item") {
+            h = "<thead><tr><th>호기</th><th>상위자재</th><th>자재번호</th><th>블럭</th><th>도면번호</th><th>최초 전송</th><th>이력</th><th class='r'>현재 수량</th><th>상태</th></tr></thead><tbody>";
+            h += rows.map(function (it, i) {
+                var f = it.firstEv;
+                return "<tr tabindex='0' data-i='" + i + "'><td class='m'>" + esc(it.wok) + "</td><td class='m dim'>" + parentText(it) + "</td>"
+                    + "<td class='m'>" + esc(it.idnrk) + "</td><td class='m'>" + esc(it.matkl) + "</td><td class='m dim'>" + esc(it.dwg) + "</td>"
+                    + "<td>" + fmtDay(f.cr) + " <span class='dim'>· " + verText(f) + "</span></td>"
+                    + "<td><span class='hist'>" + KINDS.filter(function (x) { return it.cnt[x.k]; }).map(function (x) {
+                        return "<span class='badge " + x.cls + "' title='" + x.name + " " + it.cnt[x.k] + "건'><i class='kd'></i>" + x.name + (it.cnt[x.k] > 1 ? " " + it.cnt[x.k] : "") + "</span>";
+                    }).join("") + "</span></td>"
+                    + "<td class='r'><b>" + (it.deleted ? "-" : esc(it.cur)) + "</b> <span class='dim'>" + esc(it.deleted ? "" : it.unit) + "</span></td>"
+                    + "<td>" + (it.deleted ? "<span class='state-del'>삭제됨</span>" : "사용 중") + "</td></tr>";
+            }).join("");
+        } else {
+            h = "<thead><tr><th>구분</th><th>전송일</th><th>차수</th><th>ECO</th><th>호기</th><th>상위자재</th><th>자재번호</th><th>블럭</th><th>도면번호</th><th class='r'>수량</th><th>비고</th></tr></thead><tbody>";
+            h += rows.map(function (ev, i) {
+                var x = KIND[ev.k];
+                return "<tr tabindex='0' data-i='" + i + "'><td><span class='badge " + x.cls + "'><i class='kd'></i>" + x.name + "</span></td>"
+                    + "<td>" + fmtDay(ev.cr) + "</td><td>" + verText(ev) + "</td><td class='m'>" + esc(ecoText(ev.eco)) + "</td>"
+                    + "<td class='m'>" + esc(ev.wok) + "</td><td class='m dim'>" + parentText(ev) + "</td>"
+                    + "<td class='m'>" + esc(ev.idnrk) + "</td><td class='m'>" + esc(ev.matkl) + "</td><td class='m dim'>" + esc(ev.dwg) + "</td>"
+                    + "<td class='r'>" + qtyHtml(ev) + "</td><td class='dim'>" + esc(noteText(ev)) + "</td></tr>";
+            }).join("");
+        }
+        if (!rows.length) h += "<tr><td colspan='11' class='empty'>조건에 맞는 자재가 없습니다</td></tr>";
+        $("tbl").innerHTML = h + "</tbody>";
+        var rest = S.list.length - S.shown;
+        $("more").hidden = rest <= 0;
+        $("more").innerHTML = rest > 0 ? num(S.shown) + " / " + num(S.list.length) + " 표시 <button type='button' class='tool' id='moreBtn'>" + num(Math.min(PAGE, rest)) + "개 더 보기</button>"
+            + (rest > PAGE ? "<button type='button' class='tool' id='allBtn'>모두 보기</button>" : "") : "";
+    }
+
+    function parentText(x) { return x.matnr === x.wok ? "<span title='호기 바로 아래'>-</span>" : esc(x.matnr); }
+    function verText(ev) { return ev.ver == null ? "-" : ev.ver === 0 ? "0차" : ev.ver + "차"; }
+    function noteText(ev) {
+        if (ev.k === "mod") return CTYP_NAME[ev.ct] || ("변경 " + (ev.ct || ""));
+        if (ev.k === "add") return "다시 전송";
+        return "";
+    }
+    function qtyHtml(ev) {
+        var u = ev.unit ? " <span class='dim'>" + esc(ev.unit) + "</span>" : "";
+        if (ev.k === "mod" && ev.oldq !== "" && ev.oldq !== ev.qty) {
+            var d = (parseFloat(ev.qty) || 0) - (parseFloat(ev.oldq) || 0);
+            return "<span class='qchg'><s>" + esc(ev.oldq) + "</s>→ " + esc(ev.qty) + (d ? " <span class='" + (d > 0 ? "up" : "dn") + "'>" + (d > 0 ? "+" : "") + num(d) + "</span>" : "") + "</span>" + u;
+        }
+        if (ev.k === "del") return "<span class='dim'><s>" + esc(ev.qty) + "</s></span>" + u;
+        return "<b>" + esc(ev.qty) + "</b>" + u;
+    }
+
+    function renderKpiPressed() {
+        Array.prototype.forEach.call($("kpis").querySelectorAll("button.kpi"), function (b) { b.setAttribute("aria-pressed", String(S.tab === b.dataset.k)); });
+        Array.prototype.forEach.call($("ecoList").querySelectorAll(".eco"), function (b) { b.setAttribute("aria-pressed", String(S.f.eco === b.dataset.eco)); });
+        Array.prototype.forEach.call($("mxBox").querySelectorAll(".cell[data-w]"), function (b) {
+            b.setAttribute("aria-pressed", String(S.f.wok === b.dataset.w && S.f.ver === +b.dataset.v));
+        });
+    }
+
+    function goList() { $("listSec").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }); }
+
+    /* =========================================================
+       자재 이력 패널
+       ========================================================= */
+
+    function openDrawer(it, from) {
+        S.lastFocus = from || document.activeElement;
+        $("drTitle").textContent = it.idnrk;
+        $("drMeta").innerHTML = "<span class='chip'>호기 <b class='mono'>" + esc(it.wok) + "</b></span>"
+            + (it.matnr !== it.wok ? "<span class='chip'>상위자재 <b class='mono'>" + esc(it.matnr) + "</b></span>" : "")
+            + "<span class='chip'>블럭 <b class='mono'>" + esc(it.matkl) + "</b></span>"
+            + (it.dwg ? "<span class='chip'>도면 <b class='mono'>" + esc(it.dwg) + "</b></span>" : "");
+        var f = it.firstEv;
+        var html = "<div class='dr-sum'><div><span>처음 전송</span><b>" + fmtDay(f.cr) + "</b></div><div><span>이력</span><b>" + it.events.length + "건</b></div>"
+            + "<div><span>현재</span><b" + (it.deleted ? " class='state-del'>삭제됨" : ">" + esc(it.cur) + " " + esc(it.unit || "")) + "</b></div></div><ol class='tl'>";
+        it.events.forEach(function (ev) {
+            var x = KIND[ev.k];
+            html += "<li class='" + x.cls + "'><div class='row1'><span class='badge " + x.cls + "'><i class='kd'></i>" + x.name + "</span>"
+                + "<span class='dt'>" + fmtDay(ev.cr) + "</span><span class='dim'>" + verText(ev) + "</span><span class='eco-no'>" + esc(ecoText(ev.eco)) + "</span></div>"
+                + "<div class='row2'>수량 " + qtyHtml(ev) + (noteText(ev) ? " · " + esc(noteText(ev)) : "") + "</div>"
+                + "<div class='cmt loading' data-d='" + esc(ev.d) + "' data-eco='" + esc(ev.eco) + "'>주석 확인 중…</div></li>";
+        });
+        $("drBody").innerHTML = html + "</ol>";
+        $("scrim").hidden = false; $("drawer").hidden = false;
+        $("drClose").focus();
+        loadComments(it);
+    }
+
+    function closeDrawer() {
+        $("scrim").hidden = true; $("drawer").hidden = true;
+        if (S.lastFocus && S.lastFocus.focus) S.lastFocus.focus({ preventScroll: true });
+    }
+
+    function loadComments(it) {
+        var days = {};
+        it.events.forEach(function (ev) { if (ev.d) days[ev.d] = 1; });
+        var url = URL_CMT + "?woknum=" + encodeURIComponent(it.wok) + "&matnr=" + encodeURIComponent(it.matnr)
+            + "&idnrk=" + encodeURIComponent(it.idnrk) + "&dates=" + Object.keys(days).join(",");
+        var key = it.key;
+        fetch(url).then(function (r) { return r.json(); }).then(function (list) {
+            if ($("drawer").hidden || $("drTitle").textContent !== it.idnrk) return;
+            var by = {};
+            (Array.isArray(list) ? list : []).forEach(function (c) { var k = c.date + "|" + c.aennr; (by[k] = by[k] || []).push(c.text || ""); });
+            Array.prototype.forEach.call($("drBody").querySelectorAll(".cmt"), function (el) {
+                var t = by[el.dataset.d + "|" + el.dataset.eco];
+                el.classList.remove("loading");
+                if (t && t.length) el.textContent = t.join("\n"); else el.remove();
+            });
+            void key;
+        }).catch(function () {
+            Array.prototype.forEach.call($("drBody").querySelectorAll(".cmt"), function (el) { el.textContent = "주석을 불러오지 못했습니다"; el.classList.remove("loading"); });
+        });
+    }
+
+    /* =========================================================
+       CSV (지금 보이는 목록 전체)
+       ========================================================= */
+
+    function downloadCsv() {
+        var lines;
+        if (S.view === "item") {
+            lines = [["호기", "상위자재", "자재번호", "블럭", "도면번호", "최초 전송일", "최초 차수", "최초 ECO"].concat(KINDS.map(function (x) { return x.name + " 건수"; })).concat(["현재 수량", "단위", "상태"])];
+            S.list.forEach(function (it) {
+                var f = it.firstEv;
+                lines.push([it.wok, it.matnr === it.wok ? "" : it.matnr, it.idnrk, it.matkl, it.dwg, fmtDay(f.cr), f.ver == null ? "" : f.ver, ecoText(f.eco)]
+                    .concat(KINDS.map(function (x) { return it.cnt[x.k] || 0; })).concat([it.deleted ? "" : it.cur, it.unit, it.deleted ? "삭제됨" : "사용 중"]));
+            });
+        } else {
+            lines = [["구분", "전송일", "차수", "ECO", "호기", "상위자재", "자재번호", "블럭", "도면번호", "이전 수량", "수량", "단위", "비고"]];
+            S.list.forEach(function (ev) {
+                lines.push([KIND[ev.k].name, fmtDay(ev.cr), ev.ver == null ? "" : ev.ver, ecoText(ev.eco), ev.wok, ev.matnr === ev.wok ? "" : ev.matnr,
+                    ev.idnrk, ev.matkl, ev.dwg, ev.k === "mod" ? ev.oldq : "", ev.qty, ev.unit, noteText(ev)]);
+            });
+        }
+        var csv = "﻿" + lines.map(function (r) {
+            return r.map(function (v) { v = v == null ? "" : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(",");
+        }).join("\r\n");
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        a.download = "현장BOM변경이력_" + (S.res.sites || []).join("_") + "_" + (S.view === "item" ? "자재별" : "변경내역") + "_" + S.res.start + "_" + S.res.end + ".csv";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    }
+
+    /* =========================================================
+       이벤트
+       ========================================================= */
+
+    function bindUi() {
+        $("qForm").addEventListener("submit", function (e) { e.preventDefault(); run(); });
+        $("sites").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); run(); } });
+        $("preset").addEventListener("click", function (e) { var b = e.target.closest("button[data-m]"); if (b) setPreset(+b.dataset.m); });
+        ["start", "end"].forEach(function (id) {
+            $(id).addEventListener("change", function () { markPreset(null); showErr(validate() === "현장번호(또는 공사번호)를 입력해 주세요." ? "" : validate()); });
+        });
+
+        $("kpis").addEventListener("click", function (e) {
+            var b = e.target.closest("button.kpi");
+            if (!b) return;
+            S.tab = S.tab === b.dataset.k ? "all" : b.dataset.k;
+            renderList(); goList();
+        });
+        $("ecoList").addEventListener("click", function (e) {
+            var b = e.target.closest(".eco");
+            if (!b) return;
+            S.f.eco = S.f.eco === b.dataset.eco ? null : b.dataset.eco;
+            renderList(); goList();
+        });
+        $("mxBox").addEventListener("click", function (e) {
+            var b = e.target.closest(".cell[data-w]");
+            if (!b) return;
+            var same = S.f.wok === b.dataset.w && S.f.ver === +b.dataset.v;
+            S.f.wok = same ? null : b.dataset.w;
+            S.f.ver = same ? null : +b.dataset.v;
+            renderList(); goList();
+        });
+        $("viewSeg").addEventListener("click", function (e) {
+            var b = e.target.closest("button[data-v]");
+            if (!b || S.view === b.dataset.v) return;
+            S.view = b.dataset.v;
+            Array.prototype.forEach.call(this.querySelectorAll("button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+            renderList();
+        });
+        $("tabs").addEventListener("click", function (e) {
+            var b = e.target.closest(".tab");
+            if (!b) return;
+            S.tab = b.dataset.k;
+            renderList();
+            var again = $("tabs").querySelector(".tab[data-k='" + S.tab + "']");
+            if (again) again.focus({ preventScroll: true });
+        });
+        $("filters").addEventListener("click", function (e) {
+            if (e.target.closest("#fClear")) { S.f = { eco: null, wok: null, ver: null }; renderList(); return; }
+            var b = e.target.closest(".fchip");
+            if (!b) return;
+            if (b.dataset.f === "wok" || b.dataset.f === "ver") { S.f.wok = null; S.f.ver = null; } else S.f[b.dataset.f] = null;
+            renderList();
+        });
+        var qt = null;
+        $("q").addEventListener("input", function () {
+            clearTimeout(qt);
+            var v = this.value;
+            qt = setTimeout(function () { S.q = v.trim().toLowerCase(); renderList(); }, 200);
+        });
+        $("more").addEventListener("click", function (e) {
+            if (e.target.closest("#moreBtn")) S.shown += PAGE;
+            else if (e.target.closest("#allBtn")) S.shown = S.list.length;
+            else return;
+            drawTable();
+        });
+        var openRow = function (tr) {
+            var x = S.list[+tr.dataset.i];
+            if (x) openDrawer(S.view === "item" ? x : x.item, tr);
+        };
+        $("tbl").addEventListener("click", function (e) { var tr = e.target.closest("tr[data-i]"); if (tr) openRow(tr); });
+        $("tbl").addEventListener("keydown", function (e) {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            var tr = e.target.closest("tr[data-i]");
+            if (tr) { e.preventDefault(); openRow(tr); }
+        });
+        $("csvBtn").addEventListener("click", downloadCsv);
+        $("graphyBtn").addEventListener("click", openGraphy);
+        $("drClose").addEventListener("click", closeDrawer);
+        $("scrim").addEventListener("click", closeDrawer);
+        document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape" && !$("drawer").hidden) closeDrawer();
+            // 패널 안에서만 Tab 이 돌도록
+            if (e.key === "Tab" && !$("drawer").hidden && !$("drawer").contains(document.activeElement)) { e.preventDefault(); $("drClose").focus(); }
+        });
+    }
+
+    /* =========================================================
+       유틸
+       ========================================================= */
+
+    var ICON = {
+        warn: "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3l10 18H2z'/><path d='M12 10v5M12 18h.01'/></svg>",
+        x:    "<svg width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='3' stroke-linecap='round'><path d='M6 6l12 12M18 6L6 18'/></svg>"
+    };
+    function pad(n) { return n < 10 ? "0" + n : "" + n; }
+    function num(n) { return Number(n || 0).toLocaleString("ko-KR", { maximumFractionDigits: 3 }); }
+    function pct(a, b) { return b ? a / b * 100 : 0; }
+    function fmtPct(x) { return x === 0 ? "0" : x < 0.1 ? "<0.1" : x >= 99.95 ? "100" : x.toFixed(1).replace(/\.0$/, ""); }
+    function fmtDay(s) { s = String(s || ""); return /^\d{8}$/.test(s) ? s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6) : s; }
+    /** 화면에 보이는 ECO 번호 앞에 'ECO' 를 붙인다 (숫자만 있으면 무엇인지 알기 어려움) */
+    function ecoText(x) { x = String(x == null ? "" : x); return x && x.charAt(0) !== "(" ? "ECO " + x : x; }
+    function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+
+    /* =========================================================
+       시작
+       ========================================================= */
+
+    (function initTheme() {
+        var dark = localStorage.getItem('theme') !== 'light';
+        document.documentElement.classList.toggle('dark', dark);
+        $('darkModeToggle').checked = dark;
+        $('themeLabel').textContent = dark ? '다크모드' : '라이트모드';
+    })();
+    $('darkModeToggle').addEventListener('change', function () {
+        document.documentElement.classList.toggle('dark', this.checked);
+        localStorage.setItem('theme', this.checked ? 'dark' : 'light');
+        $('themeLabel').textContent = this.checked ? '다크모드' : '라이트모드';
+    });
+
+    bindUi();
+    (function initQuery() {
+        var last = null;
+        try { last = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { last = null; }
+        var site = new URLSearchParams(location.search).get("site");
+        if (last && last.start && last.end) { $("start").value = last.start; $("end").value = last.end; markPreset(null); }
+        else setPreset(12);
+        if (site) { $("sites").value = site.replace(/,/g, ", "); run(); }
+        else if (last && last.sites) $("sites").value = last.sites;
+    })();
+
+    /* ── 사이드바 현재 메뉴 활성화 ── */
+    document.querySelectorAll('#sidebar .sb-link').forEach(function (a) { a.classList.remove('active'); });
+    var navLink = document.querySelector('#sidebar a[href="/extract/wonga/bom"]');
+    if (navLink) navLink.classList.add('active');
+</script>
+
+</body>
+</html>

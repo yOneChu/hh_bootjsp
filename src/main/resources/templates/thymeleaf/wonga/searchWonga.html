@@ -217,6 +217,15 @@
         .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
         .span-days { margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
         .span-days.over { color: var(--danger); }
+        /* 1년 초과 시 종료일을 바로 맞추는 버튼 */
+        .date-fix {
+            display: inline-flex; align-items: center; height: 24px; margin-top: 6px; padding: 0 10px;
+            border: 1px solid var(--danger); border-radius: 999px; background: transparent; cursor: pointer;
+            font-family: inherit; font-size: 11.5px; font-weight: 600; color: var(--danger);
+            transition: background .12s;
+        }
+        .date-fix:hover { background: var(--t-danger); }
+        .date-fix[hidden] { display: none; }
 
         .tb-action { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 12px 14px; }
         .btn-run {
@@ -237,6 +246,11 @@
         .btn-ghost:hover { background: var(--wash); color: var(--ink); }
         .btn-ghost[aria-expanded="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
         .btn-ghost:disabled { opacity: .45; cursor: not-allowed; }
+        /* 상단 바 : 현장 BOM 변경 이력 이동 */
+        .hd-link { height: 32px; padding: 0 12px; font-size: 12.5px; color: var(--ink); background: var(--sheet); text-decoration: none !important; white-space: nowrap; }
+        .hd-link:hover { color: var(--ink); }
+        .hd-sep { width: 1px; height: 20px; background: var(--rule); margin: 0 6px; }
+        @media (max-width: 639px) { .hd-link { font-size: 0; gap: 0; padding: 0 9px; } .hd-sep { display: none; } }
         .kbd { font-size: 10.5px; color: var(--ink-3); text-align: center; }
         kbd {
             display: inline-block; padding: 0 5px; border-radius: 4px; border: 1px solid var(--rule);
@@ -330,6 +344,33 @@
         .tb-result.show { animation: reveal .35s ease-out both; }
         #summaryPanel, #resultSheet { scroll-margin-top: 72px; }   /* 고정 헤더에 가리지 않도록 */
 
+        /* ════════════ 분석 대시보드 (접기/펼치기) ════════════ */
+        .dash { scroll-margin-top: 72px; }
+        .dash-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 12px; }
+        .dash-toggle {
+            display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 9px; margin: 0;
+            border: 1px solid var(--rule); border-radius: 9px; background: var(--sheet); cursor: pointer;
+            font-family: inherit; font-size: 14px; font-weight: 750; letter-spacing: -.01em; color: var(--ink);
+            transition: background .15s;
+        }
+        .dash-toggle:hover { background: var(--wash); }
+        .dash-toggle .chev { color: var(--ink-3); transition: transform .25s cubic-bezier(.2,.7,.2,1); }
+        .dash-toggle[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+        .dash-sum { font-size: 12px; color: var(--ink-3); }
+        .dash-sum b { color: var(--ink-2); font-weight: 700; }
+        .dash-tools { margin-left: auto; display: flex; gap: 8px; }
+        .tool.graphy {
+            height: 32px; border: none; color: #fff; font-weight: 700;
+            background: linear-gradient(135deg, #0071E3, #5E5CE6); box-shadow: 0 2px 10px rgba(0,113,227,.28);
+        }
+        .tool.graphy:hover { background: linear-gradient(135deg, #0071E3, #5E5CE6); opacity: .92; color: #fff; }
+        /* grid 0fr ↔ 1fr 로 높이를 부드럽게 접는다 */
+        .dash-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .3s cubic-bezier(.2,.7,.2,1); }
+        .dash-inner { min-height: 0; overflow: hidden; }
+        .dash.collapsed .dash-body { grid-template-rows: 0fr; }
+        .dash.collapsed .dash-inner { visibility: hidden; transition: visibility 0s .3s; }
+        .dash.collapsed .dash-head { margin-bottom: 0; }
+
         /* ════════════ 인사이트 (월별 / 상위 자재) ════════════ */
         .insight { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 20px; }
         .panel { display: flex; flex-direction: column; background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px 14px; min-width: 0; }
@@ -374,6 +415,98 @@
         .top-item .meta { grid-column: 2 / -1; display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--ink-3); }
         .top-item .track { flex: 1; height: 4px; border-radius: 2px; background: var(--rule-soft); overflow: hidden; }
         .top-item .track b { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+
+        /* ════════════ 분석 차트 (vz-*) ════════════
+           계열 색 : 최초전송(파랑) / 변경 ECO(주황) — 라이트·다크 각각 색약 구분 검증(dataviz validate_palette) 통과
+           라이트 주황은 흰 배경 대비 2.88:1 이라 범례·툴팁에 숫자를 항상 함께 표시한다 */
+        :root      { --s1: #257de0; --s2: #f47230; --s-na: #B7BCC2; --bar-1: #5E5CE6; }
+        html.dark  { --s1: #338ced; --s2: #e76624; --s-na: #55595F; --bar-1: #8E8CFF; }
+        .sw-s1 { background: var(--s1); } .sw-s2 { background: var(--s2); } .sw-na { background: var(--s-na); }
+
+        .vz-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: -4px 0 6px; font-size: 11.5px; color: var(--ink-2); }
+        .vz-legend:empty { display: none; }
+        .vz-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+        .vz-key i { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+        .vz-key b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+        .vz-key em { font-style: normal; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+        /* 월별 누적 막대 : 세그먼트 사이 2px 간격, 위쪽만 둥글게 */
+        .bar-col { outline-offset: 2px; }
+        .bar-col:focus-visible { outline: 2px solid var(--focus); border-radius: 4px; }
+        .vz-stack {
+            display: flex; flex-direction: column; gap: 2px; width: 100%; max-width: 46px; min-height: 2px;
+            border-radius: 4px 4px 0 0; overflow: hidden;
+            transform-origin: bottom; animation: grow .6s cubic-bezier(.2,.7,.2,1) both;
+        }
+        .vz-seg { display: block; min-height: 2px; }
+        .bar-col:hover .vz-stack, .bar-col:focus-visible .vz-stack { filter: brightness(1.1); }
+
+        /* 전송 구분 */
+        .vz-hero { display: flex; align-items: baseline; gap: 10px; margin: -2px 0 10px; }
+        .vz-hero-num { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1; color: var(--ink); }
+        .vz-hero-num small { font-size: 16px; font-weight: 700; color: var(--ink-3); margin-left: 1px; }
+        .vz-hero-label { font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+        .vz-100 { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; background: var(--rule-soft); }
+        .vz-100 span { display: block; height: 100%; min-width: 2px; transform-origin: left; animation: growX .6s cubic-bezier(.2,.7,.2,1) both; }
+        @keyframes growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+        .vz-legend-col { flex-direction: column; align-items: stretch; gap: 4px; margin: 10px 0 0; }
+        .vz-legend-col .vz-key { justify-content: flex-start; }
+        .vz-legend-col .vz-key b { margin-left: auto; }
+        .vz-legend-col .vz-key em { min-width: 44px; text-align: right; }
+        .vz-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; border: 1px solid var(--rule-soft); border-radius: 8px; overflow: hidden; }
+        .vz-kpis:empty { display: none; }
+        .vz-kpi { padding: 7px 10px; min-width: 0; }
+        .vz-kpi + .vz-kpi { border-left: 1px solid var(--rule-soft); }
+        .vz-kpi span { display: block; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .vz-kpi b { display: block; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; margin-top: 1px; }
+        .vz-sub-head { margin: 12px 0 6px; font-size: 11.5px; font-weight: 700; color: var(--ink-2); }
+        .vz-sub-head small { font-weight: 500; color: var(--ink-3); margin-left: 4px; font-family: var(--mono); font-size: 10.5px; }
+        .vz-mini { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+        .vz-mini li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 44px; align-items: center; gap: 8px; font-size: 12px; }
+        .vz-mini .lb { font-weight: 600; color: var(--ink); }
+        .vz-mini .vl { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+        .vz-mini .pc { color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; font-size: 11px; }
+        .vz-track { height: 6px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
+        .vz-track b { display: block; height: 100%; border-radius: 3px; background: var(--bar-1); transform-origin: left; animation: growX .6s cubic-bezier(.2,.7,.2,1) both; }
+
+        /* 분포 분석 : 가로 막대 (누르면 표 필터) */
+        .vz-tools { display: inline-flex; align-items: center; gap: 6px; }
+        .vz-select {
+            height: 26px; max-width: 170px; padding: 0 24px 0 8px; border: 1px solid var(--rule); border-radius: 7px; cursor: pointer;
+            font-family: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); background-color: var(--sheet);
+        }
+        .vz-hbars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+        .vz-hbar {
+            display: grid; grid-template-columns: minmax(90px, 22%) minmax(0, 1fr) 64px 42px; align-items: center; gap: 10px;
+            width: 100%; padding: 5px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent;
+            font-family: inherit; color: var(--ink); text-align: left; cursor: pointer;
+        }
+        .vz-hbar:hover { background: var(--wash); }
+        .vz-hbar[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-tint); }
+        .vz-hbar.other { cursor: default; color: var(--ink-3); }
+        .vz-hbar.other:hover { background: transparent; }
+        .vz-hbar .lb { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .vz-hbar .lb.code { font-family: var(--mono); }
+        .vz-hbar .vz-track { height: 8px; border-radius: 0 4px 4px 0; }
+        .vz-hbar .vz-track b { border-radius: 0 4px 4px 0; }
+        .vz-hbar.other .vz-track b { background: var(--s-na); }
+        .vz-hbar .vl { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+        .vz-hbar .pc { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; }
+        .vz-empty { padding: 18px 8px; font-size: 12px; color: var(--ink-3); text-align: center; }
+
+        /* 툴팁 */
+        .vz-tip {
+            position: fixed; z-index: 60; pointer-events: none; min-width: 150px; max-width: 280px; padding: 8px 10px;
+            border-radius: 8px; background: var(--sheet); color: var(--ink); border: 1px solid var(--rule);
+            box-shadow: 0 8px 24px rgba(0,0,0,.14); font-size: 11.5px; line-height: 1.5;
+        }
+        html.dark .vz-tip { box-shadow: 0 8px 24px rgba(0,0,0,.55); }
+        .vz-tip[hidden] { display: none; }
+        .vz-tip .t { font-weight: 700; margin-bottom: 3px; }
+        .vz-tip .r { display: flex; align-items: center; gap: 6px; }
+        .vz-tip .r i { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+        .vz-tip .r b { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
+        .vz-tip .r.sum { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--rule-soft); font-weight: 700; }
 
         /* ════════════ 결과 시트 ════════════ */
         .sheet { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
@@ -443,6 +576,27 @@
         .dark mark { background: rgba(255,214,10,.28); }
         .sheet-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 14px; border-top: 1px solid var(--rule); font-size: 11.5px; color: var(--ink-3); background: var(--wash); }
         .sheet-foot .right { margin-left: auto; }
+
+        /* 페이지 나누기 */
+        .sheet-foot.pg { align-items: center; gap: 8px 14px; padding: 8px 14px; }
+        .pg-info { white-space: nowrap; }
+        .pg-info b { color: var(--ink); font-weight: 700; }
+        .pager { display: inline-flex; align-items: center; gap: 3px; margin: 0 auto; }
+        .pager button {
+            min-width: 30px; height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; cursor: pointer;
+            font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; transition: background .15s, color .15s;
+        }
+        .pager button:hover:not(:disabled) { background: var(--sheet); border-color: var(--rule); color: var(--ink); }
+        .pager button[aria-current="page"] { background: var(--ink); border-color: var(--ink); color: var(--sheet); cursor: default; }
+        .pager button:disabled:not([aria-current]) { opacity: .35; cursor: default; }
+        .pager .gap { min-width: 18px; text-align: center; color: var(--ink-3); }
+        .pg-size { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+        .pg-size select {
+            height: 28px; padding: 0 6px; border: 1px solid var(--rule); border-radius: 7px; background: var(--sheet); color: var(--ink);
+            font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+        }
+        html.dark .pg-size select { color-scheme: dark; }
+        @media (max-width: 639px) { .pager { order: 3; width: 100%; justify-content: center; } }
 
         /* 빈 상태 / 조회 중 */
         .state { padding: 56px 20px 64px; text-align: center; }
@@ -527,6 +681,11 @@
         </div>
 
         <div class="flex items-center gap-2">
+            <a href="/extract/wonga/bom" class="btn-ghost hd-link" title="현장별 BOM 자재의 최초 전송 / 추가 / 수정 / 신규 / 삭제 이력">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>
+                현장 BOM 변경 이력
+            </a>
+            <span class="hd-sep" aria-hidden="true"></span>
             <label for="darkModeToggle" class="text-[12.5px] font-medium text-apple-gray1 cursor-pointer" id="themeLabel" style="margin:0;">다크모드</label>
             <label class="ios-switch">
                 <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
@@ -573,6 +732,7 @@
                     <span class="span-days tnum" id="spanDays"></span>
                 </div>
                 <span class="f-err" id="dateErr" aria-live="polite"></span>
+                <button type="button" class="date-fix" id="dateFix" hidden></button>
             </div>
 
             <div class="tb-cell tb-action">
@@ -737,21 +897,76 @@
     </form>
 
     <!-- ═══════════ 인사이트 ═══════════ -->
-    <section class="insight" id="insight" style="display:none;" aria-label="실적 요약 차트">
+    <!-- 차트는 모두 조회 결과(rows)를 화면에서 집계해 그린다 : 서버 조회 · 표 데이터는 바꾸지 않는다 -->
+    <section class="dash" id="insight" style="display:none;" aria-labelledby="dashTitle">
+        <!-- 대시보드 머리 : 접기/펼치기 (상태는 localStorage 'searchWonga.dashCollapsed') + 시각화 Graphy 새 탭 -->
+        <div class="dash-head">
+            <button type="button" class="dash-toggle" id="dashToggle" aria-expanded="true" aria-controls="dashBody">
+                <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                <span id="dashTitle">분석 대시보드</span>
+            </button>
+            <span class="dash-sum tnum" id="dashSum"></span>
+            <div class="dash-tools">
+                <button type="button" class="tool graphy" id="graphyBtn" title="조회 결과로 시각화 대시보드를 새 탭에서 엽니다">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/><path d="M15 8h5v5"/></svg>
+                    시각화 Graphy
+                </button>
+            </div>
+        </div>
+        <div class="dash-body" id="dashBody">
+        <div class="dash-inner">
+        <div class="insight">
+        <!-- ① 월별 추이 (최초전송 / 변경 ECO 누적 막대) -->
         <div class="panel">
             <div class="panel-head">
                 <h3>월별 ERP 전송 실적</h3>
                 <span class="sub" id="trendSub"></span>
                 <div class="right">
-                    <div class="seg-sm" id="trendSeg" role="group" aria-label="월별 기준">
+                    <div class="seg-sm" id="trendSeg" role="group" aria-label="차트 기준 (월별 · 전송 구분 공통)">
                         <button type="button" data-k="qty" aria-pressed="true">수량</button>
                         <button type="button" data-k="cnt" aria-pressed="false">건수</button>
                     </div>
                 </div>
             </div>
+            <div class="vz-legend" id="trendLegend"></div>
             <div class="bars" id="trendBars" role="img"></div>
             <div class="bar-x" id="trendX" aria-hidden="true"></div>
         </div>
+
+        <!-- ② 전송 구분 구성 (WOKVER / AENNR / PRCTYP) -->
+        <div class="panel" id="mixPanel">
+            <div class="panel-head">
+                <h3>전송 구분</h3>
+                <span class="sub" id="mixSub">최초 BOM 전송 · 변경 ECO 재전송</span>
+            </div>
+            <div class="vz-hero">
+                <span class="vz-hero-num tnum" id="mixHero">-</span>
+                <span class="vz-hero-label" id="mixHeroLabel"></span>
+            </div>
+            <div class="vz-100" id="mixBar" role="img"></div>
+            <div class="vz-legend vz-legend-col" id="mixLegend"></div>
+            <div class="vz-kpis" id="mixKpis"></div>
+            <div class="vz-sub-head">처리 구분 <small>PRCTYP</small></div>
+            <ul class="vz-mini" id="mixType"></ul>
+        </div>
+
+        <!-- ③ 분포 분석 : 기준 컬럼을 골라 상위 10개 -->
+        <div class="panel">
+            <div class="panel-head">
+                <h3>분포 분석</h3>
+                <span class="sub" id="dimSub">누르면 표에서 그 값만 봅니다</span>
+                <div class="right vz-tools">
+                    <select id="dimSel" class="vz-select" aria-label="분포 기준 컬럼"></select>
+                    <div class="seg-sm" id="dimSeg" role="group" aria-label="분포 기준">
+                        <button type="button" data-k="qty" aria-pressed="true">수량</button>
+                        <button type="button" data-k="cnt" aria-pressed="false">건수</button>
+                    </div>
+                </div>
+            </div>
+            <ul class="vz-hbars" id="dimBars"></ul>
+        </div>
+
+        <!-- ④ 수량 상위 자재 -->
         <div class="panel">
             <div class="panel-head">
                 <h3>수량 상위 자재</h3>
@@ -759,6 +974,9 @@
             </div>
             <ul class="top-list" id="topList"></ul>
         </div>
+        </div><!-- /.insight -->
+        </div>
+        </div><!-- /#dashBody -->
     </section>
 
     <!-- ═══════════ 조회 결과 ═══════════ -->
@@ -787,9 +1005,17 @@
                 </div>
             </div>
         </div>
-        <div class="sheet-foot" id="sheetFoot" style="display:none;">
-            <span id="footShown"></span>
-            <span class="right">머리글을 누르면 정렬 · 표는 아래로 내리면 이어서 그립니다</span>
+        <div class="sheet-foot pg" id="sheetFoot" style="display:none;">
+            <span class="pg-info tnum" id="footShown" aria-live="polite"></span>
+            <nav class="pager" id="pager" aria-label="결과 페이지"></nav>
+            <label class="pg-size" for="pageSize">페이지당
+                <select id="pageSize">
+                    <option value="50">50행</option>
+                    <option value="100">100행</option>
+                    <option value="200">200행</option>
+                    <option value="500">500행</option>
+                </select>
+            </label>
         </div>
     </section>
 
@@ -797,6 +1023,9 @@
         <p class="text-[12px]" style="color:var(--ink-3);">Copyright © 2026 <b>수배로직설계팀 김영환 M</b>. All rights reserved. Version 1.0.0</p>
     </footer>
 </main>
+
+<!-- 차트 툴팁 (마우스 / 키보드 포커스) -->
+<div class="vz-tip" id="vzTip" role="tooltip" hidden></div>
 
 </div><!-- /#appContent -->
 
@@ -818,9 +1047,11 @@
 <script th:inline="none">
     var MSG_EMPTY = "데이터가 없습니다.";
     var NIL = "*";                            // 서버가 null 칸을 바꾼 표시
-    var MAX_DAYS = 366;                       // DrwNumberSearchCondition.validate
+    // 조회 기간 : 시작일부터 1년 뒤 하루 전까지 (예: 2025-01-01 ~ 2025-12-31) — DrwNumberSearchCondition.validate 와 같은 규칙
     var PART_MAX = 200, PART_MAX_BOM = 10;
-    var CHUNK = 200;                          // 표를 한 번에 그리는 행 수
+    var PAGE_KEY = "searchWonga.pageSize";    // 페이지당 행 수 (기억)
+    var pageSize = [50, 100, 200, 500].indexOf(+localStorage.getItem(PAGE_KEY)) >= 0 ? +localStorage.getItem(PAGE_KEY) : 100;
+    var page = 0;                             // 지금 페이지 (0 부터)
     var EST_SEC = 300;                        // 서버 타임아웃 (DrwNumberSearchService)
     var SPEC_FROM = "공사명", SPEC_TO = "기계담당자";   // 이 사이 컬럼이 추출데이터(영업사양)
 
@@ -834,6 +1065,14 @@
     var facet = null;                         // { col, value } : 상위 자재 클릭 필터
     var shown = 0, observer = null, filterTimer = null, loadTimer = null;
     var trendKey = "qty", trendData = [];
+    var dimKey = "qty", dimCol = -1;          // 분포 분석 : 기준 컬럼 index
+    var tipStore = {};                        // 차트 툴팁 HTML (data-tip 키 -> HTML)
+    // 전송 구분 (WOKVER : '최초전송' / 차수 숫자) — 막대 아래부터 최초 → 변경 → 구분 없음
+    var KINDS = [
+        { k: "first",  name: "최초전송", sw: "sw-s1" },
+        { k: "change", name: "변경 ECO", sw: "sw-s2" },
+        { k: "na",     name: "구분 없음", sw: "sw-na" }
+    ];
 
     /* =========================================================
        입력 : 조회 방식 / 토큰 / 기간
@@ -923,6 +1162,7 @@
         $("start_date_day").value = toDateStr(start);
         $("end_date_day").value = toDateStr(end);
         markPreset(months);
+        checkDateRange();
     }
 
     function markPreset(months) {
@@ -936,9 +1176,43 @@
         var s = $("start_date_day").value, e = $("end_date_day").value;
         var el = $("spanDays");
         if (!s || !e || s > e) { el.textContent = ""; return; }
-        var d = daysBetween(s, e);
-        el.textContent = num(d) + "일" + (d - 1 > MAX_DAYS ? " · 1년 초과" : "");
-        el.classList.toggle("over", d - 1 > MAX_DAYS);
+        var d = daysBetween(s, e), over = isOverYear(s, e);
+        el.textContent = num(d) + "일" + (over ? " · 1년 초과" : "");
+        el.classList.toggle("over", over);
+    }
+
+    // 1년 범위 : 종료일의 마지막 허용일 (시작일 + 1년 - 1일, 2/29 시작이면 다음 해 2/28)
+    function maxEndOf(s) {
+        var p = s.split("-");
+        return toDateStr(new Date(Number(p[0]) + 1, Number(p[1]) - 1, Number(p[2]) - 1));
+    }
+    function isOverYear(s, e) { return !!(s && e && s <= e && e > maxEndOf(s)); }
+
+    // 날짜를 직접 입력/선택하는 즉시 기간을 확인
+    //  - 종료일 달력에서 1년을 넘는 날짜는 고를 수 없게 min/max 지정
+    //  - 1년을 넘으면 바로 오류 표시 + '종료일 맞추기' 버튼 (조회는 validate() 가 막는다)
+    function checkDateRange() {
+        var s = $("start_date_day").value, e = $("end_date_day").value;
+        var endEl = $("end_date_day");
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+            endEl.min = s;
+            endEl.max = maxEndOf(s);
+        } else {
+            endEl.removeAttribute("min");
+            endEl.max = "9999-12-31";
+        }
+
+        var fix = $("dateFix");
+        if (isOverYear(s, e)) {
+            var limit = maxEndOf(s);
+            setErr("dateErr", "기간은 최대 1년입니다. 종료일을 " + limit + " 이전으로 바꾸세요", ["start_date_day", "end_date_day"]);
+            fix.textContent = "종료일을 " + limit + " 로 맞추기";
+            fix.dataset.to = limit;
+            fix.hidden = false;
+        } else {
+            if (!fix.hidden || $("start_date_day").getAttribute("aria-invalid") === "true") setErr("dateErr", "", ["start_date_day", "end_date_day"]);
+            fix.hidden = true;
+        }
     }
 
     /* =========================================================
@@ -962,7 +1236,7 @@
         var s = $("start_date_day").value, e = $("end_date_day").value;
         if (!s || !e) errs.push(["기간 시작과 종료를 모두 넣으세요", !s ? "start_date_day" : "end_date_day", "dateErr", ["start_date_day", "end_date_day"]]);
         else if (s > e) errs.push(["기간 시작이 종료보다 늦습니다", "start_date_day", "dateErr", ["start_date_day", "end_date_day"]]);
-        else if (daysBetween(s, e) - 1 > MAX_DAYS) errs.push(["기간은 1년을 넘을 수 없습니다", "start_date_day", "dateErr", ["start_date_day", "end_date_day"]]);
+        else if (isOverYear(s, e)) errs.push(["기간은 최대 1년입니다. 종료일을 " + maxEndOf(s) + " 이전으로 바꾸세요", "end_date_day", "dateErr", ["start_date_day", "end_date_day"]]);
 
         var parts = tokensOf($("PARTNO").value);
         if (isBom() && !parts.length) errs.push(["현장 BOM 추출은 자재번호를 꼭 넣어야 합니다", "PARTNO", "partErr", ["PARTNO"]]);
@@ -1121,6 +1395,22 @@
 
     /* ── 월별 추이 / 상위 자재 ── */
 
+    // 행의 전송 구분 : WOKVER 가 '최초전송' 이면 first, 차수 숫자면 change, 값이 없으면 na (WOKVER 컬럼이 없으면 null)
+    function kindOf(r) {
+        var c = col["WOKVER"];
+        if (c === undefined) return null;
+        var v = r[c];
+        if (v === "최초전송") return "first";
+        if (v != null && v !== NIL && String(v).trim() !== "" && !isNaN(Number(v))) return "change";
+        return "na";
+    }
+    function qtyOf(r) { var qc = col["수량"]; return qc === undefined ? 0 : (parseFloat(r[qc]) || 0); }
+    function hasKind() { return col["WOKVER"] !== undefined; }
+    function zeroKinds() { return { first: 0, change: 0, na: 0 }; }
+    function unitOf(k) { return k === "qty" ? " EA" : "건"; }
+    function pct(v, t) { return t ? (v / t * 100) : 0; }
+    function pctText(v, t) { var p = pct(v, t); return (p > 0 && p < 0.1 ? "<0.1" : p.toFixed(1)) + "%"; }
+
     function renderInsight() {
         var dc = col["ERP전송일자"], qc = col["수량"], pc = col["자재번호"];
         if (dc === undefined) return;
@@ -1130,14 +1420,26 @@
             var d = String(r[dc]).replace(/\D/g, "");
             if (d.length < 6) return;
             var m = d.substring(0, 6);
-            var b = byMonth[m] || (byMonth[m] = { qty: 0, cnt: 0 });
+            var b = byMonth[m] || (byMonth[m] = { qty: 0, cnt: 0, q: zeroKinds(), c: zeroKinds() });
+            var q = qtyOf(r), kd = kindOf(r) || "first";
             b.cnt++;
-            b.qty += qc === undefined ? 0 : (parseFloat(r[qc]) || 0);
+            b.qty += q;
+            b.q[kd] += q;
+            b.c[kd]++;
         });
-        trendData = Object.keys(byMonth).sort().map(function (m) { return { m: m, qty: byMonth[m].qty, cnt: byMonth[m].cnt }; });
+        trendData = Object.keys(byMonth).sort().map(function (m) {
+            var b = byMonth[m];
+            return { m: m, qty: b.qty, cnt: b.cnt, q: b.q, c: b.c };
+        });
         if (!trendData.length) return;
         $("insight").style.display = "";
+        var dq = rows.reduce(function (t, r) { return t + qtyOf(r); }, 0);
+        $("dashSum").innerHTML = "<b>" + num(rows.length) + "</b>건 · 수량 <b>" + num(dq) + "</b> EA · "
+            + trendData[0].m.substring(0, 4) + "." + trendData[0].m.substring(4) + " ~ "
+            + trendData[trendData.length - 1].m.substring(0, 4) + "." + trendData[trendData.length - 1].m.substring(4);
         renderTrend();
+        renderMix();
+        initDim();
 
         if (pc === undefined || qc === undefined) { $("topList").innerHTML = "<li class='state-text'>자재번호·수량 컬럼이 없습니다</li>"; return; }
         var byPart = {};
@@ -1160,30 +1462,207 @@
         }).join("");
     }
 
+    // 월별 막대 : WOKVER 가 있으면 최초전송 / 변경 ECO 누적 막대
     function renderTrend() {
-        var k = trendKey;
+        var k = trendKey, split = hasKind();
         var data = trendData.slice(-18);         // 최근 18개월까지
         var max = Math.max.apply(null, data.map(function (d) { return d[k]; })) || 1;
         var peak = data.reduce(function (a, d, i) { return d[k] > data[a][k] ? i : a; }, 0);
         var showVals = data.length <= 14;
+        var sum = zeroKinds();
         $("trendBars").innerHTML = data.map(function (d, i) {
+            var part = k === "qty" ? d.q : d.c;
             var label = d.m.substring(0, 4) + "년 " + Number(d.m.substring(4)) + "월";
-            return "<div class='bar-col" + (i === peak ? " peak" : "") + "' title='" + label + " · 수량 " + num(d.qty) + " · " + num(d.cnt) + "건'>"
+            var tip = "<div class='t'>" + label + "</div>";
+            var segs = "";
+            if (split) {
+                KINDS.slice().reverse().forEach(function (kd) {     // 위에서부터 : 구분 없음 → 변경 → 최초
+                    if (part[kd.k] > 0) segs += "<span class='vz-seg " + kd.sw + "' style='flex:" + part[kd.k] + " 1 0%'></span>";
+                });
+                KINDS.forEach(function (kd) {
+                    sum[kd.k] += part[kd.k];
+                    if (d.q[kd.k] || d.c[kd.k]) tip += "<div class='r'><i class='" + kd.sw + "'></i>" + kd.name + "<b>" + num(d.q[kd.k]) + " EA · " + num(d.c[kd.k]) + "건</b></div>";
+                });
+            } else {
+                segs = "<span class='vz-seg sw-s1' style='flex:1 1 0%'></span>";
+            }
+            tip += "<div class='r sum'>합계<b>" + num(d.qty) + " EA · " + num(d.cnt) + "건</b></div>";
+            tipStore["t" + i] = tip;
+            return "<div class='bar-col" + (i === peak ? " peak" : "") + "' tabindex='0' data-tip='t" + i + "' aria-label='" + label + " 수량 " + num(d.qty) + " EA, " + num(d.cnt) + "건'>"
                 + (showVals || i === peak ? "<span class='v'>" + compact(d[k]) + "</span>" : "")
-                + "<i style='height:" + Math.max(2, d[k] / max * 100) + "%;animation-delay:" + (i * 30) + "ms'></i></div>";
+                + "<span class='vz-stack' style='height:" + Math.max(1, d[k] / max * 100) + "%;animation-delay:" + (i * 30) + "ms'>" + segs + "</span></div>";
         }).join("");
         $("trendX").innerHTML = data.map(function (d) { return "<span>" + d.m.substring(2, 4) + "." + d.m.substring(4) + "</span>"; }).join("");
         var total = data.reduce(function (s, d) { return s + d[k]; }, 0);
-        $("trendSub").textContent = data.length + "개월 · 최고 " + data[peak].m.substring(0, 4) + "." + data[peak].m.substring(4) + " (" + num(data[peak][k]) + (k === "qty" ? " EA" : "건") + ")";
-        $("trendBars").setAttribute("aria-label", "월별 " + (k === "qty" ? "수량" : "건수") + " 막대 차트, " + data.length + "개월 합계 " + num(total));
+        $("trendSub").textContent = data.length + "개월 · 최고 " + data[peak].m.substring(0, 4) + "." + data[peak].m.substring(4) + " (" + num(data[peak][k]) + unitOf(k) + ")";
+
+        // 범례 (계열이 2개 이상일 때) : 이름 + 합계 + 비중
+        var present = split ? KINDS.filter(function (kd) { return sum[kd.k] > 0; }) : [];
+        $("trendLegend").innerHTML = present.length > 1 ? present.map(function (kd) {
+            return "<span class='vz-key'><i class='" + kd.sw + "'></i>" + kd.name + " <b>" + num(sum[kd.k]) + unitOf(k) + "</b><em>" + pctText(sum[kd.k], total) + "</em></span>";
+        }).join("") : "";
+        $("trendBars").setAttribute("aria-label", "월별 " + (k === "qty" ? "수량" : "건수") + " 막대 차트, " + data.length + "개월 합계 " + num(total)
+            + (present.length > 1 ? ", " + present.map(function (kd) { return kd.name + " " + num(sum[kd.k]); }).join(", ") : ""));
     }
+
+    /* ── 전송 구분 : 최초전송 / 변경 ECO 비중, ECO 지표, 처리 구분 ── */
+
+    function renderMix() {
+        if (!hasKind()) { $("mixPanel").style.display = "none"; return; }
+        $("mixPanel").style.display = "";
+        var k = trendKey, tot = zeroKinds(), total = 0;
+        var ac = col["AENNR"], wc = col["WOKVER"], gc = col["공사번호"], tc = col["PRCTYP"];
+        var ecos = {}, works = {}, maxVer = 0, byType = {};
+        rows.forEach(function (r) {
+            var v = k === "qty" ? qtyOf(r) : 1, kd = kindOf(r);
+            tot[kd] += v; total += v;
+            if (ac !== undefined && r[ac] !== NIL && r[ac]) ecos[r[ac]] = 1;
+            if (kd === "change") {
+                maxVer = Math.max(maxVer, Number(r[wc]) || 0);
+                if (gc !== undefined && r[gc] !== NIL) works[r[gc]] = 1;
+            }
+            if (tc !== undefined) {
+                var t = r[tc] === NIL || !r[tc] ? "(없음)" : r[tc];
+                byType[t] = (byType[t] || 0) + v;
+            }
+        });
+
+        var share = pct(tot.change, total);
+        $("mixHero").innerHTML = total ? (share > 0 && share < 0.1 ? "&lt;0.1" : share.toFixed(1)) + "<small>%</small>" : "-";
+        $("mixHeroLabel").innerHTML = "변경 ECO 비중<br>" + (k === "qty" ? "수량" : "건수") + " 기준 · 전체 " + num(total) + unitOf(k);
+
+        var present = KINDS.filter(function (kd) { return tot[kd.k] > 0; });
+        $("mixBar").innerHTML = present.map(function (kd, i) {
+            tipStore["m" + i] = "<div class='t'>" + kd.name + "</div><div class='r'><i class='" + kd.sw + "'></i>" + (k === "qty" ? "수량" : "건수")
+                + "<b>" + num(tot[kd.k]) + unitOf(k) + " · " + pctText(tot[kd.k], total) + "</b></div>";
+            return "<span class='" + kd.sw + "' data-tip='m" + i + "' style='width:" + pct(tot[kd.k], total) + "%'></span>";
+        }).join("");
+        $("mixBar").setAttribute("aria-label", "전송 구분 비중 : " + present.map(function (kd) { return kd.name + " " + pctText(tot[kd.k], total); }).join(", "));
+        $("mixLegend").innerHTML = present.map(function (kd) {
+            return "<span class='vz-key'><i class='" + kd.sw + "'></i>" + kd.name + "<b>" + num(tot[kd.k]) + unitOf(k) + "</b><em>" + pctText(tot[kd.k], total) + "</em></span>";
+        }).join("");
+
+        var kpis = [];
+        if (ac !== undefined) kpis.push(["관련 ECO", num(Object.keys(ecos).length) + "건"]);
+        kpis.push(["최대 변경 차수", maxVer ? num(maxVer) + "차" : "-"]);
+        if (gc !== undefined) kpis.push(["변경 받은 공사", num(Object.keys(works).length) + "개"]);
+        $("mixKpis").innerHTML = kpis.map(function (x) { return "<div class='vz-kpi'><span>" + x[0] + "</span><b>" + x[1] + "</b></div>"; }).join("");
+
+        var types = Object.keys(byType).map(function (t) { return { t: t, v: byType[t] }; }).sort(function (a, b) { return b.v - a.v; });
+        var tmax = types.length ? types[0].v || 1 : 1;
+        $("mixType").innerHTML = types.length ? types.map(function (x) {
+            return "<li><span class='lb'>" + esc(x.t) + "</span><span class='vz-track'><b style='width:" + (x.v / tmax * 100) + "%'></b></span>"
+                + "<span class='vl'>" + num(x.v) + unitOf(k) + "</span><span class='pc'>" + pctText(x.v, total) + "</span></li>";
+        }).join("") : "<li class='vz-empty'>처리 구분 컬럼이 없습니다</li>";
+        $("mixType").previousElementSibling.style.display = tc === undefined ? "none" : "";
+    }
+
+    /* ── 분포 분석 : 기준 컬럼별 상위 10개 (누르면 표 필터) ── */
+
+    var DIM_LABEL = { "공사번호": "공사번호 (호기)", "AENNR": "ECO번호 (AENNR)", "PRCTYP": "처리 구분 (PRCTYP)", "WOKVER": "전송 차수 (WOKVER)" };
+    var DIM_CODE = { "블럭번호": 1, "공사번호": 1, "도면번호": 1, "상위자재": 1, "AENNR": 1 };
+
+    function initDim() {
+        var groups = [["기본", ["블럭번호", "공사번호", "공사명", "도면번호", "상위자재"]],
+                      ["전송 이력", ["AENNR", "PRCTYP", "WOKVER"]],
+                      ["영업사양", head.filter(function (h, i) { return specColSet[i]; })],
+                      ["담당자", ["기계담당자", "전기담당자"]]];
+        var html = "", first = -1;
+        groups.forEach(function (g) {
+            var opts = g[1].filter(function (h) { return col[h] !== undefined; });
+            if (!opts.length) return;
+            html += "<optgroup label='" + g[0] + "'>" + opts.map(function (h) {
+                if (first < 0) first = col[h];
+                return "<option value='" + col[h] + "'>" + esc(DIM_LABEL[h] || h) + "</option>";
+            }).join("") + "</optgroup>";
+        });
+        $("dimSel").innerHTML = html;
+        dimCol = col["블럭번호"] !== undefined ? col["블럭번호"] : first;
+        if (dimCol >= 0) $("dimSel").value = String(dimCol);
+        renderDim();
+    }
+
+    function renderDim() {
+        if (dimCol < 0) { $("dimBars").innerHTML = "<li class='vz-empty'>분석할 컬럼이 없습니다</li>"; return; }
+        var k = dimKey, agg = {}, total = 0;
+        rows.forEach(function (r) {
+            var key = r[dimCol] == null ? NIL : String(r[dimCol]);
+            var a = agg[key] || (agg[key] = { qty: 0, cnt: 0 });
+            a.qty += qtyOf(r); a.cnt++;
+            total += k === "qty" ? qtyOf(r) : 1;
+        });
+        var list = Object.keys(agg).map(function (v) { return { v: v, qty: agg[v].qty, cnt: agg[v].cnt }; })
+            .sort(function (a, b) { return b[k] - a[k] || b.cnt - a.cnt; });
+        var top = list.slice(0, 10), rest = list.slice(10);
+        var max = top.length ? top[0][k] || 1 : 1;
+        var name = head[dimCol], code = DIM_CODE[name] ? " code" : "";
+        $("dimSub").textContent = num(list.length) + "개 값" + (list.length > 10 ? " · 상위 10개" : "") + " · 누르면 표에서 그 값만 봅니다";
+
+        var html = top.map(function (x, i) {
+            var label = x.v === NIL || x.v === "" ? "(값 없음)" : x.v;
+            var on = facet && facet.col === dimCol && facet.value === x.v;
+            tipStore["d" + i] = "<div class='t'>" + esc(name) + " · " + esc(label) + "</div>"
+                + "<div class='r'>수량<b>" + num(x.qty) + " EA</b></div><div class='r'>건수<b>" + num(x.cnt) + "건</b></div>"
+                + "<div class='r sum'>비중 (" + (k === "qty" ? "수량" : "건수") + ")<b>" + pctText(x[k], total) + "</b></div>";
+            return "<li><button type='button' class='vz-hbar' data-v='" + esc(x.v) + "' data-tip='d" + i + "' aria-pressed='" + !!on + "'"
+                + " aria-label='" + esc(label) + " " + num(x[k]) + unitOf(k) + " " + pctText(x[k], total) + "'>"
+                + "<span class='lb" + code + "'>" + esc(label) + "</span>"
+                + "<span class='vz-track'><b style='width:" + Math.max(1, x[k] / max * 100) + "%;animation-delay:" + (i * 25) + "ms'></b></span>"
+                + "<span class='vl'>" + compact(x[k]) + "</span><span class='pc'>" + pctText(x[k], total) + "</span></button></li>";
+        }).join("");
+        if (rest.length) {
+            var rv = rest.reduce(function (s, x) { return s + x[k]; }, 0);
+            html += "<li><div class='vz-hbar other'><span class='lb'>기타 " + num(rest.length) + "개</span>"
+                + "<span class='vz-track'><b style='width:" + Math.min(100, Math.max(1, rv / max * 100)) + "%'></b></span>"
+                + "<span class='vl'>" + compact(rv) + "</span><span class='pc'>" + pctText(rv, total) + "</span></div></li>";
+        }
+        $("dimBars").innerHTML = html || "<li class='vz-empty'>값이 없습니다</li>";
+    }
+
+    // 표 필터(facet)와 차트 선택 표시를 맞춘다 (상위 자재 · 분포 분석)
+    function syncFacetMarks() {
+        var pc = col["자재번호"];
+        Array.prototype.forEach.call($("topList").querySelectorAll(".top-item"), function (x) {
+            x.setAttribute("aria-pressed", String(!!(facet && facet.col === pc && facet.value === x.dataset.part)));
+        });
+        Array.prototype.forEach.call($("dimBars").querySelectorAll(".vz-hbar[data-v]"), function (x) {
+            x.setAttribute("aria-pressed", String(!!(facet && facet.col === dimCol && facet.value === x.dataset.v)));
+        });
+    }
+
+    /* ── 차트 툴팁 : 마우스를 따라가고, 키보드 포커스 때는 요소 옆에 ── */
+
+    function showTip(el, x, y) {
+        var html = tipStore[el.getAttribute("data-tip")];
+        var tip = $("vzTip");
+        if (!html) { tip.hidden = true; return; }
+        tip.innerHTML = html;
+        tip.hidden = false;
+        var w = tip.offsetWidth, h = tip.offsetHeight;
+        var left = x + 14, top = y + 14;
+        if (left + w > window.innerWidth - 8) left = x - w - 14;
+        if (top + h > window.innerHeight - 8) top = y - h - 14;
+        tip.style.left = Math.max(8, left) + "px";
+        tip.style.top = Math.max(8, top) + "px";
+    }
+    function hideTip() { $("vzTip").hidden = true; }
 
     /* ── 조회 조건 띠 ── */
 
     function renderCriteria() {
         if (!WONGA.searched) return;
+        var cr = criteriaPairs().map(function (p) {
+            return "<span class='cr' title='" + esc(p[0] + " " + p[1]) + "'><i>" + esc(p[0]) + "</i><b>" + esc(p[1]) + "</b></span>";
+        });
+        if (facet) cr.push("<span class='cr facet'><i>" + esc(head[facet.col]) + "</i><b>" + esc(facet.value) + "</b>"
+            + "<button type='button' id='facetClear' aria-label='자재 필터 해제' title='해제'>×</button></span>");
+        $("criteria").innerHTML = "<span class='cr-label'>조회 조건</span>" + cr.join("");
+    }
+
+    // 조회 조건 [항목, 값] 목록 (조회 조건 띠 · 시각화 Graphy 화면 공용)
+    function criteriaPairs() {
         var cr = [];
-        var add = function (k, v) { if (v) cr.push("<span class='cr' title='" + esc(k + " " + v) + "'><i>" + esc(k) + "</i><b>" + esc(v) + "</b></span>"); };
+        var add = function (k, v) { if (v) cr.push([k, v]); };
         add("방식", isBom() ? "현장 BOM 추출" : "실적 조회");
         add("기간", $("start_date_day").value + " ~ " + $("end_date_day").value);
         add("도면번호", $("g_l_code").value.trim());
@@ -1198,9 +1677,35 @@
         add("CAR 출입구폭", rangeText("EL_ECJJ_1", "EL_ECJJ_2"));
         if ($("chk_detail").checked) add("옵션", "호기별 세부 사양");
         if ($("chk_general").checked) add("옵션", "일반현장만");
-        if (facet) cr.push("<span class='cr facet'><i>" + esc(head[facet.col]) + "</i><b>" + esc(facet.value) + "</b>"
-            + "<button type='button' id='facetClear' aria-label='자재 필터 해제' title='해제'>×</button></span>");
-        $("criteria").innerHTML = "<span class='cr-label'>조회 조건</span>" + cr.join("");
+        return cr;
+    }
+
+    /* ── 분석 대시보드 접기/펼치기 ── */
+
+    var DASH_KEY = "searchWonga.dashCollapsed";
+    function setDashCollapsed(c, save) {
+        $("insight").classList.toggle("collapsed", c);
+        $("dashToggle").setAttribute("aria-expanded", String(!c));
+        $("dashToggle").title = c ? "대시보드 펼치기" : "대시보드 접기";
+        if (save) try { localStorage.setItem(DASH_KEY, c ? "1" : "0"); } catch (e) { /* 무시 */ }
+    }
+
+    /* ── 시각화 Graphy (새 탭 : /extract/wonga/chart, searchWongaChart.html) ──
+         같은 출처 새 탭이라 window.opener.__wongaGraph 로 넘기고 (크기 제한 없음),
+         새로 고침에 대비해 localStorage 에도 담는다 (용량을 넘으면 생략) */
+
+    var URL_GRAPHY = "/extract/wonga/chart", GRAPHY_KEY = "searchWonga.graphPayload";
+    function openGraphy() {
+        if (!rows.length) return;
+        var payload = { v: 1, at: Date.now(), criteria: criteriaPairs(), bom: isBom(),
+                        start: $("start_date_day").value, end: $("end_date_day").value,
+                        mengeSum: WONGA.mengeSum, head: head, rows: rows };
+        window.__wongaGraph = payload;
+        try { localStorage.setItem(GRAPHY_KEY, JSON.stringify(payload)); }
+        catch (e) { try { localStorage.removeItem(GRAPHY_KEY); } catch (e2) { /* 무시 */ } }
+        var w = window.open(URL_GRAPHY, "wongaGraphy");
+        if (!w) location.href = URL_GRAPHY;   // 팝업 차단 시 같은 탭에서
+        else w.focus();
     }
 
     function rangeText(a, b) {
@@ -1251,17 +1756,20 @@
         h.push("</tr></thead><tbody id='gridBody'></tbody></table>");
         if (!view.length) h.push("<div class='state'><p class='state-title'>찾는 값이 들어간 행이 없습니다</p><p class='state-text'>다른 단어로 찾거나 자재 필터를 해제해 보세요.</p></div>");
         $("tableBody").innerHTML = h.join("");
-        shown = 0;
-        appendRows();
+        page = 0;
+        drawPage();
     }
 
-    function appendRows() {
+    /** 지금 페이지의 행만 그린다 (찾기 · 정렬 · 자재 필터는 view 전체에 이미 반영됨) */
+    function drawPage() {
         var body = $("gridBody");
         if (!body) return;
+        var pages = Math.max(1, Math.ceil(view.length / pageSize));
+        if (page > pages - 1) page = pages - 1;
         var q = $("filter").value.trim();
-        var end = Math.min(view.length, shown + CHUNK);
+        var from = page * pageSize, end = Math.min(view.length, from + pageSize);
         var h = [];
-        for (var n = shown; n < end; n++) {
+        for (var n = from; n < end; n++) {
             var r = view[n];
             h.push("<tr><td class='c-no'>" + (n + 1) + "</td>");
             for (var i = 0; i < r.length; i++) {
@@ -1276,21 +1784,42 @@
             }
             h.push("</tr>");
         }
-        var old = body.querySelector("tr.more");
-        if (old) old.remove();
-        if (end < view.length) h.push("<tr class='more'><td colspan='" + (head.length + 1) + "'>아래로 내리면 이어서 그립니다 · " + num(end) + " / " + num(view.length) + "행</td></tr>");
-        body.insertAdjacentHTML("beforeend", h.join(""));
-        shown = end;
-        $("footShown").textContent = num(shown) + " / " + num(view.length) + "행 표시";
+        body.innerHTML = h.join("");
+        $("footShown").innerHTML = view.length
+            ? "전체 <b>" + num(view.length) + "</b>건 중 <b>" + num(from + 1) + "–" + num(end) + "</b>"
+            : "0건";
+        renderPager(pages);
+    }
 
-        if (observer) observer.disconnect();
-        var more = body.querySelector("tr.more");
-        if (more && "IntersectionObserver" in window) {
-            observer = new IntersectionObserver(function (ents) {
-                if (ents[0].isIntersecting) appendRows();
-            }, { root: $("tableBody"), rootMargin: "300px" });
-            observer.observe(more);
+    /** ‹ 1 … 4 5 6 … 25 › */
+    function renderPager(pages) {
+        var nums = [], cur = page;
+        for (var p = 0; p < pages; p++) {
+            if (p === 0 || p === pages - 1 || Math.abs(p - cur) <= 2) nums.push(p);
+            else if (nums[nums.length - 1] !== -1) nums.push(-1);
         }
+        var btn = function (p, label, aria, dis) {
+            return "<button type='button' data-p='" + p + "' aria-label='" + aria + "'" + (dis ? " disabled" : "") + ">" + label + "</button>";
+        };
+        var h = btn(cur - 1, "‹", "이전 페이지", cur === 0);
+        nums.forEach(function (p) {
+            if (p === -1) { h += "<span class='gap' aria-hidden='true'>…</span>"; return; }
+            h += p === cur
+                ? "<button type='button' aria-current='page' aria-label='" + (p + 1) + "페이지 (지금)' disabled>" + (p + 1) + "</button>"
+                : btn(p, p + 1, (p + 1) + "페이지", false);
+        });
+        h += btn(cur + 1, "›", "다음 페이지", cur >= pages - 1);
+        $("pager").innerHTML = pages > 1 ? h : "";
+    }
+
+    function goPage(p) {
+        page = p;
+        drawPage();
+        var box = $("tableBody");
+        box.scrollTop = 0;
+        // 표 머리가 화면 위로 지나가 있으면 표 처음으로
+        var top = $("resultSheet").getBoundingClientRect().top;
+        if (top < 0) $("resultSheet").scrollIntoView({ block: "start", behavior: "auto" });
     }
 
     function fmtDate(v) {
@@ -1357,7 +1886,14 @@
             if (b) setPreset(Number(b.dataset.months));
         });
         ["start_date_day", "end_date_day"].forEach(function (id) {
-            $(id).addEventListener("change", function () { markPreset(null); });
+            $(id).addEventListener("change", function () { markPreset(null); checkDateRange(); });
+            $(id).addEventListener("input", function () { updateSpanDays(); checkDateRange(); });
+        });
+        $("dateFix").addEventListener("click", function () {
+            $("end_date_day").value = this.dataset.to;
+            markPreset(null);
+            checkDateRange();
+            $("end_date_day").focus();
         });
         ["PARTNO", "g_l_code", "BLOCKNO"].forEach(function (id) { $(id).addEventListener("input", updateKeys); });
         $("PARTNO").addEventListener("keydown", function (e) {
@@ -1386,6 +1922,21 @@
         });
         $("xlsBtn").addEventListener("click", downloadExcel);
         $("csvBtn").addEventListener("click", downloadCsv);
+        $("pager").addEventListener("click", function (e) {
+            var b = e.target.closest("button[data-p]");
+            if (!b || b.disabled) return;
+            goPage(+b.dataset.p);
+            var cur = $("pager").querySelector("[aria-current='page']");
+            var next = $("pager").querySelector("button[data-p='" + b.dataset.p + "']") || cur;
+            if (next) next.focus({ preventScroll: true });
+        });
+        $("pageSize").value = String(pageSize);
+        $("pageSize").addEventListener("change", function () {
+            var first = page * pageSize;              // 보던 첫 행이 들어 있는 페이지로
+            pageSize = +this.value;
+            try { localStorage.setItem(PAGE_KEY, String(pageSize)); } catch (e) { /* 무시 */ }
+            goPage(Math.floor(first / pageSize));
+        });
         $("tableBody").addEventListener("click", function (e) {
             var btn = e.target.closest(".th-btn[data-col]");
             if (!btn) return;
@@ -1404,16 +1955,15 @@
             trendKey = b.dataset.k;
             Array.prototype.forEach.call(this.querySelectorAll("button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
             renderTrend();
+            renderMix();                     // 전송 구분도 같은 기준(수량/건수)
         });
         $("topList").addEventListener("click", function (e) {
             var b = e.target.closest(".top-item");
             if (!b) return;
             var pc = col["자재번호"];
-            var same = facet && facet.value === b.dataset.part;
+            var same = facet && facet.col === pc && facet.value === b.dataset.part;
             facet = same ? null : { col: pc, value: b.dataset.part };
-            Array.prototype.forEach.call(this.querySelectorAll(".top-item"), function (x) {
-                x.setAttribute("aria-pressed", String(!same && x === b));
-            });
+            syncFacetMarks();
             renderCriteria();
             applyView();
             $("resultSheet").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
@@ -1421,10 +1971,56 @@
         $("criteria").addEventListener("click", function (e) {
             if (!e.target.closest("#facetClear")) return;
             facet = null;
-            Array.prototype.forEach.call($("topList").querySelectorAll(".top-item"), function (x) { x.setAttribute("aria-pressed", "false"); });
+            syncFacetMarks();
             renderCriteria();
             applyView();
         });
+
+        // 분포 분석 : 기준 컬럼 / 수량·건수 / 막대 클릭 = 표에서 그 값만 보기 (상위 자재와 같은 방식)
+        $("dimSel").addEventListener("change", function () { dimCol = Number(this.value); renderDim(); });
+        $("dimSeg").addEventListener("click", function (e) {
+            var b = e.target.closest("button[data-k]");
+            if (!b) return;
+            dimKey = b.dataset.k;
+            Array.prototype.forEach.call(this.querySelectorAll("button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+            renderDim();
+        });
+        $("dimBars").addEventListener("click", function (e) {
+            var b = e.target.closest(".vz-hbar[data-v]");
+            if (!b) return;
+            var same = facet && facet.col === dimCol && facet.value === b.dataset.v;
+            facet = same ? null : { col: dimCol, value: b.dataset.v };
+            syncFacetMarks();
+            renderCriteria();
+            applyView();
+            $("resultSheet").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+        });
+
+        // 분석 대시보드 접기/펼치기 · 시각화 Graphy
+        var dashSaved = null;
+        try { dashSaved = localStorage.getItem(DASH_KEY); } catch (e) { /* 무시 */ }
+        setDashCollapsed(dashSaved === "1", false);
+        $("dashToggle").addEventListener("click", function () {
+            setDashCollapsed(!$("insight").classList.contains("collapsed"), true);
+            hideTip();
+        });
+        $("graphyBtn").addEventListener("click", openGraphy);
+
+        // 차트 툴팁
+        var insight = $("insight");
+        insight.addEventListener("mousemove", function (e) {
+            var el = e.target.closest("[data-tip]");
+            if (el) showTip(el, e.clientX, e.clientY); else hideTip();
+        });
+        insight.addEventListener("mouseleave", hideTip);
+        insight.addEventListener("focusin", function (e) {
+            var el = e.target.closest("[data-tip]");
+            if (!el) return;
+            var rc = el.getBoundingClientRect();
+            showTip(el, rc.right, rc.top);
+        });
+        insight.addEventListener("focusout", hideTip);
+        window.addEventListener("scroll", hideTip, { passive: true });
         // 뒤로가기로 돌아왔을 때 조회 중 상태가 남지 않도록
         window.addEventListener("pageshow", function (e) {
             if (e.persisted) location.reload();
@@ -1439,6 +2035,7 @@
             if (!$("end_date_day").value) $("end_date_day").value = toDateStr(new Date());
             markPreset(null);
         }
+        checkDateRange();
         setMode(isBom());
         updateSpecBadge();
         updateSpecList();

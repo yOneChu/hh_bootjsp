@@ -1,0 +1,1435 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>원가절감 실적 시각화 Graphy</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+
+    <!--
+        원가절감 실적 시각화 Graphy
+          화면 : GET /extract/wonga/chart  (WongaController.searchWongaChart)
+          데이터 (먼저 찾은 것을 씀)
+            1) window.opener.__wongaGraph          : 조회 화면(searchWonga.html)의 '시각화 Graphy' 버튼이 넘긴 결과
+            2) localStorage searchWonga.graphPayload : 같은 결과 (새로 고침 / 직접 열기)
+          서버를 다시 조회하지 않는다 : 넘겨받은 조회 결과를 브라우저에서 집계만 한다.
+
+        그래프의 막대 · 표 칸을 누르면 그 값으로 화면 전체를 걸러 본다 (교차 필터).
+        각 분포 그래프는 자기 항목에 걸린 필터는 빼고 그려서 다른 값과 비교할 수 있게 한다.
+    -->
+
+    <script>
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <link rel="stylesheet" href="/resources/dist/plugins/fontawesome-free/css/all.min.css">
+    <link rel="stylesheet" href="/resources/dist/css/adminlte.min.css">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+
+    <script>
+        tailwind.config = {
+            corePlugins: { preflight: false },
+            important: true,
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { apple: { blue: '#0071E3', gray1: '#8E8E93' } },
+                    fontFamily: { sans: ['Pretendard Variable', '-apple-system', 'BlinkMacSystemFont', 'Helvetica Neue', 'Arial', 'sans-serif'] },
+                    boxShadow: { btn: '0 2px 10px rgba(0,113,227,.35)' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* ════════════ 토큰 (조회 화면 / 공사번호 그래프 분석과 같은 용지·잉크) ════════════ */
+        :root {
+            --paper:     #F4F5F3;
+            --sheet:     #FFFFFF;
+            --ink:       #1D1F22;
+            --ink-2:     #565B61;
+            --ink-3:     #737980;
+            --rule:      #D9DCD8;
+            --rule-soft: #ECEEEB;
+            --wash:      #F8F9F7;
+            --focus:     #0071E3;
+            --accent:      #0071E3;
+            --accent-head: #EAF2FC;
+            --accent-tint: rgba(0,113,227,.07);
+            --heat-rgb:  0,113,227;
+            --danger:    #C42B25;
+
+            /* 전송 구분 : 최초전송(파랑) / 변경 ECO(주황) — 색약 구분 검증 통과, 라이트 주황은 숫자 라벨을 늘 함께 */
+            --s1: #257de0; --s2: #f47230; --s-na: #B7BCC2;
+            /* 범주 색 (쌓은 막대) + 기타 / 값 없음 / 선택 밖 */
+            --p1: #0071E3; --p2: #0E8C96; --p3: #D9730D; --p4: #6E56CF;
+            --p5: #C93B6B; --p6: #4C8C2B; --p7: #8A6A3E;
+            --c-other: #A3A8AE;
+            --c-blank: #D3D6D9;
+            --c-muted: #C9D9EE;
+            --c-ref:   #9AA0A6;
+
+            --mono: Consolas, "D2Coding", "SF Mono", Menlo, monospace;
+        }
+        html.dark {
+            --paper:     #000000;
+            --sheet:     #1C1C1E;
+            --ink:       #F2F2F0;
+            --ink-2:     #B0B4B8;
+            --ink-3:     #8D9297;
+            --rule:      #3A3A3C;
+            --rule-soft: #2A2A2C;
+            --wash:      #232325;
+            --focus:     #0A84FF;
+            --accent:      #0A84FF;
+            --accent-head: #172435;
+            --accent-tint: rgba(10,132,255,.10);
+            --heat-rgb:  10,132,255;
+            --danger:    #FF6B61;
+
+            --s1: #338ced; --s2: #e76624; --s-na: #55595F;
+            --p1: #0A84FF; --p2: #3FC1C9; --p3: #F0A33A; --p4: #A391FF;
+            --p5: #FF6B9A; --p6: #7BC95A; --p7: #C9A26B;
+            --c-other: #6E7378;
+            --c-blank: #3E4246;
+            --c-muted: #23374F;
+            --c-ref:   #6E7378;
+        }
+
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--paper);
+            color: var(--ink);
+            word-break: keep-all;
+            overflow-wrap: anywhere;
+        }
+        h1, h2, h3, h4 { margin: 0; }
+        main p, header p, footer p { margin: 0; }
+        main label { margin-bottom: 0; font-weight: inherit; }
+        main code { color: inherit; font-size: inherit; }
+        .tnum { font-variant-numeric: tabular-nums; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        [hidden] { display: none !important; }
+
+        /* ── 상단 바 ── */
+        .icon-btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; border-radius: 9px; border: none; cursor: pointer;
+            background: transparent; color: var(--ink); transition: background .15s;
+        }
+        .icon-btn:hover { background: rgba(127,127,127,.12); }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob {
+            position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px;
+            border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s;
+        }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        /* ── 공통 버튼 / 입력 ── */
+        .tool {
+            display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
+            border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); cursor: pointer;
+            font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink); text-decoration: none !important;
+            white-space: nowrap; transition: background .15s;
+        }
+        .tool:hover { background: var(--wash); color: var(--ink); }
+        .tool:disabled { opacity: .45; cursor: default; }
+        .tool.primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+        .tool.primary:hover { opacity: .88; color: var(--sheet); }
+
+        .ga-seg { display: inline-flex; background: var(--wash); border: 1px solid var(--rule); border-radius: 8px; padding: 2px; gap: 2px; }
+        .ga-seg label { position: relative; cursor: pointer; margin: 0; }
+        .ga-seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+        .ga-seg input:disabled { cursor: not-allowed; }
+        .ga-seg span {
+            display: flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 6px;
+            font-size: 12px; font-weight: 600; color: var(--ink-3); white-space: nowrap; transition: background .15s, color .15s;
+        }
+        .ga-seg label:hover span { color: var(--ink); }
+        .ga-seg input:checked + span { background: var(--ink); color: var(--sheet); }
+        .ga-seg input:disabled + span { opacity: .4; }
+        .ga-seg input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+        html.dark select { color-scheme: dark; }
+        .ga-sel {
+            height: 30px; max-width: 220px; padding: 0 8px; cursor: pointer; font-family: inherit;
+            font-size: 12px; font-weight: 600; color: var(--ink);
+            background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; outline: none;
+        }
+        .ga-sel:focus-visible { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(0,113,227,.18); }
+        .ga-field-label { font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+
+        /* ════════════ 카드 / 섹션 ════════════ */
+        .ga-card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; min-width: 0; }
+        .ga-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 14px 16px 2px; }
+        .ga-card-head h3 { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+        .ga-card-head .sub { font-size: 12px; color: var(--ink-3); }
+        .ga-card-head code { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+        .ga-card-tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .ga-card-body { padding: 6px 10px 10px; }
+        .ga-chart { width: 100%; min-height: 110px; }
+
+        .ga-sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 8px 2px 10px; }
+        .ga-sec-head .no { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--accent); letter-spacing: .08em; }
+        .ga-sec-head h2 { font-size: 16.5px; font-weight: 750; letter-spacing: -.02em; }
+        .ga-sec-head p { font-size: 12.5px; color: var(--ink-3); }
+
+        .ga-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+        .ga-two { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(300px, 1fr); gap: 16px; align-items: stretch; }
+
+        /* ── 조회 조건 띠 ── */
+        .ga-context { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; }
+        .ga-ctx-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+        .ga-ctx-label { font-size: 11.5px; font-weight: 700; color: var(--ink-3); margin-right: 4px; }
+        .ga-chip {
+            display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px;
+            border-radius: 6px; background: var(--wash); border: 1px solid var(--rule);
+            font-size: 12px; color: var(--ink-2); white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis;
+        }
+        .ga-chip b { color: var(--ink); font-weight: 700; }
+        .ga-ctx-src { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+        .ga-ctx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+
+        /* ── 걸러 보기 띠 (스크롤해도 보이게) ── */
+        .ga-filterbar {
+            position: sticky; top: 66px; z-index: 30;
+            display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 9px 12px;
+            border-radius: 10px; background: var(--accent-head); border: 1px solid rgba(var(--heat-rgb), .35);
+            box-shadow: 0 6px 18px rgba(0,0,0,.06);
+        }
+        .ga-filterbar .lead { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--accent); }
+        .ga-filterbar .cnt { font-size: 12.5px; color: var(--ink-2); }
+        .ga-filterbar .cnt b { color: var(--ink); }
+        .ga-fchip {
+            display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 11px; border-radius: 999px;
+            border: none; cursor: pointer; font-family: inherit; font-size: 12.5px; font-weight: 600;
+            background: var(--accent); color: #fff; transition: opacity .15s;
+        }
+        .ga-fchip:hover { opacity: .88; }
+        .ga-fchip .k { opacity: .8; font-weight: 500; }
+        .ga-fchip .x { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; align-items: center; justify-content: center; background: rgba(255,255,255,.22); }
+        .ga-filterbar .clear { margin-left: auto; }
+
+        /* ════════════ KPI ════════════ */
+        .ga-kpis { display: grid; grid-template-columns: 1.25fr repeat(5, minmax(0, 1fr)); overflow: hidden; }
+        .ga-kpi { padding: 14px 16px 15px; min-width: 0; }
+        .ga-kpi + .ga-kpi { border-left: 1px solid var(--rule); }
+        .ga-kpi .lbl { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+        .ga-kpi .val { display: flex; align-items: baseline; gap: 3px; margin-top: 5px; font-size: 24px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .ga-kpi .val small { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+        .ga-kpi .sub { display: block; margin-top: 4px; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .ga-kpi.hero .val { font-size: 30px; color: var(--accent); }
+        .ga-meter { display: flex; gap: 2px; height: 5px; border-radius: 3px; overflow: hidden; background: var(--rule-soft); margin-top: 8px; }
+        .ga-meter span { display: block; height: 100%; transition: width .6s cubic-bezier(.2,.7,.2,1); }
+        .m-s1 { background: var(--s1); } .m-s2 { background: var(--s2); } .m-acc { background: var(--accent); }
+
+        /* ════════════ 인사이트 ════════════ */
+        .ga-ins { list-style: none; margin: 0; padding: 4px 16px 10px; }
+        .ga-ins li { display: flex; gap: 11px; padding: 11px 0; }
+        .ga-ins li + li { border-top: 1px solid var(--rule-soft); }
+        .ga-ins .ico {
+            flex-shrink: 0; width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+            background: var(--accent-tint); color: var(--accent);
+        }
+        .ga-ins .txt { min-width: 0; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+        .ga-ins .txt b { color: var(--ink); font-weight: 700; }
+        .ga-ins .txt code { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--ink); }
+        .ga-link {
+            display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; padding: 0; border: none; background: none; cursor: pointer;
+            font-family: inherit; font-size: 12px; font-weight: 600; color: var(--accent);
+        }
+        .ga-link:hover { text-decoration: underline; }
+
+        /* 카드 머리의 선택 표시 */
+        .ga-sel-chip {
+            display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 4px 0 8px; border-radius: 999px; cursor: pointer;
+            border: 1px solid var(--accent); background: var(--accent-tint); color: var(--accent);
+            font-family: inherit; font-size: 11.5px; font-weight: 700; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .ga-sel-chip .x { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; flex-shrink: 0; }
+        .ga-stat { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+        .ga-stat b { color: var(--ink-2); font-weight: 700; }
+        .ga-hint { padding: 0 16px 12px; font-size: 11.5px; color: var(--ink-3); }
+
+        /* ════════════ 집중도 (ABC) ════════════ */
+        .ga-abc { list-style: none; margin: 0; padding: 8px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+        .ga-abc li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+        .ga-abc .grade {
+            grid-row: span 2; width: 34px; height: 34px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
+            font-size: 15px; font-weight: 800; background: var(--wash); color: var(--ink-2); border: 1px solid var(--rule);
+        }
+        .ga-abc li:first-child .grade { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .ga-abc .nm { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+        .ga-abc .nm small { font-weight: 500; color: var(--ink-3); margin-left: 4px; }
+        .ga-abc .v { font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; text-align: right; }
+        .ga-abc .bar { grid-column: 2 / 4; height: 6px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
+        .ga-abc .bar b { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+        .ga-abc li:not(:first-child) .bar b { background: var(--c-other); }
+        .ga-abc-note { margin: 0 16px 14px; padding: 10px 12px; border-radius: 9px; background: var(--wash); font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
+        .ga-abc-note b { color: var(--ink); }
+
+        /* ════════════ 교차 분석 표 ════════════ */
+        .ga-pv-wrap { overflow: auto; max-height: 560px; margin: 8px 12px 12px; border: 1px solid var(--rule-soft); border-radius: 9px; overscroll-behavior: contain; }
+        table.ga-pv { border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; width: max-content; min-width: 100%; }
+        .ga-pv th, .ga-pv td { border-bottom: 1px solid var(--rule-soft); border-right: 1px solid var(--rule-soft); }
+        .ga-pv thead th {
+            position: sticky; top: 0; z-index: 2; background: var(--sheet); padding: 8px 10px;
+            font-size: 11.5px; font-weight: 700; color: var(--ink-2); text-align: right; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis;
+            border-bottom: 1px solid var(--ink);
+        }
+        .dark .ga-pv thead th { border-bottom-color: #4A4A4E; }
+        .ga-pv th.rh {
+            position: sticky; left: 0; z-index: 1; background: var(--sheet); text-align: left; padding: 7px 12px;
+            font-weight: 600; color: var(--ink); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
+        }
+        .ga-pv thead th.rh { z-index: 3; color: var(--ink-3); }
+        .ga-pv td { padding: 0; text-align: right; }
+        .ga-pv .cell {
+            display: block; width: 100%; min-width: 64px; padding: 7px 10px; border: none; background: transparent; cursor: pointer;
+            font-family: inherit; font-size: 12.5px; font-weight: 600; text-align: right; color: var(--ink);
+        }
+        .ga-pv .cell:hover { box-shadow: inset 0 0 0 2px var(--accent); }
+        .ga-pv .cell.zero { color: var(--ink-3); font-weight: 400; opacity: .55; cursor: default; }
+        .ga-pv .cell.zero:hover { box-shadow: none; }
+        .ga-pv .tot { background: var(--wash) !important; font-weight: 700; color: var(--ink); padding: 7px 10px; }
+        .ga-pv .muted-k { color: var(--ink-3); font-weight: 500; }
+
+        /* ════════════ 상태 ════════════ */
+        .ga-state { padding: 64px 20px 72px; text-align: center; }
+        .ga-state .t { font-size: 15.5px; font-weight: 700; color: var(--ink); }
+        .ga-state .d { font-size: 13px; color: var(--ink-2); margin-top: 6px; line-height: 1.6; }
+        .ga-state .acts { display: flex; justify-content: center; gap: 8px; margin-top: 18px; }
+        .calc-dots { display: inline-flex; gap: 5px; margin-bottom: 16px; }
+        .calc-dots i { width: 7px; height: 7px; border-radius: 2px; background: var(--ink); animation: blink 1.1s infinite both; }
+        .calc-dots i:nth-child(2) { animation-delay: .15s; }
+        .calc-dots i:nth-child(3) { animation-delay: .3s; }
+        @keyframes blink { 0%, 80%, 100% { opacity: .15; } 40% { opacity: 1; } }
+
+        @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        .ga-body.show > * { animation: rise .4s ease-out both; }
+        .ga-body.show > *:nth-child(2) { animation-delay: .04s; }
+        .ga-body.show > *:nth-child(3) { animation-delay: .08s; }
+        .ga-body.show > *:nth-child(4) { animation-delay: .12s; }
+        .ga-body.show > *:nth-child(5) { animation-delay: .16s; }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+        }
+
+        /* ── 반응형 ── */
+        @media (max-width: 1279px) {
+            .ga-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .ga-kpi + .ga-kpi { border-left: none; }
+            .ga-kpi:nth-child(n+4) { border-top: 1px solid var(--rule); }
+            .ga-kpi:not(:nth-child(3n+1)) { border-left: 1px solid var(--rule); }
+            .ga-two { grid-template-columns: minmax(0, 1fr); }
+        }
+        @media (max-width: 639px) {
+            .ga-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .ga-kpi { border-left: none !important; border-top: 1px solid var(--rule); }
+            .ga-kpi:nth-child(-n+2) { border-top: none; }
+            .ga-kpi:nth-child(even) { border-left: 1px solid var(--rule) !important; }
+            .ga-cards { grid-template-columns: minmax(0, 1fr); }
+            .ga-ctx-tools { margin-left: 0; }
+            .ga-filterbar { top: 62px; }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+<!-- ═══════════ Left Sidebar ═══════════ -->
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+
+<div id="appContent">
+
+<!-- ═══════════ Top Bar ═══════════ -->
+<header class="sticky top-0 z-40 backdrop-blur-xl bg-white/70 dark:bg-black/60 border-b border-black/5 dark:border-white/10">
+    <div class="w-full px-5 xl:px-8 h-[58px] flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <button type="button" id="sbToggle" class="icon-btn -ml-2" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="w-8 h-8 rounded-[9px] bg-gradient-to-br from-apple-blue to-indigo-500 flex items-center justify-center shadow-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-[16px] font-bold tracking-tight leading-none">원가절감 실적 시각화 Graphy</h1>
+                <p class="text-[11px] text-apple-gray1 leading-none mt-[3px]">Logic Design Intelligence Platform</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <label for="darkModeToggle" class="text-[12.5px] font-medium text-apple-gray1 cursor-pointer" id="themeLabel" style="margin:0;">다크모드</label>
+            <label class="ios-switch">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="track"></span><span class="knob"></span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main class="w-full px-4 sm:px-5 xl:px-8 py-7 space-y-5">
+
+    <!-- ═══════════ 조회 조건 ═══════════ -->
+    <section class="ga-card ga-context" aria-label="분석한 조회 조건">
+        <div class="ga-ctx-main" id="ctxMain">
+            <span class="ga-ctx-label">조회 조건</span>
+            <span class="ga-chip">불러오는 중…</span>
+        </div>
+        <span class="ga-ctx-src" id="ctxSrc"></span>
+        <div class="ga-ctx-tools">
+            <div class="ga-seg" role="radiogroup" aria-label="집계 기준 (화면 전체)">
+                <label><input type="radio" name="measure" value="qty" checked><span>수량 기준</span></label>
+                <label><input type="radio" name="measure" value="cnt"><span>건수 기준</span></label>
+            </div>
+            <a class="tool primary" href="/extract/wonga">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                조회 화면으로
+            </a>
+        </div>
+    </section>
+
+    <!-- ═══════════ 걸러 보기 ═══════════ -->
+    <div class="ga-filterbar" id="filterBar" role="region" aria-label="걸러 보는 조건" hidden>
+        <span class="lead">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
+            걸러 보는 중
+        </span>
+        <span id="filterChips" style="display:contents;"></span>
+        <span class="cnt tnum" id="filterCnt" aria-live="polite"></span>
+        <button type="button" class="tool clear" id="clearFilters">모두 해제</button>
+    </div>
+
+    <!-- ═══════════ 상태 (불러오기 / 없음) ═══════════ -->
+    <section class="ga-card" id="stateBox">
+        <div class="ga-state" role="status">
+            <div class="calc-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <p class="t">조회 결과를 불러오고 있습니다</p>
+        </div>
+    </section>
+
+    <!-- ═══════════ 분석 본문 ═══════════ -->
+    <div class="ga-body space-y-5" id="gaBody" hidden>
+
+        <!-- KPI -->
+        <section class="ga-card ga-kpis" aria-label="핵심 지표">
+            <div class="ga-kpi hero">
+                <span class="lbl">조회 건수</span>
+                <span class="val"><span id="kCnt">-</span><small>건</small></span>
+                <span class="sub" id="kCntSub"></span>
+            </div>
+            <div class="ga-kpi">
+                <span class="lbl">총 자재 수량</span>
+                <span class="val"><span id="kQty">-</span><small>EA</small></span>
+                <span class="sub" id="kQtySub"></span>
+            </div>
+            <div class="ga-kpi">
+                <span class="lbl">공사(호기)</span>
+                <span class="val"><span id="kWork">-</span><small>개</small></span>
+                <span class="sub" id="kWorkSub"></span>
+            </div>
+            <div class="ga-kpi">
+                <span class="lbl">자재 종류</span>
+                <span class="val"><span id="kPart">-</span><small>종</small></span>
+                <span class="sub" id="kPartSub"></span>
+            </div>
+            <div class="ga-kpi">
+                <span class="lbl">변경 ECO 비중</span>
+                <span class="val" id="kEco">-</span>
+                <div class="ga-meter" id="kEcoBar" aria-hidden="true"></div>
+                <span class="sub" id="kEcoSub"></span>
+            </div>
+            <div class="ga-kpi">
+                <span class="lbl">상위 20% 자재 집중도</span>
+                <span class="val" id="kConc">-</span>
+                <div class="ga-meter" aria-hidden="true"><span class="m-acc" id="kConcBar" style="width:0"></span></div>
+                <span class="sub" id="kConcSub"></span>
+            </div>
+        </section>
+
+        <!-- 01 전송 추이 + 인사이트 -->
+        <div class="ga-two">
+            <section class="ga-card" aria-labelledby="trendTitle">
+                <div class="ga-card-head">
+                    <h3 id="trendTitle">ERP 전송 추이</h3>
+                    <span class="sub" id="trendSub"></span>
+                    <div class="ga-card-tools">
+                        <div class="ga-seg" role="radiogroup" aria-label="집계 단위">
+                            <label><input type="radio" name="gran" value="auto" checked><span id="granAutoText">자동</span></label>
+                            <label><input type="radio" name="gran" value="day"><span>일</span></label>
+                            <label><input type="radio" name="gran" value="week"><span>주</span></label>
+                            <label><input type="radio" name="gran" value="month"><span>월</span></label>
+                        </div>
+                        <label class="ga-field-label" for="stackSel">나눠 보기</label>
+                        <select id="stackSel" class="ga-sel"></select>
+                    </div>
+                </div>
+                <div class="ga-card-body"><div id="trendChart" class="ga-chart" style="height:340px;"></div></div>
+                <p class="ga-hint">막대 조각을 누르면 그 계열 값으로 걸러 봅니다 · 범례를 누르면 계열을 숨깁니다</p>
+            </section>
+
+            <section class="ga-card" aria-labelledby="insTitle">
+                <div class="ga-card-head">
+                    <h3 id="insTitle">한눈에 보기</h3>
+                    <span class="sub">현재 걸러 본 결과 기준</span>
+                </div>
+                <ul class="ga-ins" id="insList" aria-live="polite"></ul>
+            </section>
+        </div>
+
+        <!-- 02 전송 구분 -->
+        <section aria-labelledby="ecoSecTitle" id="ecoSec">
+            <div class="ga-sec-head">
+                <span class="no">02</span>
+                <h2 id="ecoSecTitle">전송 구분 · ECO</h2>
+                <p>최초 BOM 전송과 변경 ECO 재전송 · 막대를 누르면 그 값으로 화면 전체를 걸러 봅니다</p>
+            </div>
+            <div class="ga-cards" id="ecoCards"></div>
+        </section>
+
+        <!-- 03 자재 집중도 -->
+        <section aria-labelledby="concSecTitle">
+            <div class="ga-sec-head">
+                <span class="no">03</span>
+                <h2 id="concSecTitle">집중도 (ABC 분석)</h2>
+                <p>적은 수의 항목이 실적의 대부분을 차지하는지 봅니다</p>
+            </div>
+            <div class="ga-two">
+                <section class="ga-card" aria-labelledby="concTitle">
+                    <div class="ga-card-head">
+                        <h3 id="concTitle">누적 비중 곡선</h3>
+                        <span class="sub" id="concSub"></span>
+                        <div class="ga-card-tools">
+                            <label class="ga-field-label" for="concSel">항목</label>
+                            <select id="concSel" class="ga-sel"></select>
+                        </div>
+                    </div>
+                    <div class="ga-card-body"><div id="concChart" class="ga-chart" style="height:300px;"></div></div>
+                </section>
+                <section class="ga-card" aria-labelledby="abcTitle">
+                    <div class="ga-card-head">
+                        <h3 id="abcTitle">ABC 등급</h3>
+                        <span class="sub">누적 80% · 95% 기준</span>
+                    </div>
+                    <ul class="ga-abc" id="abcList"></ul>
+                    <p class="ga-abc-note" id="abcNote"></p>
+                </section>
+            </div>
+        </section>
+
+        <!-- 04 무엇이 · 어디에 -->
+        <section aria-labelledby="whatSecTitle" id="whatSec">
+            <div class="ga-sec-head">
+                <span class="no">04</span>
+                <h2 id="whatSecTitle">블럭 · 자재 · 공사 분포</h2>
+                <p>상위 10개 밖은 '기타'</p>
+            </div>
+            <div class="ga-cards" id="whatCards"></div>
+        </section>
+
+        <!-- 05 영업사양 -->
+        <section aria-labelledby="specSecTitle" id="specSec">
+            <div class="ga-sec-head">
+                <span class="no">05</span>
+                <h2 id="specSecTitle">영업사양 값 분포</h2>
+                <p>조회 화면의 추출데이터 컬럼</p>
+            </div>
+            <div class="ga-cards" id="specCards"></div>
+        </section>
+
+        <!-- 06 담당자 -->
+        <section aria-labelledby="peopleSecTitle" id="peopleSec">
+            <div class="ga-sec-head">
+                <span class="no">06</span>
+                <h2 id="peopleSecTitle">담당자</h2>
+                <p>기계 · 전기 담당자별 실적</p>
+            </div>
+            <div class="ga-cards" id="peopleCards"></div>
+        </section>
+
+        <!-- 07 교차 분석 -->
+        <section aria-labelledby="pvSecTitle">
+            <div class="ga-sec-head">
+                <span class="no">07</span>
+                <h2 id="pvSecTitle">교차 분석</h2>
+                <p>두 항목을 골라 조합별 실적을 봅니다 · 칸을 누르면 그 조합으로 걸러 봅니다</p>
+            </div>
+            <div class="ga-card">
+                <div class="ga-card-head">
+                    <label class="ga-field-label" for="pvRow">행</label>
+                    <select id="pvRow" class="ga-sel"></select>
+                    <button type="button" class="tool" id="pvSwap" title="행과 열 바꾸기" aria-label="행과 열 바꾸기" style="height:30px;padding:0 9px;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>
+                    </button>
+                    <label class="ga-field-label" for="pvCol">열</label>
+                    <select id="pvCol" class="ga-sel"></select>
+                    <div class="ga-card-tools">
+                        <div class="ga-seg" role="radiogroup" aria-label="표시 값">
+                            <label><input type="radio" name="pvMode" value="n" checked><span id="pvModeN">수량</span></label>
+                            <label><input type="radio" name="pvMode" value="row"><span>행 비율</span></label>
+                            <label><input type="radio" name="pvMode" value="col"><span>열 비율</span></label>
+                        </div>
+                    </div>
+                </div>
+                <div id="pvBox"></div>
+            </div>
+        </section>
+    </div>
+
+    <footer class="pt-3 pb-8 text-center">
+        <p class="text-[12px]" style="color:var(--ink-3);">Copyright © 2026 <b>수배로직설계팀 김영환 M</b>. All rights reserved. Version 1.0.0</p>
+    </footer>
+</main>
+
+</div><!-- /#appContent -->
+
+<script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
+<script src="/resources/dist/plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="/resources/dist/js/highcharts.js"></script>
+
+<!-- th:inline="none" : 스크립트 안의 대괄호를 Thymeleaf 인라인 표현식으로 해석하지 않도록 -->
+<script th:inline="none">
+    var GRAPH_KEY = "searchWonga.graphPayload";
+    var NIL = "*";                 // 조회 화면 서버가 null 칸을 바꾼 표시
+    var BLANK = "(값 없음)";
+    var OTHER = "기타";
+    var FIRST = "최초전송", CHANGE = "변경 ECO";
+    var TOP_N = 10;                // 분포 막대 수
+    var STACK_N = 6;               // 추이 '나눠 보기' 계열 수
+    var PV_ROWS = 15, PV_COLS = 10;
+    var SPEC_FROM = "공사명", SPEC_TO = "기계담당자";   // 이 사이 컬럼이 추출데이터(영업사양)
+    var SPEC_NAME = { EL_ATYP: "기종", EL_AMAN: "인승", EL_ASPD: "속도", EL_ECSF: "CAR SAFETY", EL_ETM: "TM", EL_ECJJ: "CAR 출입구폭" };
+    var FONT = "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif";
+    var GRAN_NAME = { day: "일", week: "주", month: "월" };
+
+    var $ = function (id) { return document.getElementById(id); };
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    var S = {
+        p: null, head: [], rows: [], col: {},
+        dims: [], dimMap: {},
+        filters: {},                 // dim id -> 값
+        measure: "qty",              // qty : 수량 합계 / cnt : 건수
+        hasQty: false,
+        range: null,                 // { s, e, days } ('YYYY-MM-DD')
+        gran: "auto", stackBy: "", conc: "",
+        pv: { r: "", c: "", mode: "n" },
+        source: ""
+    };
+    var charts = {};
+
+    /* =========================================================
+       데이터 불러오기
+       ========================================================= */
+
+    function loadPayload() {
+        var p = null, src = "";
+        try {
+            if (window.opener && window.opener.__wongaGraph) {
+                // 다른 창의 객체라 그 창이 닫혀도 쓸 수 있게 복사
+                p = JSON.parse(JSON.stringify(window.opener.__wongaGraph));
+                src = "조회 화면에서 전달";
+            }
+        } catch (e) { p = null; }
+        if (!p) {
+            try { p = JSON.parse(localStorage.getItem(GRAPH_KEY)); src = "최근 조회 결과"; } catch (e) { p = null; }
+        }
+        if (p && p.head && p.rows && p.rows.length) setData(p, src);
+        else showState("empty");
+    }
+
+    function setData(p, src) {
+        S.p = p;
+        S.head = p.head;
+        S.rows = p.rows;
+        S.source = src;
+        S.filters = {};
+        prepare();
+        renderContext();
+        fillControls();
+        showState(null);
+        renderAll();
+        var body = $("gaBody");
+        body.classList.remove("show"); void body.offsetWidth; body.classList.add("show");
+    }
+
+    /** 컬럼 위치, 수량 · 전송일 · 전송 구분 미리 계산, 분석 항목(dim) 만들기 */
+    function prepare() {
+        S.col = {};
+        S.head.forEach(function (h, i) { S.col[String(h).trim()] = i; });
+        var qc = S.col["수량"], dc = S.col["ERP전송일자"], wc = S.col["WOKVER"];
+        S.hasQty = qc != null;
+        if (!S.hasQty) S.measure = "cnt";
+
+        var min = null, max = null;
+        S.rows.forEach(function (r) {
+            r._q = qc != null ? (parseFloat(r[qc]) || 0) : 0;
+            r._d = dc != null ? parseDay(r[dc]) : null;
+            r._k = wc != null ? kindOf(r[wc]) : null;
+            if (r._d) {
+                if (!min || r._d < min) min = r._d;
+                if (!max || r._d > max) max = r._d;
+            }
+        });
+        var s = parseDay(S.p.start) || min, e = parseDay(S.p.end) || max;
+        if (s && min && min < s) s = min;
+        if (e && max && max > e) e = max;
+        S.range = s && e && s <= e ? { s: s, e: e, days: dayDiff(s, e) + 1 } : null;
+
+        S.dims = []; S.dimMap = {};
+        if (wc != null) addDim({ id: "kind", label: "전송 구분", group: "eco", order: [FIRST, CHANGE], get: function (r) { return r._k; } });
+        addCol("WOKVER", "변경 차수", "eco", { sort: "ver" });
+        addCol("PRCTYP", "처리 구분", "eco");
+        addCol("AENNR", "ECO 번호", "eco", { mono: true });
+        addCol("블럭번호", "", "what", { mono: true });
+        addCol("자재번호", "", "what", { mono: true });
+        addCol("공사번호", "공사번호 (호기)", "what", { mono: true });
+        addCol("공사명", "", "what");
+        addCol("도면번호", "", "what", { mono: true });
+        addCol("상위자재", "", "what", { mono: true });
+        var from = S.col[SPEC_FROM], to = S.col[SPEC_TO];
+        if (from != null && to != null) {
+            for (var i = from + 1; i < to; i++) {
+                var code = String(S.head[i]);
+                addDim({ id: "c" + i, label: SPEC_NAME[code] || code, code: SPEC_NAME[code] ? code : "", group: "spec", get: colGet(i) });
+            }
+        }
+        addCol("기계담당자", "", "people");
+        addCol("전기담당자", "", "people");
+        if (dc != null) addDim({ id: "month", label: "전송 연월", group: "time", sort: "time", get: function (r) { return r._d ? r._d.slice(0, 7) : ""; } });
+
+        // 값이 하나도 없는 항목은 뺀다 (예 : 현장 BOM 의 상위자재)
+        S.dims = S.dims.filter(function (d) {
+            for (var i = 0; i < S.rows.length; i++) if (dimVal(d, S.rows[i]) !== BLANK) return true;
+            return false;
+        });
+        S.dimMap = {};
+        S.dims.forEach(function (d) { S.dimMap[d.id] = d; });
+    }
+
+    function addCol(name, label, group, opt) {
+        var i = S.col[name];
+        if (i == null) return;
+        var d = { id: "c" + i, label: label || name, code: label && label.indexOf(name) < 0 ? name : "", group: group, get: colGet(i) };
+        Object.keys(opt || {}).forEach(function (k) { d[k] = opt[k]; });
+        addDim(d);
+    }
+    function addDim(d) { S.dims.push(d); S.dimMap[d.id] = d; }
+    function colGet(i) { return function (r) { return r[i]; }; }
+    function colDim(name) { var i = S.col[name]; return i != null && S.dimMap["c" + i] ? "c" + i : ""; }
+
+    // WOKVER : '최초전송' / 차수 숫자 -> 전송 구분
+    function kindOf(v) {
+        if (v === FIRST) return FIRST;
+        if (v != null && v !== NIL && String(v).trim() !== "" && !isNaN(Number(v))) return CHANGE;
+        return "";
+    }
+
+    /* =========================================================
+       집계 도우미
+       ========================================================= */
+
+    function dimVal(d, r) {
+        if (typeof d === "string") d = S.dimMap[d];
+        var v = d.get(r);
+        v = v == null ? "" : String(v).trim();
+        return v === "" || v === NIL ? BLANK : v;
+    }
+    function meas(r) { return S.measure === "qty" ? r._q : 1; }
+    function unit() { return S.measure === "qty" ? " EA" : "건"; }
+    function measName() { return S.measure === "qty" ? "수량" : "건수"; }
+
+    /** 걸러 보기 적용 (except : 이 항목에 걸린 필터는 빼고) */
+    function applyFilters(except) {
+        var keys = Object.keys(S.filters).filter(function (k) { return k !== except && S.dimMap[k]; });
+        if (!keys.length) return S.rows;
+        return S.rows.filter(function (r) {
+            for (var i = 0; i < keys.length; i++) if (dimVal(keys[i], r) !== S.filters[keys[i]]) return false;
+            return true;
+        });
+    }
+
+    /** 값별 집계 [{ k, n(기준값), q(수량), c(건수) }] : 기준값 많은 순 (차수 · 연월 · 정해진 순서는 그 순서), 값 없음은 맨 뒤 */
+    function agg(id, rows) {
+        var d = S.dimMap[id], m = Object.create(null), keys = [];
+        rows.forEach(function (r) {
+            var v = dimVal(d, r), a = m[v];
+            if (!a) { a = m[v] = { k: v, n: 0, q: 0, c: 0 }; keys.push(v); }
+            a.n += meas(r); a.q += r._q; a.c++;
+        });
+        var list = keys.map(function (k) { return m[k]; });
+        list.sort(function (a, b) {
+            if (a.k === BLANK) return 1;
+            if (b.k === BLANK) return -1;
+            if (d.order) return idxOf(d.order, a.k) - idxOf(d.order, b.k);
+            if (d.sort === "time") return a.k < b.k ? -1 : 1;
+            if (d.sort === "ver") return verNo(a.k) - verNo(b.k);
+            return b.n - a.n || b.c - a.c || a.k.localeCompare(b.k, "ko", { numeric: true });
+        });
+        return list;
+    }
+    function idxOf(arr, v) { var i = arr.indexOf(v); return i < 0 ? 99 : i; }
+    function verNo(v) { return v === FIRST ? 0 : (Number(v) || 0); }
+    function ordered(d) { return !!(d.order || d.sort); }
+
+    /** 상위 n개 + 기타 + 값 없음 (연월은 최근 n개) */
+    function topWithOther(list, n, id) {
+        var d = S.dimMap[id];
+        var blank = list.filter(function (x) { return x.k === BLANK; });
+        var rest = list.filter(function (x) { return x.k !== BLANK; });
+        var top, cut;
+        if (d.sort === "time") { top = rest.slice(Math.max(0, rest.length - n)); cut = rest.slice(0, Math.max(0, rest.length - n)); }
+        else if (ordered(d)) { top = rest.slice(0, n); cut = rest.slice(n); }
+        else { top = rest.slice(0, n); cut = rest.slice(n); }
+        var out = top.slice();
+        if (cut.length) {
+            var o = { k: OTHER, n: 0, q: 0, c: 0, more: cut.length };
+            cut.forEach(function (x) { o.n += x.n; o.q += x.q; o.c += x.c; });
+            if (d.sort === "time") out.unshift(o); else out.push(o);
+        }
+        return out.concat(blank);
+    }
+    function sumN(list) { return list.reduce(function (s, x) { return s + x.n; }, 0); }
+    function distinctOf(id, rows) {
+        if (!id) return null;
+        var s = Object.create(null), n = 0;
+        rows.forEach(function (r) { var v = dimVal(id, r); if (v !== BLANK && !s[v]) { s[v] = 1; n++; } });
+        return n;
+    }
+
+    /* ── 날짜 ── */
+    function parseDay(v) {
+        if (v == null) return null;
+        var m = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(String(v).trim());
+        return m ? m[1] + "-" + m[2] + "-" + m[3] : null;
+    }
+    function toDate(s) { return new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
+    function ymd(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+    function dayDiff(a, b) { return Math.round((toDate(b) - toDate(a)) / 86400000); }
+    function addDays(s, n) { var d = toDate(s); d.setDate(d.getDate() + n); return ymd(d); }
+
+    function curGran() { return S.gran !== "auto" ? S.gran : autoGran(); }
+    function autoGran() {
+        var d = S.range ? S.range.days : 0;
+        return d <= 45 ? "day" : d <= 210 ? "week" : "month";
+    }
+    function bucketKey(day, g) {
+        if (g === "day") return day;
+        if (g === "month") return day.slice(0, 7);
+        var d = toDate(day);
+        d.setDate(d.getDate() - (d.getDay() + 6) % 7);   // 그 주 월요일
+        return ymd(d);
+    }
+    function bucketList(g) {
+        if (!S.range) return [];
+        var out = [], seen = {}, d = toDate(S.range.s), end = toDate(S.range.e);
+        while (d <= end) {
+            var k = bucketKey(ymd(d), g);
+            if (!seen[k]) { seen[k] = true; out.push(k); }
+            d.setDate(d.getDate() + 1);
+        }
+        return out;
+    }
+    function bucketLabel(k, g) {
+        if (g === "day") return k.slice(5);
+        if (g === "week") return k.slice(5) + "~";
+        return k.slice(2, 4) + "." + k.slice(5, 7);
+    }
+    function bucketTitle(k, g) {
+        if (g === "day") return k + " (" + "일월화수목금토".charAt(toDate(k).getDay()) + ")";
+        if (g === "week") return k + " ~ " + addDays(k, 6) + " 주";
+        return k.slice(0, 4) + "년 " + (+k.slice(5, 7)) + "월";
+    }
+
+    /* =========================================================
+       Highcharts 공통 (CSS 토큰에서 색을 읽어 라이트/다크를 같이 맞춘다)
+       ========================================================= */
+
+    function tok(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+    function palette() { return ["--p1", "--p2", "--p3", "--p4", "--p5", "--p6", "--p7"].map(tok); }
+    function kindColor(k) { return k === FIRST ? tok("--s1") : k === CHANGE ? tok("--s2") : tok("--s-na"); }
+
+    function baseOpts() {
+        var ink = tok("--ink"), ink2 = tok("--ink-2"), ink3 = tok("--ink-3"), rule = tok("--rule"), soft = tok("--rule-soft"), sheet = tok("--sheet");
+        return {
+            chart: { backgroundColor: "transparent", style: { fontFamily: FONT }, spacing: [10, 6, 6, 6], animation: !reduceMotion },
+            title: { text: null }, credits: { enabled: false }, exporting: { enabled: false }, accessibility: { enabled: false },
+            xAxis: { lineColor: rule, tickColor: rule, labels: { style: { color: ink2, fontSize: "11.5px" } } },
+            yAxis: { gridLineColor: soft, labels: { style: { color: ink3, fontSize: "11px" } }, title: { text: null, style: { color: ink3, fontSize: "11px", fontWeight: "600" } } },
+            legend: { itemStyle: { color: ink2, fontWeight: "600", fontSize: "11.5px" }, itemHoverStyle: { color: ink }, itemHiddenStyle: { color: rule } },
+            tooltip: { backgroundColor: sheet, borderColor: rule, borderRadius: 8, shadow: { color: "rgba(0,0,0,.12)", offsetX: 0, offsetY: 4, width: 10 }, style: { color: ink, fontSize: "12px" }, padding: 10, useHTML: true },
+            plotOptions: { series: { animation: reduceMotion ? false : { duration: 450 }, states: { inactive: { opacity: .35 } } } }
+        };
+    }
+
+    function makeChart(id, opts) {
+        if (charts[id]) { try { charts[id].destroy(); } catch (e) { /* 무시 */ } }
+        var el = $(id);
+        if (!el) return null;
+        charts[id] = Highcharts.chart(el, Highcharts.merge(baseOpts(), opts));
+        return charts[id];
+    }
+    function dropCharts(prefix) {
+        Object.keys(charts).forEach(function (id) {
+            if (id.indexOf(prefix) !== 0) return;
+            try { charts[id].destroy(); } catch (e) { /* 무시 */ }
+            delete charts[id];
+        });
+    }
+
+    /** 가로 막대 분포 (막대를 누르면 그 값으로 걸러 봄, 선택된 값만 진하게) */
+    function barChart(id, dim, list, total) {
+        var accent = tok("--accent"), other = tok("--c-other"), blank = tok("--c-blank"), muted = tok("--c-muted"), ink2 = tok("--ink-2"), ink3 = tok("--ink-3");
+        var sel = S.filters[dim.id];
+        var maxN = list.reduce(function (m, x) { return Math.max(m, x.n); }, 0);
+        var data = list.map(function (x) {
+            var c = x.k === BLANK ? blank : x.k === OTHER ? other : dim.id === "kind" ? kindColor(x.k) : accent;
+            if (sel != null && x.k !== sel && x.k !== BLANK && x.k !== OTHER) c = muted;
+            return { y: x.n, color: c, custom: x };
+        });
+        var h = Math.max(96, list.length * 29 + 18);
+        $(id).style.height = h + "px";
+        return makeChart(id, {
+            chart: { type: "bar", height: h, spacing: [2, 8, 2, 2] },
+            xAxis: {
+                categories: list.map(function (x) { return x.k; }), lineWidth: 0, tickLength: 0,
+                labels: {
+                    style: { width: "150px", textOverflow: "ellipsis", whiteSpace: "nowrap", color: ink2, fontSize: "12px" },
+                    formatter: function () {
+                        var v = String(this.value);
+                        return v === OTHER || v === BLANK ? "<span style='color:" + ink3 + "'>" + esc(v) + "</span>" : esc(v);
+                    }
+                }
+            },
+            yAxis: { visible: false, max: maxN ? maxN * 1.32 : 1 },
+            legend: { enabled: false },
+            tooltip: {
+                formatter: function () {
+                    var c = this.point.options.custom;
+                    var head = c.k === OTHER ? "기타 <span style='color:" + ink3 + "'>(그 밖의 " + num(c.more) + "종)</span>" : esc(c.k);
+                    return "<b>" + head + "</b><br>수량 " + num(c.q) + " EA · " + num(c.c) + "건<br>"
+                        + measName() + " 비중 " + fmtPct(pct(c.n, total)) + "%"
+                        + (c.k === OTHER ? "" : "<br><span style='color:" + ink3 + "'>" + (sel === c.k ? "다시 누르면 해제" : "누르면 이 값으로 걸러 보기") + "</span>");
+                }
+            },
+            plotOptions: {
+                bar: {
+                    borderWidth: 0, borderRadius: 3, pointPadding: .1, groupPadding: 0, cursor: "pointer",
+                    dataLabels: {
+                        enabled: true, crop: false, overflow: "allow",
+                        style: { color: ink2, fontSize: "11.5px", fontWeight: "600", textOutline: "none" },
+                        formatter: function () { return num(this.y) + "  ·  " + fmtPct(pct(this.y, total)) + "%"; }
+                    },
+                    point: { events: { click: function () { toggleFilter(dim.id, this.options.custom.k); } } }
+                }
+            },
+            series: [{ name: dim.label, data: data }]
+        });
+    }
+
+    /* =========================================================
+       그리기
+       ========================================================= */
+
+    function renderAll() {
+        var view = applyFilters();
+        renderFilterBar(view);
+        renderKpis(view);
+        renderTrend();
+        renderInsights(view);
+        renderCards();
+        renderConc(view);
+        renderPivot();
+    }
+
+    function showState(kind) {
+        var box = $("stateBox");
+        if (!kind) { box.hidden = true; $("gaBody").hidden = false; return; }
+        $("gaBody").hidden = true; box.hidden = false;
+        if (kind === "empty") {
+            $("ctxMain").innerHTML = "<span class='ga-ctx-label'>조회 조건</span><span class='ga-chip'>없음</span>";
+            box.innerHTML = "<div class='ga-state' role='status'><p class='t'>시각화할 조회 결과가 없습니다</p>"
+                + "<p class='d'>원가절감 실적 조회 화면에서 조회한 뒤 <b>시각화 Graphy</b> 버튼을 눌러 주세요.</p>"
+                + "<div class='acts'><a class='tool primary' href='/extract/wonga'>조회 화면으로</a></div></div>";
+        }
+    }
+
+    function renderContext() {
+        var cr = (S.p.criteria || []).map(function (x) {
+            return "<span class='ga-chip' title='" + esc(x[0] + " " + x[1]) + "'>" + esc(x[0]) + " <b>" + esc(x[1]) + "</b></span>";
+        });
+        $("ctxMain").innerHTML = "<span class='ga-ctx-label'>조회 조건</span>" + (cr.join("") || "<span class='ga-chip'>-</span>");
+        var at = S.p.at ? new Date(S.p.at) : null;
+        $("ctxSrc").textContent = S.source + (at ? " · " + (at.getMonth() + 1) + "/" + at.getDate() + " " + pad(at.getHours()) + ":" + pad(at.getMinutes()) + " 조회" : "");
+    }
+
+    function fillControls() {
+        Array.prototype.forEach.call(document.querySelectorAll("input[name=measure]"), function (x) {
+            x.checked = x.value === S.measure;
+            if (x.value === "qty") x.disabled = !S.hasQty;
+        });
+        // 나눠 보기 : 전송 구분이 있으면 기본
+        var stackOpts = S.dims.filter(function (d) { return d.sort !== "time"; });
+        $("stackSel").innerHTML = "<option value=''>나누지 않음</option>" + stackOpts.map(function (d) {
+            return "<option value='" + d.id + "'>" + esc(d.label) + "</option>";
+        }).join("");
+        S.stackBy = S.dimMap.kind ? "kind" : "";
+        $("stackSel").value = S.stackBy;
+        $("granAutoText").textContent = "자동(" + GRAN_NAME[autoGran()] + ")";
+
+        // 집중도 항목
+        var concOpts = ["자재번호", "블럭번호", "공사번호", "도면번호", "AENNR"].map(colDim).filter(Boolean);
+        $("concSel").innerHTML = concOpts.map(function (id) { return "<option value='" + id + "'>" + esc(S.dimMap[id].label) + "</option>"; }).join("");
+        S.conc = concOpts[0] || "";
+        $("concSel").value = S.conc;
+
+        // 교차 분석 : 블럭번호 × 전송 구분 (없으면 처리 구분 / 앞쪽 항목)
+        var opts = S.dims.map(function (d) { return "<option value='" + d.id + "'>" + esc(d.label) + "</option>"; }).join("");
+        $("pvRow").innerHTML = opts; $("pvCol").innerHTML = opts;
+        S.pv.r = colDim("블럭번호") || (S.dims[0] && S.dims[0].id) || "";
+        S.pv.c = S.dimMap.kind ? "kind" : colDim("PRCTYP") || (S.dims[1] && S.dims[1].id) || S.pv.r;
+        $("pvRow").value = S.pv.r; $("pvCol").value = S.pv.c;
+        $("pvModeN").textContent = measName();
+    }
+
+    /* ── 걸러 보기 띠 ── */
+    function renderFilterBar(view) {
+        var keys = Object.keys(S.filters);
+        $("filterBar").hidden = !keys.length;
+        $("filterChips").innerHTML = keys.map(function (k) {
+            return "<button type='button' class='ga-fchip' data-k='" + esc(k) + "' title='이 조건 해제'>"
+                + "<span class='k'>" + esc(S.dimMap[k].label) + "</span>" + esc(S.filters[k]) + "<span class='x'>" + ICON.x + "</span></button>";
+        }).join("");
+        $("filterCnt").innerHTML = "<b>" + num(view.length) + "</b>건 / 전체 " + num(S.rows.length) + "건";
+    }
+
+    function toggleFilter(id, v) {
+        if (v === OTHER) return;
+        if (S.filters[id] === v) delete S.filters[id]; else S.filters[id] = v;
+        renderAll();
+    }
+
+    /* ── KPI ── */
+    function renderKpis(view) {
+        var filtered = view.length !== S.rows.length;
+        var q = view.reduce(function (s, r) { return s + r._q; }, 0);
+        $("kCnt").textContent = num(view.length);
+        $("kCntSub").textContent = filtered ? "전체 " + num(S.rows.length) + "건 중 " + fmtPct(pct(view.length, S.rows.length)) + "%" : (S.p.bom ? "현장 BOM 추출" : "실적 조회");
+        $("kQty").textContent = S.hasQty ? num(q) : "-";
+        $("kQtySub").textContent = S.hasQty && view.length ? "건당 평균 " + fmtNum(q / view.length) + " EA" : "";
+
+        var w = distinctOf(colDim("공사번호"), view), p = distinctOf(colDim("자재번호"), view);
+        $("kWork").textContent = w == null ? "-" : num(w);
+        $("kWorkSub").textContent = w ? "공사당 평균 " + fmtNum(view.length / w) + "건" : "";
+        $("kPart").textContent = p == null ? "-" : num(p);
+        $("kPartSub").textContent = p ? "자재당 평균 " + fmtNum(view.length / p) + "건" : "";
+
+        if (S.dimMap.kind) {
+            var first = 0, change = 0, tot = 0;
+            view.forEach(function (r) { var v = meas(r); tot += v; if (r._k === FIRST) first += v; else if (r._k === CHANGE) change += v; });
+            $("kEco").innerHTML = fmtPct(pct(change, tot)) + "<small>%</small>";
+            $("kEcoBar").innerHTML = "<span class='m-s1' style='width:" + pct(first, tot) + "%'></span><span class='m-s2' style='width:" + pct(change, tot) + "%'></span>";
+            var eco = distinctOf(colDim("AENNR"), view.filter(function (r) { return r._k === CHANGE; }));
+            $("kEcoSub").textContent = measName() + " 기준" + (eco != null ? " · 변경 ECO " + num(eco) + "건" : "");
+        } else {
+            $("kEco").textContent = "-"; $("kEcoBar").innerHTML = ""; $("kEcoSub").textContent = "WOKVER 컬럼이 없는 조회";
+        }
+
+        var c = concStats(colDim("자재번호"), view);
+        if (c && c.list.length) {
+            $("kConc").innerHTML = fmtPct(c.top20) + "<small>%</small>";
+            $("kConcBar").style.width = c.top20 + "%";
+            $("kConcSub").textContent = "상위 " + num(c.n20) + "종이 " + measName() + "의 " + fmtPct(c.top20) + "%";
+        } else {
+            $("kConc").textContent = "-"; $("kConcBar").style.width = "0"; $("kConcSub").textContent = "";
+        }
+    }
+
+    /* ── 01 전송 추이 (나눠 보기 = 쌓은 막대) ── */
+    function renderTrend() {
+        var g = curGran(), keys = bucketList(g);
+        if (!keys.length) { dropCharts("trendChart"); $("trendChart").innerHTML = "<p class='ga-state d'>ERP전송일자 컬럼이 없어 추이를 그릴 수 없습니다</p>"; return; }
+        var at = {};
+        keys.forEach(function (k, i) { at[k] = i; });
+        var stack = S.stackBy && S.dimMap[S.stackBy];
+        var rows = applyFilters();
+        var zeros = function () { return keys.map(function () { return 0; }); };
+        var names = [], arr = {}, topSet = {};
+        if (stack) {
+            var list = agg(stack.id, rows).filter(function (x) { return x.k !== BLANK; });
+            if (!ordered(stack)) list = list.slice(0, STACK_N);
+            else if (list.length > STACK_N + 2) list = list.slice(0, STACK_N);
+            list.forEach(function (x) { names.push(x.k); topSet[x.k] = true; });
+        } else names.push("전체");
+        names.forEach(function (n) { arr[n] = zeros(); });
+        rows.forEach(function (r) {
+            if (!r._d) return;
+            var i = at[bucketKey(r._d, g)];
+            if (i == null) return;
+            var sk = "전체";
+            if (stack) {
+                sk = dimVal(stack, r);
+                if (sk !== BLANK && !topSet[sk]) sk = OTHER;
+                if (!arr[sk]) { arr[sk] = zeros(); names.push(sk); }
+            }
+            arr[sk][i] += meas(r);
+        });
+        // 기타 · 값 없음은 맨 위
+        names.sort(function (a, b) { return (a === OTHER ? 1 : a === BLANK ? 2 : 0) - (b === OTHER ? 1 : b === BLANK ? 2 : 0); });
+
+        var pal = palette(), other = tok("--c-other"), blank = tok("--c-blank");
+        var series = names.map(function (n, i) {
+            var c = n === OTHER ? other : n === BLANK ? blank : stack && stack.id === "kind" ? kindColor(n) : pal[i % pal.length];
+            return { name: n, data: arr[n], color: c, legendIndex: i };
+        });
+        var totals = keys.map(function (k, i) { return names.reduce(function (s, n) { return s + arr[n][i]; }, 0); });
+        var peak = totals.reduce(function (a, v, i) { return v > totals[a] ? i : a; }, 0);
+        var sum = totals.reduce(function (s, v) { return s + v; }, 0);
+        $("trendSub").textContent = GRAN_NAME[g] + " 단위 · " + measName() + " 합계 " + num(sum) + unit()
+            + (totals[peak] ? " · 최고 " + bucketTitle(keys[peak], g) + " (" + num(totals[peak]) + unit() + ")" : "");
+
+        makeChart("trendChart", {
+            chart: { type: "column", height: 340 },
+            xAxis: {
+                categories: keys.map(function (k) { return bucketLabel(k, g); }),
+                labels: { autoRotation: false, step: keys.length > 26 ? Math.ceil(keys.length / 18) : 1 }
+            },
+            yAxis: { title: { text: measName() + (S.measure === "qty" ? " (EA)" : " (건)") }, reversedStacks: false, stackLabels: { enabled: false } },
+            legend: { enabled: series.length > 1, align: "left", verticalAlign: "top", margin: 8, symbolRadius: 3 },
+            tooltip: {
+                shared: true,
+                formatter: function () {
+                    var i = this.points[0].point.index, tot = totals[i];
+                    var s = "<b>" + bucketTitle(keys[i], g) + "</b>";
+                    this.points.slice().reverse().forEach(function (p) {
+                        if (!p.y) return;
+                        s += "<div style='display:flex;gap:10px;align-items:center;margin-top:3px'><span style='width:8px;height:8px;border-radius:2px;background:" + p.color + "'></span>"
+                            + esc(p.series.name) + "<span style='margin-left:auto;font-weight:700'>" + num(p.y) + unit() + " · " + fmtPct(pct(p.y, tot)) + "%</span></div>";
+                    });
+                    if (series.length > 1) s += "<div style='margin-top:4px;padding-top:4px;border-top:1px solid " + tok("--rule-soft") + ";font-weight:700;display:flex'>합계<span style='margin-left:auto'>" + num(tot) + unit() + "</span></div>";
+                    return s;
+                }
+            },
+            plotOptions: {
+                column: {
+                    stacking: "normal", borderWidth: 0, borderColor: tok("--sheet"), pointPadding: .08, groupPadding: .08, borderRadius: 0,
+                    cursor: stack ? "pointer" : "default",
+                    point: { events: { click: function () { if (stack) toggleFilter(stack.id, this.series.name); } } }
+                }
+            },
+            series: series.length > 1 ? series.map(function (s) { s.borderWidth = 1; return s; }) : series
+        });
+    }
+
+    /* ── 한눈에 보기 ── */
+    function renderInsights(view) {
+        var items = [], total = view.reduce(function (s, r) { return s + meas(r); }, 0);
+        if (!view.length) { $("insList").innerHTML = "<li><span class='txt'>걸러 본 결과가 없습니다</span></li>"; return; }
+
+        if (S.dimMap.kind && !S.filters.kind) {
+            var k = agg("kind", view), ch = k.filter(function (x) { return x.k === CHANGE; })[0];
+            if (ch) items.push({ ico: ICON.swap, html: "변경 ECO 재전송이 " + measName() + "의 <b>" + fmtPct(pct(ch.n, total)) + "%</b> (" + num(ch.c) + "건)를 차지합니다.", f: ["kind", CHANGE], fl: "변경 ECO만 보기" });
+            else items.push({ ico: ICON.info, html: "모든 실적이 <b>최초전송</b>입니다. 변경 ECO 재전송이 없습니다." });
+        }
+        var mon = S.dimMap.month && !S.filters.month ? agg("month", view).filter(function (x) { return x.k !== BLANK; }) : [];
+        if (mon.length > 1) {
+            var pk = mon.reduce(function (a, x) { return x.n > a.n ? x : a; }, mon[0]);
+            items.push({ ico: ICON.up, html: "가장 많이 전송된 달은 <b>" + pk.k.slice(0, 4) + "년 " + (+pk.k.slice(5, 7)) + "월</b>로 " + num(pk.n) + unit() + " (" + fmtPct(pct(pk.n, total)) + "%) 입니다.", f: ["month", pk.k], fl: "이 달만 보기" });
+        }
+        [["블럭번호", "블럭"], ["공사번호", "공사"]].forEach(function (x) {
+            var id = colDim(x[0]);
+            if (!id || S.filters[id]) return;
+            var l = agg(id, view).filter(function (y) { return y.k !== BLANK; });
+            if (l.length < 2) return;
+            items.push({ ico: ICON.tag, html: x[1] + " 1위는 <code>" + esc(l[0].k) + "</code> — " + measName() + " " + num(l[0].n) + unit() + " (<b>" + fmtPct(pct(l[0].n, total)) + "%</b>), 전체 " + num(l.length) + "개 중", f: [id, l[0].k], fl: "이 " + x[1] + "만 보기" });
+        });
+        var c = concStats(colDim("자재번호"), view);
+        if (c && c.list.length > 4) items.push({ ico: ICON.pie, html: "자재 <b>" + num(c.n80) + "종</b>(전체 " + num(c.list.length) + "종의 " + fmtPct(pct(c.n80, c.list.length)) + "%)이 " + measName() + "의 80%를 차지합니다." });
+        var wc = S.col["WOKVER"];
+        if (wc != null) {
+            var mx = 0, mxR = null;
+            view.forEach(function (r) { var v = r._k === CHANGE ? Number(r[wc]) : 0; if (v > mx) { mx = v; mxR = r; } });
+            if (mx) {
+                var pc = S.col["자재번호"];
+                items.push({ ico: ICON.layers, html: "가장 많이 바뀐 실적은 <b>" + num(mx) + "차</b> 변경까지 있습니다" + (pc != null && mxR ? " (자재 <code>" + esc(mxR[pc]) + "</code>)" : "") + "." });
+            }
+        }
+        $("insList").innerHTML = items.slice(0, 6).map(function (it, i) {
+            return "<li><span class='ico' aria-hidden='true'>" + it.ico + "</span><div class='txt'>" + it.html
+                + (it.f ? "<br><button type='button' class='ga-link' data-i='" + i + "'>" + esc(it.fl) + " →</button>" : "") + "</div></li>";
+        }).join("");
+        renderInsights.items = items;
+    }
+
+    /* ── 분포 카드 ── */
+    var GROUP_BOX = { eco: "ecoCards", what: "whatCards", spec: "specCards", people: "peopleCards" };
+    var GROUP_SEC = { eco: "ecoSec", what: "whatSec", spec: "specSec", people: "peopleSec" };
+
+    function renderCards() {
+        dropCharts("bar_");
+        var html = { eco: [], what: [], spec: [], people: [] };
+        S.dims.forEach(function (d) {
+            if (!html[d.group]) return;
+            var list = agg(d.id, applyFilters(d.id));
+            var sel = S.filters[d.id];
+            html[d.group].push("<section class='ga-card' aria-label='" + esc(d.label) + " 분포'>"
+                + "<div class='ga-card-head'><h3>" + esc(d.label) + "</h3>" + (d.code ? "<code>" + esc(d.code) + "</code>" : "")
+                + "<span class='ga-stat'><b>" + num(list.filter(function (x) { return x.k !== BLANK; }).length) + "</b>종</span>"
+                + "<div class='ga-card-tools'>" + (sel != null ? "<button type='button' class='ga-sel-chip' data-k='" + d.id + "' title='선택 해제'>" + esc(sel) + "<span class='x'>" + ICON.x + "</span></button>" : "") + "</div></div>"
+                + "<div class='ga-card-body'><div id='bar_" + d.id + "' class='ga-chart'></div></div></section>");
+        });
+        Object.keys(html).forEach(function (g) {
+            $(GROUP_BOX[g]).innerHTML = html[g].join("");
+            $(GROUP_SEC[g]).hidden = !html[g].length;
+        });
+        S.dims.forEach(function (d) {
+            if (!html[d.group]) return;
+            var rows = applyFilters(d.id), list = agg(d.id, rows);
+            barChart("bar_" + d.id, d, topWithOther(list, TOP_N, d.id), sumN(list));
+        });
+    }
+
+    /* ── 03 집중도 (누적 비중 곡선 + ABC) ── */
+    function concStats(id, rows) {
+        if (!id) return null;
+        var list = agg(id, rows).filter(function (x) { return x.k !== BLANK && x.n > 0; })
+            .sort(function (a, b) { return b.n - a.n; });
+        var total = sumN(list), cum = 0, n80 = 0, n95 = 0, n20 = Math.max(1, Math.ceil(list.length * .2)), top20 = 0;
+        list.forEach(function (x, i) {
+            cum += x.n;
+            if (!n80 && pct(cum, total) >= 80) n80 = i + 1;
+            if (!n95 && pct(cum, total) >= 95) n95 = i + 1;
+            if (i + 1 === n20) top20 = pct(cum, total);
+        });
+        return { list: list, total: total, n80: n80 || list.length, n95: n95 || list.length, n20: n20, top20: list.length ? top20 : 0 };
+    }
+
+    function renderConc(view) {
+        var id = S.conc;
+        if (!id) { $("concChart").innerHTML = ""; $("abcList").innerHTML = ""; $("abcNote").textContent = "분석할 항목이 없습니다"; return; }
+        var c = concStats(id, view), d = S.dimMap[id], L = c.list.length;
+        if (!L) { dropCharts("concChart"); $("concChart").innerHTML = "<p class='ga-state d'>값이 없습니다</p>"; $("abcList").innerHTML = ""; $("abcNote").textContent = ""; return; }
+        var step = Math.max(1, Math.ceil(L / 300)), pts = [[0, 0]], cum = 0;
+        c.list.forEach(function (x, i) {
+            cum += x.n;
+            if ((i + 1) % step === 0 || i === L - 1) pts.push({ x: (i + 1) / L * 100, y: pct(cum, c.total), custom: { i: i + 1, k: x.k } });
+        });
+        $("concSub").textContent = d.label + " " + num(L) + "종 · " + measName() + " 기준";
+        var accent = tok("--accent"), ref = tok("--c-ref"), ink3 = tok("--ink-3");
+        makeChart("concChart", {
+            chart: { type: "area", height: 300 },
+            xAxis: { min: 0, max: 100, tickInterval: 20, title: { text: d.label + " 누적 비율 (%)", style: { color: ink3, fontSize: "11px" } }, labels: { format: "{value}%" },
+                     plotBands: [{ from: 0, to: c.n80 / L * 100, color: "rgba(" + tok("--heat-rgb") + ",.06)" }] },
+            yAxis: { min: 0, max: 100, tickInterval: 20, labels: { format: "{value}%" }, title: { text: measName() + " 누적 비중" },
+                     plotLines: [{ value: 80, color: ink3, dashStyle: "Dash", width: 1, zIndex: 4, label: { text: "80%", align: "right", x: -4, style: { color: ink3, fontSize: "11px", fontWeight: "600" } } }] },
+            legend: { enabled: true, align: "left", verticalAlign: "top", margin: 8, symbolRadius: 3 },
+            tooltip: {
+                formatter: function () {
+                    if (!this.point.options.custom) return false;
+                    var cu = this.point.options.custom;
+                    return "<b>상위 " + num(cu.i) + "종</b> <span style='color:" + ink3 + "'>(" + fmtPct(this.x) + "%)</span><br>"
+                        + measName() + "의 <b>" + fmtPct(this.y) + "%</b><br><span style='color:" + ink3 + "'>" + esc(d.label) + " " + num(cu.i) + "위 : " + esc(cu.k) + "</span>";
+                }
+            },
+            plotOptions: { area: { marker: { enabled: false }, lineWidth: 2, threshold: 0 }, line: { marker: { enabled: false }, enableMouseTracking: false } },
+            series: [
+                { type: "area", name: "실제 누적 비중", data: pts, color: accent, fillColor: { linearGradient: { x1: 0, y1: 0, x2: 0, y2: 1 }, stops: [[0, "rgba(" + tok("--heat-rgb") + ",.22)"], [1, "rgba(" + tok("--heat-rgb") + ",0)"]] } },
+                { type: "line", name: "고르게 나뉠 때", data: [[0, 0], [100, 100]], color: ref, dashStyle: "ShortDash", lineWidth: 1 }
+            ]
+        });
+
+        var A = c.n80, B = Math.max(0, c.n95 - c.n80), C = Math.max(0, L - c.n95);
+        var sumRange = function (a, b) { return c.list.slice(a, b).reduce(function (s, x) { return s + x.n; }, 0); };
+        var grades = [
+            { g: "A", nm: "핵심", n: A, v: sumRange(0, A) },
+            { g: "B", nm: "중간", n: B, v: sumRange(A, A + B) },
+            { g: "C", nm: "소량", n: C, v: sumRange(A + B, L) }
+        ];
+        $("abcList").innerHTML = grades.map(function (x) {
+            return "<li><span class='grade'>" + x.g + "</span><span class='nm'>" + x.nm + " <small>" + num(x.n) + "종 · " + fmtPct(pct(x.n, L)) + "%</small></span>"
+                + "<span class='v'>" + fmtPct(pct(x.v, c.total)) + "%</span><span class='bar'><b style='width:" + pct(x.v, c.total) + "%'></b></span></li>";
+        }).join("");
+        var top = c.list.slice(0, 3).map(function (x) { return "<code>" + esc(x.k) + "</code>"; }).join(", ");
+        $("abcNote").innerHTML = esc(d.label) + " <b>" + num(L) + "종</b> 중 <b>" + num(A) + "종(" + fmtPct(pct(A, L)) + "%)</b>이 " + measName()
+            + "의 80%를 차지합니다." + (top ? "<br>상위 : " + top : "");
+    }
+
+    /* ── 07 교차 분석 ── */
+    function renderPivot() {
+        var r = S.pv.r, c = S.pv.c;
+        if (!r || !c || !S.dimMap[r] || !S.dimMap[c]) { $("pvBox").innerHTML = "<p class='ga-hint'>항목을 골라 주세요</p>"; return; }
+        if (r === c) { $("pvBox").innerHTML = "<p class='ga-hint' style='padding-top:12px'>행과 열에 서로 다른 항목을 골라 주세요</p>"; return; }
+        var rows = applyFilters();
+        var rl = topWithOther(agg(r, rows), PV_ROWS, r), cl = topWithOther(agg(c, rows), PV_COLS, c);
+        var rIdx = {}, cIdx = {};
+        rl.forEach(function (x, i) { rIdx[x.k] = i; });
+        cl.forEach(function (x, i) { cIdx[x.k] = i; });
+        var oR = rIdx[OTHER], oC = cIdx[OTHER];
+        var m = rl.map(function () { return cl.map(function () { return 0; }); });
+        rows.forEach(function (row) {
+            var a = rIdx[dimVal(r, row)], b = cIdx[dimVal(c, row)];
+            if (a == null) a = oR;
+            if (b == null) b = oC;
+            if (a == null || b == null) return;
+            m[a][b] += meas(row);
+        });
+        var rowT = m.map(function (x) { return x.reduce(function (s, v) { return s + v; }, 0); });
+        var colT = cl.map(function (x, j) { return m.reduce(function (s, row) { return s + row[j]; }, 0); });
+        var all = rowT.reduce(function (s, v) { return s + v; }, 0);
+        var mode = S.pv.mode, max = 0;
+        var val = function (i, j) { return mode === "row" ? pct(m[i][j], rowT[i]) : mode === "col" ? pct(m[i][j], colT[j]) : m[i][j]; };
+        m.forEach(function (row, i) { row.forEach(function (v, j) { if (rl[i].k !== OTHER && cl[j].k !== OTHER) max = Math.max(max, val(i, j)); }); });
+        var heat = tok("--heat-rgb"), dR = S.dimMap[r], dC = S.dimMap[c];
+        var fmt = function (v) { return mode === "n" ? num(v) : fmtPct(v) + "%"; };
+        var lab = function (k) { return k === OTHER || k === BLANK ? "<span class='muted-k'>" + esc(k) + "</span>" : esc(k); };
+
+        var h = "<div class='ga-pv-wrap'><table class='ga-pv'><thead><tr><th class='rh'>" + esc(dR.label) + " × " + esc(dC.label) + "</th>";
+        cl.forEach(function (x) { h += "<th title='" + esc(x.k) + "'>" + lab(x.k) + "</th>"; });
+        h += "<th>합계</th></tr></thead><tbody>";
+        rl.forEach(function (x, i) {
+            h += "<tr><th class='rh' title='" + esc(x.k) + "'>" + lab(x.k) + "</th>";
+            cl.forEach(function (y, j) {
+                var v = val(i, j), raw = m[i][j];
+                var a = max && x.k !== OTHER && y.k !== OTHER ? Math.min(.85, v / max * .85) : 0;
+                var txt = a > .5 ? "color:#fff;" : "";
+                var can = raw && x.k !== OTHER && y.k !== OTHER;
+                h += "<td><button type='button' class='cell" + (raw ? "" : " zero") + "'" + (can ? " data-r='" + esc(x.k) + "' data-c='" + esc(y.k) + "'" : " tabindex='-1'")
+                    + " style='background:rgba(" + heat + "," + a.toFixed(3) + ");" + txt + "'"
+                    + " title='" + esc(x.k + " × " + y.k + " : " + num(raw) + unit()) + "'>" + (raw ? fmt(v) : "·") + "</button></td>";
+            });
+            h += "<td class='tot'>" + (mode === "row" ? "100%" : mode === "col" ? fmtPct(pct(rowT[i], all)) + "%" : num(rowT[i])) + "</td></tr>";
+        });
+        h += "<tr><th class='rh tot'>합계</th>";
+        colT.forEach(function (v) { h += "<td class='tot'>" + (mode === "col" ? "100%" : mode === "row" ? fmtPct(pct(v, all)) + "%" : num(v)) + "</td>"; });
+        h += "<td class='tot'>" + num(all) + "</td></tr></tbody></table></div>"
+            + "<p class='ga-hint'>" + measName() + " 기준 · 행 상위 " + PV_ROWS + "개, 열 상위 " + PV_COLS + "개 밖은 '기타' · 진할수록 큼</p>";
+        $("pvBox").innerHTML = h;
+    }
+
+    /* =========================================================
+       이벤트
+       ========================================================= */
+
+    function bindUi() {
+        Array.prototype.forEach.call(document.querySelectorAll("input[name=measure]"), function (x) {
+            x.addEventListener("change", function () {
+                S.measure = this.value;
+                $("pvModeN").textContent = measName();
+                renderAll();
+            });
+        });
+        Array.prototype.forEach.call(document.querySelectorAll("input[name=gran]"), function (x) {
+            x.addEventListener("change", function () { S.gran = this.value; renderTrend(); });
+        });
+        $("stackSel").addEventListener("change", function () { S.stackBy = this.value; renderTrend(); });
+        $("concSel").addEventListener("change", function () { S.conc = this.value; renderConc(applyFilters()); });
+        $("pvRow").addEventListener("change", function () { S.pv.r = this.value; renderPivot(); });
+        $("pvCol").addEventListener("change", function () { S.pv.c = this.value; renderPivot(); });
+        $("pvSwap").addEventListener("click", function () {
+            var t = S.pv.r; S.pv.r = S.pv.c; S.pv.c = t;
+            $("pvRow").value = S.pv.r; $("pvCol").value = S.pv.c;
+            renderPivot();
+        });
+        Array.prototype.forEach.call(document.querySelectorAll("input[name=pvMode]"), function (x) {
+            x.addEventListener("change", function () { S.pv.mode = this.value; renderPivot(); });
+        });
+        $("pvBox").addEventListener("click", function (e) {
+            var b = e.target.closest(".cell[data-r]");
+            if (!b) return;
+            S.filters[S.pv.r] = b.dataset.r;
+            S.filters[S.pv.c] = b.dataset.c;
+            renderAll();
+        });
+        $("filterChips").addEventListener("click", function (e) {
+            var b = e.target.closest(".ga-fchip");
+            if (!b) return;
+            delete S.filters[b.dataset.k];
+            renderAll();
+        });
+        $("clearFilters").addEventListener("click", function () { S.filters = {}; renderAll(); });
+        document.querySelector(".ga-body").addEventListener("click", function (e) {
+            var chip = e.target.closest(".ga-sel-chip");
+            if (chip) { delete S.filters[chip.dataset.k]; renderAll(); return; }
+            var link = e.target.closest(".ga-link[data-i]");
+            if (link) {
+                var it = (renderInsights.items || [])[+link.dataset.i];
+                if (it && it.f) toggleFilter(it.f[0], it.f[1]);
+            }
+        });
+        // 창 크기가 바뀌면 그래프 폭을 다시 맞춘다
+        var rt = null;
+        window.addEventListener("resize", function () {
+            clearTimeout(rt);
+            rt = setTimeout(function () { Object.keys(charts).forEach(function (id) { try { charts[id].reflow(); } catch (e) { /* 무시 */ } }); }, 150);
+        });
+    }
+
+    /* =========================================================
+       유틸
+       ========================================================= */
+
+    var ICON = {
+        up:     "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 17l6-6 4 4 8-8'/><path d='M15 7h6v6'/></svg>",
+        swap:   "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12a9 9 0 1 1-3-6.7L21 8'/><path d='M21 3v5h-5'/></svg>",
+        tag:    "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z'/><circle cx='7.5' cy='7.5' r='1.5'/></svg>",
+        pie:    "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12A9 9 0 1 1 12 3v9z'/><path d='M15 3.5A9 9 0 0 1 20.5 9H15z'/></svg>",
+        layers: "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3l9 5-9 5-9-5z'/><path d='M3 13l9 5 9-5'/></svg>",
+        info:   "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><circle cx='12' cy='12' r='9'/><path d='M12 11v5M12 8h.01'/></svg>",
+        x:      "<svg width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='3' stroke-linecap='round'><path d='M6 6l12 12M18 6L6 18'/></svg>"
+    };
+
+    function pad(n) { return n < 10 ? "0" + n : "" + n; }
+    function num(n) { return Number(n || 0).toLocaleString("ko-KR", { maximumFractionDigits: 3 }); }
+    function fmtNum(x) { return !x ? "0" : x >= 100 ? num(Math.round(x)) : x >= 10 ? x.toFixed(1) : x.toFixed(2).replace(/0$/, ""); }
+    function pct(a, b) { return b ? a / b * 100 : 0; }
+    function fmtPct(x) { return x >= 99.95 || x === 0 ? String(Math.round(x)) : x >= 10 ? x.toFixed(1).replace(/\.0$/, "") : x < 0.1 ? "<0.1" : x.toFixed(1); }
+    function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+
+    /* =========================================================
+       시작
+       ========================================================= */
+
+    Highcharts.setOptions({ lang: { thousandsSep: ",", decimalPoint: ".", numericSymbols: null } });
+
+    /* ── 다크모드 (localStorage 키 'theme' 공유) : 바뀌면 그래프 색도 다시 ── */
+    (function initTheme() {
+        var dark = localStorage.getItem('theme') !== 'light';
+        document.documentElement.classList.toggle('dark', dark);
+        $('darkModeToggle').checked = dark;
+        $('themeLabel').textContent = dark ? '다크모드' : '라이트모드';
+    })();
+    $('darkModeToggle').addEventListener('change', function () {
+        document.documentElement.classList.toggle('dark', this.checked);
+        localStorage.setItem('theme', this.checked ? 'dark' : 'light');
+        $('themeLabel').textContent = this.checked ? '다크모드' : '라이트모드';
+        if (S.rows.length && !$("gaBody").hidden) renderAll();
+    });
+
+    bindUi();
+    loadPayload();
+
+    /* ── 사이드바 현재 메뉴 활성화 ── */
+    document.querySelectorAll('#sidebar .sb-link').forEach(function (a) { a.classList.remove('active'); });
+    var navLink = document.querySelector('#sidebar a[href="/extract/wonga"]');
+    if (navLink) navLink.classList.add('active');
+</script>
+
+</body>
+</html>
