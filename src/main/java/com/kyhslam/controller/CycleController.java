@@ -22,6 +22,7 @@ import java.util.Map;
  * - POST /cycle/oneCycle?productNo=xxxxx      : 로그인 -> WIP 생성 -> 종속사양 산출
  * - POST /cycle/makeWip?productNo=xxxxx       : WIP 생성만
  * - POST /cycle/jongsoksung?productNo=xxxxx   : 종속사양 산출만
+ * - POST /cycle/jongsoksungByUser             : 종속사양 산출 (form: productNo, userid, pwd 로 로그인)
  * - GET  /cycle/loginCheck                    : PLM 로그인 확인
  */
 @RestController()
@@ -91,6 +92,40 @@ public class CycleController {
         }
 
         String message = oneCycleFunc.executeJongsoksung(session, vfOuid);
+        return ResponseEntity.ok(result(productNo, vfOuid, message != null, message));
+    }
+
+    @Description("종속사양 산출 - 요청한 사번/비번으로 PLM 로그인")
+    @PostMapping("/jongsoksungByUser")
+    public ResponseEntity<Map<String, Object>> jongsoksungByUser(@RequestParam String productNo,
+                                                                 @RequestParam String userid,
+                                                                 @RequestParam String pwd) {
+        //POST http://localhost:8070/cycle/jongsoksungByUser  (form: productNo=xxxxx&userid=xxxxx&pwd=xxxxx)
+
+        if (isBlank(productNo) || isBlank(userid) || isBlank(pwd)) {
+            return ResponseEntity.badRequest()
+                    .body(result(productNo, null, false, "호기번호, 사번, 비밀번호를 모두 입력하세요."));
+        }
+
+        productNo = productNo.trim();
+        userid = userid.trim();
+
+        // 비밀번호는 로그에 남기지 않는다.
+        log.info("종속사양 산출 요청. productNo = {}, userid = {}", productNo, userid);
+
+        String vfOuid = OneCycleFunc.toObjectOuid(productNo);
+        if (isBlank(vfOuid)) {
+            return ResponseEntity.ok(result(productNo, vfOuid, false, "영업사양(WIP)을 찾지 못했습니다."));
+        }
+
+        OneCycleFunc.PlmSession session = oneCycleFunc.login(userid, pwd);
+        if (session == null) {
+            return ResponseEntity.ok(result(productNo, vfOuid, false, "PLM 로그인 실패. 사번/비밀번호를 확인하세요."));
+        }
+
+        String message = oneCycleFunc.executeJongsoksung(session, vfOuid);
+        log.info("종속사양 산출 결과. productNo = {}, userid = {}, message = {}", productNo, userid, message);
+
         return ResponseEntity.ok(result(productNo, vfOuid, message != null, message));
     }
 
