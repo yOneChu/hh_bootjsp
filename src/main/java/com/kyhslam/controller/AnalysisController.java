@@ -63,6 +63,24 @@ public class AnalysisController {
     }
 
     /**
+     * 블럭 수량 동향 분석 화면
+     * (블럭번호 1개를 사용하는 호기들의 수량 추이 — 현재는 UI 초안, 샘플 데이터로 렌더)
+     */
+    @GetMapping("/dash/analyzeOneBlock")
+    public String analyzeOneBlock() {
+        return "thymeleaf/analysis/analyzeOneBlock";
+    }
+
+    /**
+     * 블럭 수량 시각화 분석 (analyzeOneBlock 의 [시각화분석] 버튼으로 여는 새 탭)
+     * 데이터는 opener(window.__obGraph) / localStorage 로 넘겨받으므로 서버 조회 없음
+     */
+    @GetMapping("/dash/analyzeOneBlock/graph")
+    public String analyzeOneBlockGraph() {
+        return "thymeleaf/analysis/analyzeOneBlockGraphy";
+    }
+
+    /**
      * 블럭 자재 수량관계 화면 전용 — 호기별 기계담당자(ELV_INFO$VF.MANAGER_M)
      * @param productNos 호기번호 목록 (productNos=A&productNos=B ...)
      */

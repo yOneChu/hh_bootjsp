@@ -568,14 +568,13 @@ public class DashboardController {
 
 
 
-    @PostMapping("/findProductInfoAsBlockNo")
+ /*   @PostMapping("/findProductInfoAsBlockNo")
     @ResponseBody
     public PartInfoDTO findProductInfoAsBlockNo(String productOid, String blockNo) {
 
         PartInfoDTO result = ProductCommonUtil.findProductInfoAsBlockNo(productOid, blockNo);
-
         return result;
-    }
+    }*/
 
 
 

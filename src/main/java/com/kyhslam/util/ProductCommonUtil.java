@@ -752,7 +752,7 @@ public class ProductCommonUtil {
      * @param blockNo
      * @return
      */
-    public static PartInfoDTO findProductInfoAsBlockNo(String productNo, String blockNo) {
+   /* public static PartInfoDTO findProductInfoAsBlockNo(String productNo, String blockNo) {
         System.out.println("PartCommonUtil findProductInfo start ==-" + productNo );
 
         PartInfoDTO result = new PartInfoDTO();
@@ -877,8 +877,78 @@ public class ProductCommonUtil {
             PLMDBConnection.disconnect(con, stmt, rs);
         }
         return result;
-    }
+    }*/
 
+    /**
+     * @apiNote 제품(호기) 하위에서 해당 blockNo 자재 중 수정 이력(UCHECK = '1')이 있는지 확인
+     * @param productNo 호기
+     * @param blockNo   블럭번호
+     * @return 수정 이력이 있으면 true, 없거나 조회 실패면 false
+     */
+    public static boolean checkModifyAsBlockNo(String productNo, String blockNo) {
+        if (productNo == null || productNo.isBlank() || blockNo == null || blockNo.isBlank()) {
+            return false;
+        }
+
+        boolean modified = false;
+
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+
+        try {
+
+            con = PLMDBConnection.getConnection();
+
+            String sql = """
+                    WITH target_product AS (
+                        SELECT pv.vf$ouid AS productouid
+                        FROM product$vf pv
+                        JOIN product$id pi
+                          ON pi.id$ouid = pv.vf$identity
+                         AND pi.id$wip  = pv.vf$ouid
+                        WHERE pv.md$number = ?
+                    )
+                    SELECT CASE
+                               WHEN EXISTS (
+                                   SELECT 1
+                                   FROM partofebom pe
+                                   JOIN variablepart_new vp
+                                     ON vp.productouid = pe.productouid
+                                    AND vp.assoouid    = pe.assoouid
+                                   JOIN normalpart$vf np
+                                     ON np.vf$ouid = pe.partouid
+                                   JOIN blockno$sf b
+                                     ON b.sf$ouid = CASE
+                                                        WHEN np.blockno IS NOT NULL
+                                                        THEN hextodec(UPPER(SUBSTR(np.blockno, 12)))
+                                                    END
+                                   WHERE pe.productouid = (SELECT productouid FROM target_product)
+                                     AND b.md$number = ?
+                                     AND vp.ucheck = '1'
+                               ) THEN 1
+                               ELSE 0
+                           END AS has_ucheck
+                    FROM dual
+            """;
+
+            stmt = con.prepareStatement(sql.toString());
+            stmt.setString(1, productNo);
+            stmt.setString(2, blockNo);
+
+            rs = stmt.executeQuery();
+
+            if (rs.next()) {
+                modified = rs.getInt("HAS_UCHECK") == 1;
+            }
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        } finally {
+            PLMDBConnection.disconnect(con, stmt, rs);
+        }
+        return modified;
+    }
 
 
     /**

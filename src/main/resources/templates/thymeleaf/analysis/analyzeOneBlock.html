@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>블럭 수량 동향 분석</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+
+    <script>
+        // 페이지 렌더 전 다크모드/사이드바 상태 적용 (깜빡임 방지) — searchPartRelationView 와 같은 키 공유
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+    <script>
+        tailwind.config = { important: true, darkMode: 'class' };
+    </script>
+    <script src="/resources/dist/js/highcharts.js"></script>
+    <script src="/resources/dist/js/exporting.js"></script>
+
+    <style>
+        /* ════════════ 토큰 (searchPartRelationView 와 같은 용지/잉크 체계) ════════════
+           클래스 이름은 모두 ob- 접두사 — 사이드바의 Tailwind(important) 유틸리티와 겹치지 않게 */
+        :root {
+            --paper: #F4F5F3; --sheet: #FFFFFF; --ink: #1D1F22; --ink-2: #565B61; --ink-3: #737980;
+            --rule: #D9DCD8; --rule-soft: #ECEEEB; --wash: #F8F9F7; --zebra: #FAFBFA; --hover: #EDF3FB;
+            --focus: #0071E3; --accent: #0071E3; --accent-tint: rgba(0,113,227,.07);
+            --violet: #5856D6; --t-violet: rgba(88,86,214,.10);
+            --teal: #0E7C86; --t-teal: rgba(14,124,134,.10);
+            --amber: #A86200; --t-amber: rgba(168,98,0,.10);
+            --green: #1E7B3A; --t-green: rgba(30,123,58,.10);
+            --danger: #C42B25; --t-danger: rgba(196,43,37,.07);
+            --frame: #1D1F22;
+            --mono: Consolas, "D2Coding", "SF Mono", Menlo, monospace;
+        }
+        html.dark {
+            --paper: #000000; --sheet: #1C1C1E; --ink: #F2F2F0; --ink-2: #B0B4B8; --ink-3: #8D9297;
+            --rule: #3A3A3C; --rule-soft: #2A2A2C; --wash: #232325; --zebra: #202022; --hover: #1E2833;
+            --focus: #0A84FF; --accent: #0A84FF; --accent-tint: rgba(10,132,255,.10);
+            --violet: #8E8CF5; --t-violet: rgba(142,140,245,.14);
+            --teal: #3FC1C9; --t-teal: rgba(63,193,201,.14);
+            --amber: #F0A33A; --t-amber: rgba(240,163,58,.14);
+            --green: #5BD27A; --t-green: rgba(91,210,122,.14);
+            --danger: #FF6B61; --t-danger: rgba(255,107,97,.12);
+            --frame: #4A4A4E;
+        }
+        html.dark select { color-scheme: dark; }
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            margin: 0; font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--paper); color: var(--ink); font-size: 14px; word-break: keep-all; overflow-wrap: anywhere;
+        }
+        h1, h2, h3, p { margin: 0; }
+        button, input, select { font-family: inherit; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ob-hide { display: none !important; }
+        .ob-num  { text-align: right !important; font-variant-numeric: tabular-nums; }
+        .ob-mono { font-family: var(--mono); }
+        .ob-up   { color: var(--green); }
+        .ob-down { color: var(--danger); }
+        .ob-flat { color: var(--ink-3); }
+
+        /* ── 상단 바 ── */
+        .ob-top {
+            position: sticky; top: 0; z-index: 40; height: 58px; display: flex; align-items: center; justify-content: space-between;
+            padding: 0 24px; background: color-mix(in srgb, var(--sheet) 72%, transparent); backdrop-filter: blur(18px);
+            border-bottom: 1px solid var(--rule);
+        }
+        .ob-top-l { display: flex; align-items: center; gap: 12px; }
+        .ob-logo { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+                   background: linear-gradient(135deg, #0071E3, #5856D6); box-shadow: 0 2px 10px rgba(0,113,227,.35); }
+        .ob-top h1 { font-size: 16px; font-weight: 700; letter-spacing: -.01em; line-height: 1; }
+        .ob-top small { display: block; font-size: 11px; color: var(--ink-3); margin-top: 4px; line-height: 1; }
+        .ob-iconbtn { width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); cursor: pointer;
+                      display: inline-flex; align-items: center; justify-content: center; transition: background .15s; }
+        .ob-iconbtn:hover { background: rgba(127,127,127,.12); }
+        .ob-top-r { display: flex; align-items: center; gap: 14px; }
+        .ob-theme-wrap { display: flex; align-items: center; gap: 8px; }
+        .ob-theme-wrap > label:first-child { font-size: 12.5px; font-weight: 500; color: var(--ink-3); cursor: pointer; }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; border-radius: 50%;
+                            background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s; }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        .ob-main { padding: 26px 24px 64px; display: flex; flex-direction: column; gap: 18px; max-width: 1680px; margin: 0 auto; }
+
+        /* ════════════ 조건 바 ════════════ */
+        .ob-cond { background: var(--sheet); border: 1.5px solid var(--frame); border-radius: 10px; overflow: hidden;
+                   display: grid; grid-template-columns: minmax(280px, 1.5fr) minmax(170px, .8fr) minmax(150px, .7fr) minmax(170px, .8fr) minmax(170px, .8fr) 170px; }
+        .ob-cond > .ob-cell + .ob-cell { border-left: 1px solid var(--rule); }
+        @media (max-width: 1280px) {
+            .ob-cond { grid-template-columns: 1fr 1fr 1fr; }
+            .ob-cond > .ob-cell { border-left: 0 !important; border-top: 1px solid var(--rule); }
+            .ob-cond > .ob-cell.ob-c-block { grid-column: 1 / -1; border-top: 0; }
+        }
+        .ob-cell { padding: 13px 15px 14px; min-width: 0; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+        .ob-label { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+        .ob-label .ob-code { font-family: var(--mono); font-weight: 500; color: var(--ink-3); margin-left: 4px; font-size: 10.5px; }
+        .ob-label .ob-req { color: var(--danger); margin-left: 3px; }
+        .ob-input, .ob-select {
+            width: 100%; height: 38px; padding: 0 10px; box-sizing: border-box;
+            font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink);
+            background: var(--wash); border: 1px solid var(--rule); border-radius: 7px; outline: none;
+            transition: border-color .15s, background .15s, box-shadow .15s;
+        }
+        .ob-select { cursor: pointer; }
+        .ob-select option { background: var(--sheet); color: var(--ink); }
+        .ob-input::placeholder { color: var(--ink-3); font-weight: 400; }
+        .ob-input:focus, .ob-select:focus { border-color: var(--focus); background: var(--sheet); box-shadow: 0 0 0 3px rgba(0,113,227,.18); }
+        .ob-blockinput { position: relative; }
+        .ob-blockinput .ob-input { height: 44px; padding-left: 40px; font-family: var(--mono); font-size: 17px; font-weight: 700;
+                                   letter-spacing: .04em; text-transform: uppercase; border-left: 3px solid var(--teal); }
+        .ob-blockinput svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--teal); pointer-events: none; }
+        .ob-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-3); }
+        .ob-recent button { height: 22px; padding: 0 8px; border: 0; border-radius: 5px; cursor: pointer; background: var(--t-teal);
+                            color: var(--teal); font-family: var(--mono); font-size: 11.5px; font-weight: 700; }
+        .ob-recent button:hover { filter: brightness(1.1); }
+        .ob-range { display: flex; align-items: center; gap: 6px; }
+        .ob-range span { color: var(--ink-3); font-size: 12px; }
+
+        .ob-run {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; padding: 0 20px; width: 100%;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 14.5px; font-weight: 700; white-space: nowrap;
+            background: var(--ink); color: var(--sheet); transition: transform .08s, opacity .15s;
+        }
+        .ob-run:hover { opacity: .88; }
+        .ob-run:active { transform: scale(.98); }
+        .ob-run:disabled { opacity: .5; cursor: progress; }
+        .ob-run .ob-spin { display: none; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ob-spin .7s linear infinite; }
+        .ob-run:disabled .ob-spin { display: inline-block; }
+        .ob-run:disabled .ob-ico { display: none; }
+        @keyframes ob-spin { to { transform: rotate(360deg); } }
+        .ob-blockinput .ob-input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px var(--t-danger); }
+
+        /* 진행 / 안내 행 (조건 바 아래 전체 폭) */
+        .ob-status { grid-column: 1 / -1; padding: 10px 15px; display: flex; flex-direction: column; gap: 8px; background: var(--wash);
+                     border-top: 1.5px solid var(--frame); border-left: 0 !important; }
+        .ob-progress { display: flex; align-items: center; gap: 12px; }
+        .ob-progress-bar { flex: 1; max-width: 520px; height: 6px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
+        .ob-progress-bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+        .ob-progress-text { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+        .ob-msg { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+                  background: var(--t-amber); color: var(--amber); box-shadow: inset 3px 0 0 var(--amber); }
+
+        /* 조회 전 / 결과 없음 안내 */
+        .ob-empty { background: var(--sheet); border: 1px dashed var(--rule); border-radius: 14px; padding: 56px 24px; text-align: center;
+                    display: flex; flex-direction: column; align-items: center; gap: 10px; }
+        .ob-empty-ico { width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; color: #fff;
+                        background: linear-gradient(135deg, #0071E3, #5856D6); box-shadow: 0 6px 20px rgba(0,113,227,.3); margin-bottom: 6px; }
+        .ob-empty h2 { font-size: 18px; font-weight: 750; letter-spacing: -.02em; }
+        .ob-empty p { font-size: 13px; color: var(--ink-2); line-height: 1.7; max-width: 62ch; }
+        .ob-empty p b { color: var(--ink); }
+        .ob-empty.ob-busy .ob-empty-ico svg { animation: ob-pulse 1.2s ease-in-out infinite; }
+        @keyframes ob-pulse { 50% { opacity: .35; } }
+        .ob-modtag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 4px; cursor: help;
+                     background: var(--t-danger); color: var(--danger); font-size: 10.5px; font-weight: 700; vertical-align: 1px; }
+        .ob-kbd { font-size: 10.5px; color: var(--ink-3); text-align: center; }
+        kbd { display: inline-block; padding: 0 5px; border-radius: 4px; border: 1px solid var(--rule); background: var(--wash);
+              color: var(--ink-2); font-family: inherit; font-size: 10.5px; }
+
+        /* ════════════ 인사이트 히어로 ════════════ */
+        .ob-hero { position: relative; overflow: hidden; border-radius: 14px; padding: 26px 28px 24px;
+                   background: radial-gradient(120% 140% at 100% 0%, rgba(88,86,214,.20), transparent 55%),
+                               radial-gradient(90% 120% at 0% 100%, rgba(0,113,227,.16), transparent 60%), var(--sheet);
+                   border: 1px solid var(--rule); display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+        @media (max-width: 1100px) { .ob-hero { grid-template-columns: minmax(0, 1fr); } }
+        .ob-hero-eyebrow { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+        .ob-hero-eyebrow .ob-blocktag { font-family: var(--mono); font-size: 13px; padding: 3px 9px; border-radius: 6px;
+                                        background: var(--ink); color: var(--sheet); letter-spacing: .04em; }
+        .ob-hero h2 { margin-top: 14px; font-size: 26px; line-height: 1.38; font-weight: 750; letter-spacing: -.025em; max-width: 30ch; text-wrap: balance; }
+        .ob-hero h2 em { font-style: normal; background: linear-gradient(90deg, var(--accent), var(--violet)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .ob-hero-points { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+        .ob-hero-points li { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
+        .ob-hero-points li b { color: var(--ink); }
+        .ob-hero-points .ob-dot { flex: none; width: 20px; height: 20px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+        .ob-hero-points .ob-dot.ob-d-up { background: var(--t-green); color: var(--green); }
+        .ob-hero-points .ob-dot.ob-d-warn { background: var(--t-amber); color: var(--amber); }
+        .ob-hero-points .ob-dot.ob-d-info { background: var(--accent-tint); color: var(--accent); }
+        .ob-hero-r { display: flex; flex-direction: column; gap: 10px; }
+        .ob-graph-btn { align-self: flex-end; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 9px; cursor: pointer;
+                        border: 0; font-size: 13px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #0071E3, #5856D6);
+                        box-shadow: 0 4px 14px rgba(0,113,227,.30); transition: transform .15s, box-shadow .15s; }
+        .ob-graph-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,113,227,.40); }
+        .ob-graph-btn:active { transform: none; }
+        .ob-verdict { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, var(--sheet) 70%, transparent);
+                      border: 1px solid var(--rule); backdrop-filter: blur(6px); }
+        .ob-verdict-ring { flex: none; width: 64px; height: 64px; }
+        .ob-verdict p:first-child { font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+        .ob-verdict .ob-verdict-v { font-size: 20px; font-weight: 800; letter-spacing: -.02em; margin-top: 2px; }
+        .ob-verdict .ob-verdict-s { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+        #obHeroSpark { height: 120px; }
+
+        /* ════════════ KPI ════════════ */
+        .ob-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+        @media (max-width: 1280px) { .ob-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @media (max-width: 760px)  { .ob-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .ob-kpi { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px 10px; min-width: 0;
+                  display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
+        .ob-kpi:hover { border-color: var(--frame); }
+        .ob-kpi-h { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+        .ob-kpi-h .ob-ico { width: 24px; height: 24px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+                            background: var(--c-t); color: var(--c); }
+        .ob-kpi-v { margin-top: 10px; font-size: 28px; font-weight: 780; letter-spacing: -.025em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .ob-kpi-v small { font-size: 13px; font-weight: 600; color: var(--ink-3); margin-left: 3px; letter-spacing: 0; }
+        .ob-kpi-d { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+        .ob-delta { display: inline-flex; align-items: center; gap: 2px; height: 19px; padding: 0 6px; border-radius: 5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .ob-delta.ob-up   { background: var(--t-green); }
+        .ob-delta.ob-down { background: var(--t-danger); }
+        .ob-delta.ob-flat { background: var(--rule-soft); }
+        .ob-kpi-spark { height: 38px; margin: 8px -4px 0; }
+
+        /* ════════════ 카드 ════════════ */
+        .ob-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+        .ob-grid32 { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; }
+        @media (max-width: 1280px) { .ob-grid2, .ob-grid32 { grid-template-columns: minmax(0, 1fr); } }
+        .ob-card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+        .ob-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 13px 16px; border-bottom: 1px solid var(--rule-soft); }
+        .ob-card-head h3 { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; }
+        .ob-card-head h3 .ob-no { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px;
+                                  background: var(--ink); color: var(--sheet); font-size: 11px; font-weight: 800; }
+        .ob-card-head .ob-note { font-size: 12px; color: var(--ink-3); }
+        .ob-card-head .ob-spacer { flex: 1; }
+        .ob-card-body { padding: 10px 12px 12px; }
+        .ob-chart { height: 340px; }
+        .ob-chart.ob-tall { height: 380px; }
+
+        /* 세그먼트 토글 */
+        .ob-seg { display: inline-flex; padding: 3px; border-radius: 8px; background: var(--wash); border: 1px solid var(--rule); }
+        .ob-seg button { height: 26px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+                         font-size: 12px; font-weight: 600; color: var(--ink-2); transition: background .15s, color .15s; }
+        .ob-seg button[aria-pressed="true"] { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+        .ob-seg button:hover:not([aria-pressed="true"]) { color: var(--ink); }
+
+        /* 차트 아래 요약 띠 */
+        .ob-chart-foot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--rule-soft); }
+        .ob-chart-foot > div { padding: 10px 16px; min-width: 0; }
+        .ob-chart-foot > div + div { border-left: 1px solid var(--rule-soft); }
+        .ob-chart-foot p:first-child { font-size: 11px; font-weight: 600; color: var(--ink-3); }
+        .ob-chart-foot p:last-child { font-size: 15px; font-weight: 750; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+        /* 순위 리스트 */
+        .ob-rank { list-style: none; margin: 0; padding: 4px 0; }
+        .ob-rank li { display: grid; grid-template-columns: 22px minmax(0, 1fr) 120px 58px; align-items: center; gap: 10px; padding: 8px 16px; font-size: 12.5px; }
+        .ob-rank li + li { border-top: 1px solid var(--rule-soft); }
+        .ob-rank .ob-r-no { font-size: 11px; font-weight: 800; color: var(--ink-3); text-align: center; }
+        .ob-rank .ob-r-name b { display: block; font-weight: 700; }
+        .ob-rank .ob-r-name span { font-size: 11px; color: var(--ink-3); }
+        .ob-bar { position: relative; height: 7px; border-radius: 4px; background: var(--rule-soft); overflow: hidden; }
+        .ob-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--c, var(--accent)); }
+
+        /* 이상치 */
+        .ob-outlier { list-style: none; margin: 0; padding: 0; }
+        .ob-outlier li { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+        .ob-outlier li + li { border-top: 1px solid var(--rule-soft); }
+        .ob-outlier .ob-o-badge { flex: none; width: 44px; height: 28px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+                                  font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .ob-outlier .ob-o-hi { background: var(--t-danger); color: var(--danger); }
+        .ob-outlier .ob-o-lo { background: var(--t-violet); color: var(--violet); }
+        .ob-outlier .ob-o-main { flex: 1; min-width: 0; }
+        .ob-outlier .ob-o-main b { font-family: var(--mono); font-size: 12.5px; }
+        .ob-outlier .ob-o-main p { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+        .ob-outlier .ob-o-z { font-size: 11.5px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+
+        /* 표 */
+        .ob-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 16px; border-bottom: 1px solid var(--rule); background: var(--wash); }
+        .ob-toolbar .ob-input { width: 260px; height: 32px; font-size: 12.5px; font-weight: 500; background: var(--sheet); }
+        .ob-toolbar .ob-select { width: auto; height: 32px; font-size: 12.5px; font-weight: 500; background: var(--sheet); }
+        .ob-tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 7px; cursor: pointer;
+                   font-size: 12px; font-weight: 600; border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+        .ob-tool:hover { opacity: .9; }
+        .ob-toolbar .ob-select.ob-filter-on { border-color: var(--danger); color: var(--danger); background: var(--t-danger); font-weight: 700; }
+        .ob-tablewrap { overflow: auto; max-height: 520px; overscroll-behavior: contain; }
+        .ob-tablewrap::-webkit-scrollbar { width: 10px; height: 10px; }
+        .ob-tablewrap::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 8px; border: 2px solid var(--sheet); }
+        table.ob-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .ob-table th { position: sticky; top: 0; z-index: 2; text-align: left; padding: 9px 12px; background: var(--sheet);
+                       border-bottom: 1px solid var(--frame); font-size: 11.5px; font-weight: 700; color: var(--ink-2); cursor: pointer; user-select: none; }
+        .ob-table th:hover { color: var(--ink); background: var(--wash); }
+        .ob-table th[aria-sort="ascending"], .ob-table th[aria-sort="descending"] { color: var(--accent); }
+        .ob-table td { padding: 8px 12px; color: var(--ink); background: var(--sheet); border-bottom: 1px solid var(--rule-soft); vertical-align: middle; }
+        .ob-table tbody tr:nth-child(even) td { background: var(--zebra); }
+        .ob-table tbody tr:hover td { background: var(--hover); }
+        .ob-dev { display: grid; grid-template-columns: 1fr 1fr; width: 130px; height: 8px; }
+        .ob-dev > span { position: relative; background: var(--rule-soft); }
+        .ob-dev > span:first-child { border-radius: 4px 0 0 4px; }
+        .ob-dev > span:last-child { border-radius: 0 4px 4px 0; border-left: 1px solid var(--ink-3); }
+        .ob-dev i { position: absolute; top: 0; bottom: 0; }
+        .ob-dev > span:first-child i { right: 0; background: var(--violet); border-radius: 4px 0 0 4px; }
+        .ob-dev > span:last-child i { left: 0; background: var(--danger); border-radius: 0 4px 4px 0; }
+        .ob-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+        .ob-tag.ob-t-norm { background: var(--rule-soft); color: var(--ink-2); }
+        .ob-tag.ob-t-hi { background: var(--t-danger); color: var(--danger); }
+        .ob-tag.ob-t-lo { background: var(--t-violet); color: var(--violet); }
+        .ob-multi { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 4px;
+                    background: var(--t-amber); color: var(--amber); font-size: 10.5px; font-weight: 700; }
+        .ob-foot-note { font-size: 11.5px; color: var(--ink-3); padding: 8px 16px; border-top: 1px solid var(--rule-soft); }
+
+        /* ════════════ 7. BOM vs 시뮬레이터 ════════════ */
+        .ob-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
+                    border: 1px solid var(--rule); border-radius: 7px; background: transparent; cursor: pointer;
+                    font-size: 12px; font-weight: 600; color: var(--ink-2); }
+        .ob-ghost:hover { background: var(--wash); color: var(--ink); }
+        .ob-tool:disabled { opacity: .5; cursor: progress; }
+        .ob-tool.ob-tool-mod { background: var(--t-danger); border-color: var(--danger); color: var(--danger); }
+        .ob-tool.ob-tool-mod:hover { background: var(--danger); color: #fff; opacity: 1; }
+        .ob-sim-select { width: auto !important; height: 32px; font-size: 12.5px; font-weight: 600; }
+        .ob-check { display: inline-flex; align-items: center; gap: 6px; height: 32px; font-size: 12px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+        .ob-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+        .ob-sim-progress { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--wash); border-bottom: 1px solid var(--rule-soft); }
+        .ob-sim-empty { padding: 28px 16px; text-align: center; display: flex; flex-direction: column; gap: 6px; }
+        .ob-sim-empty p { font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
+        .ob-sim-empty p b { color: var(--ink); }
+        .ob-sim-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-bottom: 1px solid var(--rule-soft); }
+        @media (max-width: 1100px) { .ob-sim-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        .ob-sim-kpis > div { padding: 12px 16px; min-width: 0; }
+        .ob-sim-kpis > div + div { border-left: 1px solid var(--rule-soft); }
+        .ob-sim-kpis p:first-child { font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+        .ob-sim-kpis .ob-sk-v { font-size: 22px; font-weight: 780; letter-spacing: -.02em; margin-top: 3px; font-variant-numeric: tabular-nums; }
+        .ob-sim-kpis .ob-sk-v small { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 2px; }
+        .ob-sim-kpis .ob-sk-s { font-size: 11px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        /* 6번 자재 ×수량 */
+        .ob-pq-cell { white-space: normal; }
+        .ob-pq { display: inline-flex; align-items: baseline; gap: 2px; margin: 1px 8px 1px 0; white-space: nowrap; }
+        .ob-pq em { font-style: normal; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+        .ob-pq .ob-pq-mod { font-style: normal; font-size: 8px; color: var(--danger); margin-left: 1px; }
+        /* 7번 중량 변경 TOP 10 */
+        .ob-wtop { border-top: 1px solid var(--rule-soft); }
+        .ob-wtop-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 12px 16px 6px; }
+        .ob-wtop-head h4 { font-size: 13.5px; font-weight: 700; }
+        .ob-top10 { list-style: none; margin: 0; padding: 2px 0 6px; }
+        .ob-top10 li[data-key] { display: grid; grid-template-columns: 30px minmax(170px, 1.1fr) minmax(120px, 1fr) minmax(190px, auto) minmax(220px, 1.6fr);
+                                 align-items: center; gap: 14px; padding: 9px 16px; cursor: pointer; transition: background .12s; }
+        .ob-top10 li + li { border-top: 1px solid var(--rule-soft); }
+        .ob-top10 li[data-key]:hover { background: var(--hover); }
+        .ob-top10 li[data-key]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+        @media (max-width: 1200px) { .ob-top10 li[data-key] { grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr); } .ob-top-bar, .ob-top-drv { grid-column: 2 / -1; } }
+        .ob-top-empty { padding: 18px 16px; text-align: center; font-size: 12.5px; color: var(--ink-3); }
+        .ob-top-rank { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: var(--rule-soft); color: var(--ink-2); }
+        .ob-top-rank.ob-top-rank-hi { background: var(--ink); color: var(--sheet); }
+        .ob-top-id b { font-family: var(--mono); font-size: 13px; }
+        .ob-top-id span { display: block; font-size: 11px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .ob-top-bar { position: relative; height: 10px; border-radius: 5px; background: var(--rule-soft); }
+        .ob-top-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink-3); }
+        .ob-top-bar i { position: absolute; top: 0; bottom: 0; }
+        .ob-top-bar i.ob-top-pos { left: 50%; background: var(--danger); border-radius: 0 5px 5px 0; }
+        .ob-top-bar i.ob-top-neg { right: 50%; background: var(--violet); border-radius: 5px 0 0 5px; }
+        .ob-top-w { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-variant-numeric: tabular-nums; }
+        .ob-top-w span { font-size: 11.5px; color: var(--ink-2); }
+        .ob-top-w strong { font-size: 15px; font-weight: 800; }
+        .ob-top-w strong small { font-size: 11px; font-weight: 700; }
+        .ob-top-drv { display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: 11.5px; color: var(--ink-2); }
+        .ob-top-drv span { padding: 2px 7px; border-radius: 5px; background: var(--wash); border: 1px solid var(--rule-soft); white-space: nowrap; }
+        .ob-top-drv b { font-family: var(--mono); color: var(--ink); }
+        .ob-top-drv em { font-style: normal; }
+        /* 7번 : 그래프 · 표 · TOP 10 을 구역으로 분리 */
+        .ob-sim-block { border-top: 1px solid var(--rule-soft); }
+        .ob-sim-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 12px 16px 8px; }
+        .ob-sim-sub h4, .ob-wtop-head h4 { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; }
+        .ob-sub-no { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 6px; border-radius: 5px;
+                     background: var(--accent-tint); color: var(--accent); font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .ob-sim-sub + div > .ob-tablewrap { border-top: 1px solid var(--rule-soft); }
+        .ob-sim-chartwrap { padding: 2px 16px 10px; min-width: 0; }
+        .ob-sim-chartwrap .ob-chart { height: 320px; }
+        .ob-sim-export { display: flex; align-items: center; gap: 12px; margin: 0 16px 14px; padding: 10px 14px; border-radius: 10px;
+                         border: 1px solid var(--rule); background: var(--wash); color: var(--ink-2); }
+        .ob-sim-export p { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 12px; }
+        .ob-sim-export p b { font-size: 13px; color: var(--ink); }
+        .ob-sim-export p span { color: var(--ink-3); }
+        .ob-tool.ob-tool-xlsx { background: #107C41; border-color: #107C41; color: #fff; }
+        .ob-tool.ob-tool-xlsx:hover { background: #0B6535; }
+        .ob-tool:disabled { opacity: .5; cursor: progress; }
+        .ob-sim-legend { font-size: 11px; color: var(--ink-3); text-align: center; }
+        .ob-sim-tablecol { min-width: 0; display: flex; flex-direction: column; }
+        .ob-sim-table th { cursor: pointer; }
+        .ob-sim-table tbody tr.ob-sim-row { cursor: pointer; }
+        .ob-sim-table tbody tr.ob-sim-row.ob-open td { background: var(--accent-tint) !important; }
+        .ob-sim-table tbody tr.ob-sim-row.ob-open td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+        .ob-sim-parts td { background: var(--wash) !important; padding: 6px 12px 10px 28px !important; white-space: normal; }
+        .ob-sim-parts table { border-collapse: collapse; font-size: 12px; }
+        .ob-sim-parts th, .ob-sim-parts td.ob-pc { padding: 4px 14px 4px 0; text-align: left; font-weight: 600; color: var(--ink-2); background: transparent !important; position: static; border: 0; cursor: default; }
+        .ob-sim-parts td.ob-pc { font-weight: 500; color: var(--ink); }
+        .ob-st { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+        .ob-st.ob-st-ok   { background: var(--t-green); color: var(--green); }
+        .ob-st.ob-st-diff { background: var(--t-danger); color: var(--danger); }
+        .ob-st.ob-st-err  { background: var(--t-amber); color: var(--amber); }
+        .ob-st.ob-st-wait { background: var(--rule-soft); color: var(--ink-3); }
+        .ob-simbtn { height: 22px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--sheet); cursor: pointer;
+                     font-size: 11px; font-weight: 700; color: var(--accent); }
+        .ob-simbtn:hover { border-color: var(--accent); background: var(--accent-tint); }
+        .ob-simbtn:disabled { color: var(--ink-3); cursor: progress; }
+        .ob-spart-cell { white-space: normal !important; min-width: 220px; }
+        .ob-spart { display: inline-flex; align-items: baseline; gap: 5px; margin: 1px 6px 1px 0; padding: 1px 7px; border-radius: 5px; background: var(--wash); border: 1px solid var(--rule-soft); font-size: 11.5px; }
+        .ob-spart b { font-family: var(--mono); font-weight: 700; }
+        .ob-spart i { font-style: normal; color: var(--teal); font-weight: 600; }
+        .ob-spart em { font-style: normal; color: var(--ink-3); }
+        .ob-spart u { text-decoration: none; color: var(--violet); font-weight: 700; font-variant-numeric: tabular-nums; }
+        .ob-spart u.ob-kg-miss { color: var(--amber); }
+        .ob-spart u.ob-kg-size { color: var(--teal); }
+        .ob-spart u sup { font-size: 8.5px; font-weight: 800; margin-left: 2px; letter-spacing: .02em; }
+        .ob-spart.ob-spart-new { border-color: var(--danger); background: var(--t-danger); }
+        .ob-wt { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .ob-wt small { color: var(--ink-3); font-size: 10.5px; margin-left: 2px; }
+        .ob-wt-miss { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; margin-left: 4px; border-radius: 4px; background: var(--t-amber); color: var(--amber); font-size: 10px; font-weight: 700; cursor: help; }
+        .ob-spart-more { font-size: 11px; color: var(--ink-3); font-weight: 700; }
+        .ob-diff-pos { color: var(--danger); font-weight: 700; }
+        .ob-diff-neg { color: var(--violet); font-weight: 700; }
+
+        @keyframes ob-reveal { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        .ob-reveal { animation: ob-reveal .45s cubic-bezier(.2,.7,.2,1) both; }
+        .ob-reveal:nth-child(2) { animation-delay: .05s; } .ob-reveal:nth-child(3) { animation-delay: .1s; }
+        .ob-reveal:nth-child(4) { animation-delay: .15s; } .ob-reveal:nth-child(5) { animation-delay: .2s; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+        }
+    </style>
+</head>
+<body>
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+<div id="appContent">
+
+<header class="ob-top">
+    <div class="ob-top-l">
+        <button type="button" id="sbToggle" class="ob-iconbtn" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기" style="margin-left:-8px;">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+        <div class="ob-logo" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/></svg>
+        </div>
+        <div>
+            <h1>블럭 수량 동향 분석</h1>
+            <small>Logic Design Intelligence Platform</small>
+        </div>
+    </div>
+    <div class="ob-top-r">
+        <div class="ob-theme-wrap">
+            <label for="darkModeToggle" id="themeLabel">다크모드</label>
+            <label class="ios-switch">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="track"></span><span class="knob"></span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main class="ob-main">
+
+    <!-- ═══════════ 조건 ═══════════ -->
+    <section class="ob-cond" aria-label="분석 조건">
+        <div class="ob-cell ob-c-block">
+            <label class="ob-label" for="obBlock">블럭번호<span class="ob-req" aria-hidden="true">*</span><span class="ob-code">1개</span></label>
+            <div class="ob-blockinput">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>
+                <input type="search" id="obBlock" class="ob-input" placeholder="예) HB1234A" autocomplete="off" spellcheck="false" aria-describedby="obBlockHelp">
+            </div>
+            <div class="ob-recent" id="obRecent"><span id="obBlockHelp">블럭번호 1개 · 해당 블럭 자재 수량을 호기별로 합산</span></div>
+        </div>
+
+        <div class="ob-cell">
+            <span class="ob-label">분석 기간 <span class="ob-code">수정일 기준</span></span>
+            <div class="ob-range">
+                <select id="obFrom" class="ob-select" aria-label="시작 년도"></select>
+                <span>~</span>
+                <select id="obTo" class="ob-select" aria-label="종료 년도"></select>
+            </div>
+        </div>
+
+        <div class="ob-cell">
+            <label class="ob-label" for="obStatus">제품 상태</label>
+            <select id="obStatus" class="ob-select">
+                <option value="">전체</option>
+                <option value="RLS" selected>릴리즈</option>
+            </select>
+        </div>
+
+        <div class="ob-cell">
+            <label class="ob-label" for="obBrand">브랜드<span class="ob-code">EL_ABRAND</span></label>
+            <input type="search" id="obBrand" class="ob-input ob-upper" list="obBrandList" placeholder="전체" autocomplete="off" spellcheck="false">
+            <datalist id="obBrandList"></datalist>
+        </div>
+
+        <div class="ob-cell">
+            <label class="ob-label" for="obAtyp">기종<span class="ob-code">EL_ATYP</span></label>
+            <input type="search" id="obAtyp" class="ob-input ob-upper" list="obAtypList" placeholder="전체" autocomplete="off" spellcheck="false">
+            <datalist id="obAtypList"></datalist>
+        </div>
+
+        <div class="ob-cell">
+            <button type="button" class="ob-run" id="obSearch">
+                <svg class="ob-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                <span class="ob-spin" aria-hidden="true"></span>
+                동향 분석
+            </button>
+            <p class="ob-kbd"><kbd>Enter</kbd> 로 분석</p>
+        </div>
+
+        <!-- 진행 / 안내 -->
+        <div class="ob-status ob-hide" id="obStatusRow">
+            <div class="ob-progress ob-hide" id="obProgress">
+                <div class="ob-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="년도별 조회 진행률" id="obProgressBar"><span></span></div>
+                <p class="ob-progress-text" id="obProgressText" role="status" aria-live="polite"></p>
+            </div>
+            <p class="ob-msg ob-hide" id="obMsg" role="alert"></p>
+        </div>
+    </section>
+
+    <!-- ═══════════ 조회 전 안내 ═══════════ -->
+    <section class="ob-empty" id="obEmpty" aria-label="안내">
+        <div class="ob-empty-ico" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/></svg>
+        </div>
+        <h2 id="obEmptyTitle">블럭번호를 넣고 동향 분석을 눌러 주세요</h2>
+        <p id="obEmptyText">분석 기간의 년도마다 <b>제품-자재 Analytics</b> 조회를 한 번씩 호출해, 이 블럭을 쓰는 호기의 수량을 모아 추이를 보여줍니다.<br>
+            한 호기에서 이 블럭 자재가 여러 개면 <b>수량을 합친 값</b>이 그 호기의 수량입니다.</p>
+    </section>
+
+    <div id="obResult" class="ob-hide" style="display:flex; flex-direction:column; gap:18px;">
+
+    <!-- ═══════════ 인사이트 히어로 ═══════════ -->
+    <section class="ob-hero ob-reveal" aria-label="핵심 요약">
+        <div>
+            <div class="ob-hero-eyebrow">
+                <span class="ob-blocktag" id="obHeroBlock">HB1234A</span>
+                <span id="obHeroRange">2024.01 – 2026.12 · 릴리즈 호기</span>
+            </div>
+            <h2 id="obHeroTitle">호기당 평균 수량이 <em>2년 새 4.1 → 5.3개</em>로 늘며 꾸준한 증가 추세입니다.</h2>
+            <ul class="ob-hero-points" id="obHeroPoints"></ul>
+        </div>
+        <div class="ob-hero-r">
+            <button type="button" class="ob-graph-btn" id="obGraph" title="조회 결과를 새 탭에서 다양한 관점으로 시각화 분석합니다">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6" rx=".5"/><rect x="12" y="7" width="3" height="10" rx=".5"/><rect x="17" y="13" width="3" height="4" rx=".5"/></svg>
+                시각화분석
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>
+            </button>
+            <div class="ob-verdict">
+                <svg class="ob-verdict-ring" viewBox="0 0 64 64" aria-hidden="true">
+                    <circle cx="32" cy="32" r="27" fill="none" stroke="var(--rule-soft)" stroke-width="7"/>
+                    <circle id="obRing" cx="32" cy="32" r="27" fill="none" stroke="var(--green)" stroke-width="7" stroke-linecap="round"
+                            stroke-dasharray="169.6" stroke-dashoffset="169.6" transform="rotate(-90 32 32)" style="transition: stroke-dashoffset 1s ease;"/>
+                    <text x="32" y="37" text-anchor="middle" font-size="15" font-weight="800" fill="var(--ink)" id="obRingText">-</text>
+                </svg>
+                <div>
+                    <p>동향 판정</p>
+                    <p class="ob-verdict-v ob-up" id="obVerdict">증가 추세</p>
+                    <p class="ob-verdict-s" id="obVerdictSub">추세 신뢰도(R²) 기준 · 월 평균 수량 회귀</p>
+                </div>
+            </div>
+            <div id="obHeroSpark" role="img" aria-label="월별 호기당 평균 수량 추이"></div>
+        </div>
+    </section>
+
+    <!-- ═══════════ KPI ═══════════ -->
+    <section class="ob-kpis" aria-label="주요 지표" id="obKpis"></section>
+
+    <!-- ═══════════ 1. 추이 ═══════════ -->
+    <section class="ob-card ob-reveal">
+        <div class="ob-card-head">
+            <h3><span class="ob-no">1</span>수량 추이</h3>
+            <span class="ob-note">막대 = 사용 호기 수 · 선 = 호기당 평균 수량 · 음영 = 최소~최대 범위</span>
+            <span class="ob-spacer"></span>
+            <div class="ob-seg" role="group" aria-label="집계 단위" id="obGrain">
+                <button type="button" data-g="M" aria-pressed="true">월</button>
+                <button type="button" data-g="Q" aria-pressed="false">분기</button>
+                <button type="button" data-g="Y" aria-pressed="false">년</button>
+            </div>
+        </div>
+        <div class="ob-card-body"><div id="obTrend" class="ob-chart ob-tall"></div></div>
+        <div class="ob-chart-foot" id="obTrendFoot"></div>
+    </section>
+
+    <!-- ═══════════ 2. 분포 / 3. 구성 ═══════════ -->
+    <div class="ob-grid2">
+        <section class="ob-card ob-reveal">
+            <div class="ob-card-head">
+                <h3><span class="ob-no">2</span>호기당 수량 분포</h3>
+                <span class="ob-note">전년 대비 분포 이동</span>
+            </div>
+            <div class="ob-card-body"><div id="obDist" class="ob-chart"></div></div>
+        </section>
+
+        <section class="ob-card ob-reveal">
+            <div class="ob-card-head">
+                <h3><span class="ob-no">3</span>수량 구간 구성비</h3>
+                <span class="ob-note">기간별 호기 비중 (100%)</span>
+            </div>
+            <div class="ob-card-body"><div id="obMix" class="ob-chart"></div></div>
+        </section>
+    </div>
+
+    <!-- ═══════════ 4. 기종별 / 5. 이상치 ═══════════ -->
+    <div class="ob-grid32">
+        <section class="ob-card ob-reveal">
+            <div class="ob-card-head">
+                <h3><span class="ob-no">4</span>기종별 평균 수량</h3>
+                <span class="ob-note">사용 호기 많은 순 · 점 = 전년 평균</span>
+                <span class="ob-spacer"></span>
+                <div class="ob-seg" role="group" aria-label="분류 기준" id="obDim">
+                    <button type="button" data-d="atyp" aria-pressed="true">기종</button>
+                    <button type="button" data-d="brand" aria-pressed="false">브랜드</button>
+                </div>
+            </div>
+            <div class="ob-card-body"><div id="obByType" class="ob-chart"></div></div>
+        </section>
+
+        <section class="ob-card ob-reveal">
+            <div class="ob-card-head">
+                <h3><span class="ob-no">5</span>주의 호기</h3>
+                <span class="ob-note">같은 기종 평균 대비 크게 벗어난 호기 (|Z| ≥ 2)</span>
+            </div>
+            <ul class="ob-outlier" id="obOutliers"></ul>
+        </section>
+    </div>
+
+    <!-- ═══════════ 6. 호기별 상세 ═══════════ -->
+    <section class="ob-card ob-reveal">
+        <div class="ob-card-head">
+            <h3><span class="ob-no">6</span>호기별 상세</h3>
+            <span class="ob-note" id="obDetailNote"></span>
+        </div>
+        <div class="ob-toolbar">
+            <input type="search" id="obFilter" class="ob-input" placeholder="호기 · 브랜드 · 기종 · 자재 검색" aria-label="호기별 상세 검색">
+            <select id="obDevFilter" class="ob-select" aria-label="편차 구분">
+                <option value="">편차 전체</option>
+                <option value="hi">과다 (기종 평균 +2σ 이상)</option>
+                <option value="lo">과소 (기종 평균 −2σ 이하)</option>
+            </select>
+            <select id="obModFilter" class="ob-select" aria-label="자재 수정 여부" title="설계자가 BOM 수량을 고친 자재(수정)가 있는 호기만 따로 봅니다">
+                <option value="">수정 전체</option>
+                <option value="mod">수정 호기만</option>
+                <option value="none">수정 없는 호기</option>
+            </select>
+            <span style="flex:1;"></span>
+            <button type="button" class="ob-tool" id="obCsv">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+                CSV 다운로드
+            </button>
+        </div>
+        <div class="ob-tablewrap">
+            <table class="ob-table">
+                <thead><tr id="obDetailHead"></tr></thead>
+                <tbody id="obDetailBody"></tbody>
+            </table>
+        </div>
+        <p class="ob-foot-note">수량 = 해당 호기에서 이 블럭에 속한 자재 수량의 합 · 편차 막대 = <b>같은 기종</b> 평균 대비 (좌: 미만 / 우: 초과, ±2σ 넘으면 과다 · 과소, 기종 호기 5대 미만은 표본 부족) · <b>수정</b> = BOM 수량을 고친 자재가 있음 · <b>시뮬</b> 열의 [계산] = 그 호기만 PID 시뮬레이터 수량 계산</p>
+    </section>
+
+    <!-- ═══════════ 7. BOM vs PID 시뮬레이터 ═══════════ -->
+    <section class="ob-card ob-reveal" id="obSimCard" aria-label="BOM 수량과 PID 시뮬레이터 수량 비교">
+        <div class="ob-card-head">
+            <h3><span class="ob-no">7</span>BOM 수량 vs PID 시뮬레이터 수량</h3>
+            <span class="ob-note">현 BOM(설계자 수정 반영) 수량과 PID 시뮬레이터 [수량 계산] 결과 QTY 합계를 호기별로 비교</span>
+            <span class="ob-spacer"></span>
+            <label class="ob-label" for="obSimAsOf" style="display:inline;">PID 시점</label>
+            <select id="obSimAsOf" class="ob-select ob-sim-select" title="호기 수정일 : 그 호기 BOM 을 고친 날까지 등록된 가장 최근 PID 버전(하위 PID 포함)으로 계산">
+                <option value="mod" selected>호기 수정일 시점</option>
+                <option value="latest">최신 PID</option>
+            </select>
+            <label class="ob-label" for="obSimScope" style="display:inline;">대상</label>
+            <select id="obSimScope" class="ob-select ob-sim-select">
+                <option value="filtered">6번 표에 걸러진 호기</option>
+                <option value="outlier">주의 호기 (기종 내 |Z| ≥ 2)</option>
+                <option value="all">전체 호기</option>
+            </select>
+            <button type="button" class="ob-tool" id="obSimRun">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg>
+                <span id="obSimRunLabel">시뮬레이터 계산</span>
+            </button>
+            <button type="button" class="ob-tool ob-tool-mod" id="obSimRunMod">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                <span id="obSimRunModLabel">수정 호기만 계산</span>
+            </button>
+            <button type="button" class="ob-ghost ob-hide" id="obSimStop">중지</button>
+        </div>
+        <div class="ob-sim-progress ob-hide" id="obSimProgress">
+            <div class="ob-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="시뮬레이터 계산 진행률" id="obSimBar"><span></span></div>
+            <p class="ob-progress-text" id="obSimProgressText" role="status" aria-live="polite"></p>
+        </div>
+
+        <div class="ob-sim-empty" id="obSimEmpty">
+            <p><b>아직 계산하지 않았습니다.</b> 대상을 고르고 <b>시뮬레이터 계산</b>을 누르세요.</p>
+            <p>호기마다 <span class="ob-mono">/simulateup/calcBlockQty</span>(PID 시뮬레이터의 [수량 계산])를 한 번씩 실행해 자재별 QTY 를 합칩니다. 호기 수가 많으면 시간이 걸립니다.</p>
+        </div>
+
+        <div class="ob-hide" id="obSimResult">
+            <div class="ob-sim-kpis" id="obSimKpis"></div>
+            <div class="ob-sim-export">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                <p><b>분석 결과 내보내기</b><span>요약 · 호기별 결과 · 자재별 상세 · 중량 변경 순위 · 자재별 합계 · 오류/경고 — 화면 필터와 상관없이 계산한 호기 전부</span></p>
+                <button type="button" class="ob-tool" id="obSimCsv">CSV</button>
+                <button type="button" class="ob-tool ob-tool-xlsx" id="obSimXlsx">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 8l8 8M16 8l-8 8"/></svg>
+                    Excel
+                </button>
+            </div>
+
+            <div class="ob-sim-block">
+                <div class="ob-sim-sub">
+                    <h4><span class="ob-sub-no">7-1</span>시뮬 vs 현 BOM 분포</h4>
+                    <span class="ob-note">가로 = 시뮬 (기준) · 세로 = 현 BOM · 대각선 위 = BOM 이 더 많음 · 아래 = BOM 이 더 적음 · 선 위 = 일치 · 점을 누르면 7-2 표에서 그 호기를 펼칩니다</span>
+                </div>
+                <div class="ob-sim-chartwrap">
+                    <div id="obSimChart" class="ob-chart" role="img" aria-label="호기별 시뮬레이터 수량과 현 BOM 수량 산점도"></div>
+                </div>
+            </div>
+
+            <div class="ob-sim-block">
+                <div class="ob-sim-sub">
+                    <h4><span class="ob-sub-no">7-2</span>호기별 비교 결과</h4>
+                    <span class="ob-note">행을 누르면 자재별 시뮬 / BOM 수량을 펼칩니다 · 머리글을 누르면 정렬</span>
+                    <span style="flex:1;"></span>
+                    <label class="ob-check"><input type="checkbox" id="obSimDiffOnly" checked> 불일치 · 오류만</label>
+                    <span class="ob-note" id="obSimNote"></span>
+                </div>
+                <div>
+                    <div class="ob-tablewrap" style="max-height:560px;">
+                        <table class="ob-table ob-sim-table">
+                            <thead><tr><th data-sk="productNo">호기</th><th data-sk="atyp">기종</th><th class="ob-num" data-sk="simQty">시뮬 (기준)</th>
+                                <th class="ob-num" data-sk="qty">현 BOM</th><th class="ob-num" data-sk="bomDev" title="BOM − 시뮬">BOM 변경</th><th>시뮬 자재 (SPEC · 중량)</th><th>BOM 자재 (SPEC · 중량)</th><th class="ob-num" title="Σ 수량 × SPEC 무게 (kg)">총중량 시뮬 → BOM</th><th class="ob-num" title="BOM − 시뮬">중량 변경</th><th data-sk="simState">결과</th></tr></thead>
+                            <tbody id="obSimBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="ob-wtop">
+                <div class="ob-wtop-head">
+                    <h4><span class="ob-sub-no">7-3</span>중량 변경 큰 호기 TOP 10</h4><span class="ob-note" id="obWtTopNote"></span><span style="flex:1;"></span>
+                    <div class="ob-seg" role="group" aria-label="TOP 10 기준" id="obWtTopMode">
+                        <button type="button" data-m="abs" aria-pressed="true">변경 큰 순</button><button type="button" data-m="pos" aria-pressed="false">BOM 이 무거움</button><button type="button" data-m="neg" aria-pressed="false">BOM 이 가벼움</button>
+                    </div>
+                    <span class="ob-note">행을 누르면 위 표에서 그 호기를 펼칩니다</span>
+                </div>
+                <ol class="ob-top10" id="obWtTop"></ol>
+            </div>
+        </div>
+        <p class="ob-foot-note"><b>기준 = 시뮬</b> · BOM 변경 = 현 BOM − 시뮬 (＋ 면 BOM 이 시뮬보다 많음) · 시뮬 수량 = 자재수배 결과변수(PICK)마다 블럭 PID 를 실행한 QTY 의 합 (자재번호 없는 PICK 제외) · 행을 누르면 자재별 BOM / 시뮬 수량을 펼쳐 봅니다 · <b>총중량</b> = Σ 수량 × SPEC 에서 뽑은 무게(kg, SPEC 에 없으면 SIZE 에서 — <sup>SIZE</sup> 표시), 무게를 못 뽑은 자재가 있으면 <b>미확인</b> 표시 (추출 규칙은 시각화분석 화면에서 변경) · <b>PID 시점</b> = 호기 수정일 시점이면 그 날짜까지 등록된 가장 최근 PID 버전(하위 PID 포함), 그 날짜 이전 버전이 없으면 오류 · 시점을 바꾸면 계산 결과를 지웁니다</p>
+    </section>
+    </div><!-- /#obResult -->
+</main>
+</div><!-- /#appContent -->
+
+<script src="/resources/dist/plugins/jszip/jszip.min.js"></script>
+<script src="/resources/javascript/analysis/analyzeOneBlock.js?v=20261208m"></script>
+</body>
+</html>

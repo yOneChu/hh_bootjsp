@@ -1227,6 +1227,7 @@ public class SubaeCommonUtil {
                 String UCHECK = "" ;
                 //String PART_QTY = rs.getString("PART_QTY") == null ? "" : rs.getString("PART_QTY");
                 String SPEC = "";
+                String PART_SIZE = "";
                 String HASCHILD = "";
 
                 String EL_ECWSF = "";
@@ -1257,6 +1258,7 @@ public class SubaeCommonUtil {
                     UCHECK = rs.getString("UCHECK") == null ? "" : rs.getString("UCHECK");
                     //PART_QTY = rs.getString("PART_QTY") == null ? "" : rs.getString("PART_QTY");
                     SPEC = rs.getString("SPEC") == null ? "" : rs.getString("SPEC");
+                    PART_SIZE = rs.getString("PART_SIZE") == null ? "" : rs.getString("PART_SIZE");   // 자재 SIZE (SPEC 에 중량이 없을 때 중량 대체)
                     HASCHILD = rs.getString("HASCHILD") == null ? "" : rs.getString("HASCHILD");
 
                     EL_ETHRU = rs.getString("EL_ETHRU") == null ? "" : rs.getString("EL_ETHRU");
@@ -1338,6 +1340,7 @@ public class SubaeCommonUtil {
                 dMap.put("partName", PARTNAME);
 
                 dMap.put("spec", SPEC);
+                dMap.put("partSize", PART_SIZE);
                 dMap.put("qty", partQTY);
                 dMap.put("blockNo", BLOCKNO);
                 dMap.put("blockopt", BLOCK_OPT);

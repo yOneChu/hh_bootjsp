@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>블럭 수량 시각화 분석</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+    <!--
+        블럭 수량 동향 분석(analyzeOneBlock)의 [시각화분석] 버튼으로 여는 새 탭.
+        데이터: 1) window.opener.__obGraph (분석 화면이 넘긴 결과)  2) localStorage 'oneBlock.graphPayload' (새로 고침 대비)
+        서버 조회 없음 — 넘겨받은 호기 단위 결과만으로 집계한다.
+    -->
+    <script>
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+    <script>
+        tailwind.config = { important: true, darkMode: 'class' };
+    </script>
+    <script src="/resources/dist/js/highcharts.js"></script>
+    <script src="/resources/dist/js/exporting.js"></script>
+
+    <style>
+        /* ════════════ 토큰 (analyzeOneBlock 과 같은 용지/잉크 체계) — 클래스는 모두 gv- 접두사 ════════════ */
+        :root {
+            --paper: #F4F5F3; --sheet: #FFFFFF; --ink: #1D1F22; --ink-2: #565B61; --ink-3: #737980;
+            --rule: #D9DCD8; --rule-soft: #ECEEEB; --wash: #F8F9F7; --zebra: #FAFBFA; --hover: #EDF3FB;
+            --focus: #0071E3; --accent: #0071E3; --accent-tint: rgba(0,113,227,.07);
+            --violet: #5856D6; --t-violet: rgba(88,86,214,.10);
+            --teal: #0E7C86; --t-teal: rgba(14,124,134,.10);
+            --amber: #A86200; --t-amber: rgba(168,98,0,.10);
+            --green: #1E7B3A; --t-green: rgba(30,123,58,.10);
+            --danger: #C42B25; --t-danger: rgba(196,43,37,.07);
+            --frame: #1D1F22;
+            --mono: Consolas, "D2Coding", "SF Mono", Menlo, monospace;
+        }
+        html.dark {
+            --paper: #000000; --sheet: #1C1C1E; --ink: #F2F2F0; --ink-2: #B0B4B8; --ink-3: #8D9297;
+            --rule: #3A3A3C; --rule-soft: #2A2A2C; --wash: #232325; --zebra: #202022; --hover: #1E2833;
+            --focus: #0A84FF; --accent: #0A84FF; --accent-tint: rgba(10,132,255,.10);
+            --violet: #8E8CF5; --t-violet: rgba(142,140,245,.14);
+            --teal: #3FC1C9; --t-teal: rgba(63,193,201,.14);
+            --amber: #F0A33A; --t-amber: rgba(240,163,58,.14);
+            --green: #5BD27A; --t-green: rgba(91,210,122,.14);
+            --danger: #FF6B61; --t-danger: rgba(255,107,97,.12);
+            --frame: #4A4A4E;
+        }
+        html.dark select { color-scheme: dark; }
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            margin: 0; font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--paper); color: var(--ink); font-size: 14px; word-break: keep-all; overflow-wrap: anywhere;
+        }
+        h1, h2, h3, h4, p { margin: 0; }
+        button, input, select { font-family: inherit; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .gv-hide { display: none !important; }
+        .gv-num { text-align: right !important; font-variant-numeric: tabular-nums; }
+        .gv-mono { font-family: var(--mono); }
+        .gv-up { color: var(--green); } .gv-down { color: var(--danger); }
+
+        /* ── 상단 바 ── */
+        .gv-top { position: sticky; top: 0; z-index: 40; height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+                  padding: 0 24px; background: color-mix(in srgb, var(--sheet) 72%, transparent); backdrop-filter: blur(18px); border-bottom: 1px solid var(--rule); }
+        .gv-top-l { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .gv-logo { flex: none; width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+                   background: linear-gradient(135deg, #0071E3, #5856D6); box-shadow: 0 2px 10px rgba(0,113,227,.35); }
+        .gv-top h1 { font-size: 16px; font-weight: 700; letter-spacing: -.01em; line-height: 1; display: flex; align-items: center; gap: 8px; }
+        .gv-top h1 .gv-blocktag { font-family: var(--mono); font-size: 12.5px; padding: 3px 8px; border-radius: 6px; background: var(--ink); color: var(--sheet); letter-spacing: .04em; }
+        .gv-top small { display: block; font-size: 11px; color: var(--ink-3); margin-top: 5px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .gv-top-r { display: flex; align-items: center; gap: 8px; flex: none; }
+        .gv-iconbtn { width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); cursor: pointer;
+                      display: inline-flex; align-items: center; justify-content: center; }
+        .gv-iconbtn:hover { background: rgba(127,127,127,.12); }
+        .gv-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+                  font-size: 12.5px; font-weight: 600; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink-2); transition: background .15s, color .15s, border-color .15s; }
+        .gv-btn:hover { color: var(--ink); border-color: var(--ink-3); }
+        .gv-btn:disabled { opacity: .5; cursor: progress; }
+        .gv-export { display: inline-flex; align-items: center; gap: 6px; padding-right: 10px; margin-right: 2px; border-right: 1px solid var(--rule); }
+        .gv-export-l { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+        .gv-btn.gv-btn-xlsx { background: #107C41; border-color: #107C41; color: #fff; }
+        .gv-btn.gv-btn-xlsx:hover { background: #0B6535; border-color: #0B6535; color: #fff; }
+        @media (max-width: 760px) { .gv-export-l { display: none; } }
+        .gv-btn.gv-primary { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+        .gv-btn.gv-primary:hover { opacity: .88; }
+        .gv-theme { display: flex; align-items: center; gap: 8px; margin-left: 6px; }
+        .gv-theme > label:first-child { font-size: 12.5px; font-weight: 500; color: var(--ink-3); cursor: pointer; }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s; }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        .gv-main { padding: 20px 24px 64px; display: flex; flex-direction: column; gap: 16px; max-width: 1720px; margin: 0 auto; }
+
+        /* ── 필터 ── */
+        .gv-filter { background: var(--sheet); border: 1.5px solid var(--frame); border-radius: 10px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 12px 16px; }
+        .gv-f { display: flex; flex-direction: column; gap: 5px; min-width: 120px; }
+        .gv-f label, .gv-f > span { font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+        .gv-select, .gv-input { height: 34px; padding: 0 10px; box-sizing: border-box; font-size: 13px; font-weight: 600; color: var(--ink);
+                                background: var(--wash); border: 1px solid var(--rule); border-radius: 7px; outline: none; font-variant-numeric: tabular-nums; }
+        .gv-select { cursor: pointer; min-width: 130px; }
+        .gv-select option { background: var(--sheet); color: var(--ink); }
+        .gv-select:focus, .gv-input:focus { border-color: var(--focus); background: var(--sheet); box-shadow: 0 0 0 3px rgba(0,113,227,.18); }
+        .gv-range { display: flex; align-items: center; gap: 6px; }
+        .gv-range .gv-input { width: 74px; }
+        .gv-range span { color: var(--ink-3); }
+        .gv-check { display: inline-flex; align-items: center; gap: 6px; height: 34px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+        .gv-select.gv-filter-on { border-color: var(--danger); color: var(--danger); background: var(--t-danger); }
+        .gv-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+        .gv-filter .gv-sp { flex: 1; }
+        .gv-count { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+        .gv-count b { font-size: 22px; font-weight: 780; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+        .gv-count b small { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 3px; }
+        .gv-count span { font-size: 11px; color: var(--ink-3); }
+
+        /* ── 핵심 발견 ── */
+        .gv-insights { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+        @media (max-width: 1400px) { .gv-insights { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @media (max-width: 860px) { .gv-insights { grid-template-columns: minmax(0, 1fr); } }
+        .gv-ins { position: relative; background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px 14px 18px; overflow: hidden; min-width: 0; }
+        .gv-ins::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c, var(--accent)); }
+        .gv-ins-h { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; color: var(--c, var(--accent)); letter-spacing: .02em; }
+        .gv-ins-v { margin-top: 8px; font-size: 20px; font-weight: 780; letter-spacing: -.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+        .gv-ins-t { margin-top: 6px; font-size: 12.5px; color: var(--ink-2); line-height: 1.55; }
+        .gv-ins-t b { color: var(--ink); }
+
+        /* ── 탭 ── */
+        .gv-tabs { position: sticky; top: 58px; z-index: 30; display: flex; gap: 4px; padding: 5px; border-radius: 12px; overflow-x: auto;
+                   background: color-mix(in srgb, var(--sheet) 85%, transparent); backdrop-filter: blur(14px); border: 1px solid var(--rule); }
+        .gv-tab { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 15px; border: 0; border-radius: 8px; cursor: pointer;
+                  background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 650; white-space: nowrap; transition: background .15s, color .15s; }
+        .gv-tab:hover { color: var(--ink); background: var(--wash); }
+        .gv-tab[aria-selected="true"] { background: var(--ink); color: var(--sheet); }
+        .gv-tab .gv-badge { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: var(--t-amber); color: var(--amber); }
+        .gv-tab[aria-selected="true"] .gv-badge { background: rgba(255,255,255,.2); color: inherit; }
+        .gv-panel { display: flex; flex-direction: column; gap: 16px; }
+        .gv-panel[hidden] { display: none; }
+
+        /* ── 카드 ── */
+        .gv-g2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+        .gv-g3 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+        @media (max-width: 1280px) { .gv-g2, .gv-g3 { grid-template-columns: minmax(0, 1fr); } }
+        .gv-card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+        .gv-card-h { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 12px 16px; border-bottom: 1px solid var(--rule-soft); }
+        .gv-card-h h3 { font-size: 14.5px; font-weight: 720; display: flex; align-items: center; gap: 8px; }
+        .gv-card-h .gv-note { font-size: 12px; color: var(--ink-3); }
+        .gv-card-h .gv-sp { flex: 1; }
+        .gv-card-b { padding: 10px 12px 12px; }
+        .gv-chart { height: 340px; }
+        .gv-chart.gv-tall { height: 400px; }
+        .gv-chart.gv-short { height: 280px; }
+        .gv-card-f { font-size: 11.5px; color: var(--ink-3); padding: 8px 16px; border-top: 1px solid var(--rule-soft); line-height: 1.55; }
+        .gv-card-f b { color: var(--ink-2); }
+        .gv-hint { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--accent); font-weight: 600; }
+
+        .gv-seg { display: inline-flex; padding: 3px; border-radius: 8px; background: var(--wash); border: 1px solid var(--rule); }
+        .gv-seg button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+        .gv-seg button[aria-pressed="true"] { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+
+        /* KPI 띠 */
+        .gv-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; }
+        @media (max-width: 1200px) { .gv-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        .gv-kpis > div { padding: 13px 16px; min-width: 0; }
+        .gv-kpis > div + div { border-left: 1px solid var(--rule-soft); }
+        .gv-kpis p:first-child { font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+        .gv-kpis .gv-kv { font-size: 24px; font-weight: 780; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+        .gv-kpis .gv-kv small { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 2px; }
+        .gv-kpis .gv-ks { font-size: 11px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* 자재 칩 (자재번호 · SPEC · 수량) */
+        .gv-spart-cell { white-space: normal !important; min-width: 200px; }
+        .gv-spart { display: inline-flex; align-items: baseline; gap: 5px; margin: 1px 6px 1px 0; padding: 1px 7px; border-radius: 5px; background: var(--wash); border: 1px solid var(--rule-soft); font-size: 11.5px; white-space: nowrap; }
+        .gv-spart b { font-family: var(--mono); font-weight: 700; }
+        .gv-spart i { font-style: normal; color: var(--teal); font-weight: 600; }
+        .gv-spart em { font-style: normal; color: var(--ink-3); }
+        .gv-spart u { text-decoration: none; color: var(--violet); font-weight: 700; font-variant-numeric: tabular-nums; }
+        .gv-spart u.gv-kg-miss { color: var(--amber); }
+        .gv-spart u.gv-kg-size { color: var(--teal); }
+        .gv-spart u sup { font-size: 8.5px; font-weight: 800; margin-left: 2px; letter-spacing: .02em; }
+        .gv-src-size { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 4px; background: var(--t-teal); color: var(--teal); font-size: 10px; font-weight: 800; }
+        .gv-spart.gv-spart-new { border-color: var(--danger); background: var(--t-danger); }
+        .gv-ver { font-size: 10.5px; font-weight: 700; color: var(--ink-3); font-family: var(--mono); }
+        /* PID 시점 비교 */
+        .gv-cmp-progress { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--wash); border-bottom: 1px solid var(--rule-soft); }
+        .gv-cmp-progress p { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+        .gv-pbar { flex: 1; max-width: 520px; height: 6px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
+        .gv-pbar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+        table.gv-matrix { width: 100%; border-collapse: separate; border-spacing: 6px; font-size: 12px; }
+        .gv-matrix th { font-size: 11.5px; font-weight: 700; color: var(--ink-2); text-align: center; padding: 4px; }
+        .gv-matrix tbody th { text-align: left; white-space: nowrap; }
+        .gv-matrix td { height: 92px; border-radius: 10px; text-align: center; cursor: pointer; background: color-mix(in srgb, var(--c) var(--p), var(--sheet));
+                        border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); transition: box-shadow .12s; }
+        .gv-matrix td:hover { box-shadow: 0 0 0 2px var(--c); }
+        .gv-matrix td b { display: block; font-size: 26px; font-weight: 800; color: var(--c); font-variant-numeric: tabular-nums; }
+        .gv-matrix td b small { font-size: 12px; margin-left: 2px; }
+        .gv-matrix td span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--ink-2); font-weight: 600; }
+
+        /* 총중량 */
+        .gv-wt-rule { width: 260px; font-family: var(--mono); font-weight: 500; font-size: 12px; }
+        .gv-wt-cover { border-bottom: 1px solid var(--rule-soft); }
+        .gv-wt-cover summary { cursor: pointer; padding: 9px 16px; font-size: 12.5px; color: var(--ink-2); }
+        .gv-wt-cover summary b { color: var(--ink); }
+        .gv-wt-cover-ok { margin: 0; padding: 8px 16px; font-size: 11.5px; color: var(--ink-3); border-bottom: 1px solid var(--rule-soft); line-height: 1.6; }
+        .gv-wt-cover-ok b { color: var(--ink-2); }
+        .gv-kpis-flat { border: 0; border-radius: 0; border-bottom: 1px solid var(--rule-soft); }
+        .gv-wt { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .gv-wt small { color: var(--ink-3); }
+        .gv-wt em { font-style: normal; font-weight: 700; font-size: 11.5px; }
+        .gv-wt i, .gv-wt-line i { font-style: normal; display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 4px; background: var(--t-amber); color: var(--amber); font-size: 10px; font-weight: 700; cursor: help; }
+        .gv-wt-line { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
+
+        /* 중량 차이 TOP 10 */
+        .gv-top10 { list-style: none; margin: 0; padding: 4px 0; }
+        .gv-top10 li { display: grid; grid-template-columns: 30px minmax(170px, 1.1fr) minmax(120px, 1fr) minmax(170px, auto) minmax(220px, 1.6fr); align-items: center; gap: 14px;
+                       padding: 9px 16px; cursor: pointer; transition: background .12s; }
+        .gv-top10 li + li { border-top: 1px solid var(--rule-soft); }
+        .gv-top10 li:hover { background: var(--hover); }
+        @media (max-width: 1200px) { .gv-top10 li { grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr); } .gv-top10 .gv-top-bar, .gv-top10 .gv-top-drv { grid-column: 2 / -1; } }
+        .gv-top-rank { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: var(--rule-soft); color: var(--ink-2); }
+        .gv-top-rank.gv-top-rank-hi { background: var(--ink); color: var(--sheet); }
+        .gv-top-id b { font-family: var(--mono); font-size: 13px; }
+        .gv-top-id span { display: block; font-size: 11px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .gv-top-bar { position: relative; height: 10px; border-radius: 5px; background: var(--rule-soft); }
+        .gv-top-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink-3); }
+        .gv-top-bar i { position: absolute; top: 0; bottom: 0; }
+        .gv-top-bar i.gv-top-pos { left: 50%; background: var(--danger); border-radius: 0 5px 5px 0; }
+        .gv-top-bar i.gv-top-neg { right: 50%; background: var(--violet); border-radius: 5px 0 0 5px; }
+        .gv-top-w { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-variant-numeric: tabular-nums; }
+        .gv-top-w span { font-size: 11.5px; color: var(--ink-2); }
+        .gv-top-w strong { font-size: 15px; font-weight: 800; }
+        .gv-top-w strong small { font-size: 11px; font-weight: 700; }
+        .gv-top-drv { display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: 11.5px; color: var(--ink-2); }
+        .gv-top-drv span { padding: 2px 7px; border-radius: 5px; background: var(--wash); border: 1px solid var(--rule-soft); white-space: nowrap; }
+        .gv-top-drv b { font-family: var(--mono); color: var(--ink); }
+        .gv-top-drv em { font-style: normal; font-weight: 700; }
+
+        /* 시뮬 기준 시점 띠 */
+        .gv-asof { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; padding: 10px 16px; border-radius: 12px; background: var(--sheet); border: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-2); }
+        .gv-asof b { color: var(--ink); font-weight: 700; }
+        .gv-asof-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--rule-soft); color: var(--ink-2); font-size: 11.5px; font-weight: 700; }
+        .gv-asof-chip.gv-asof-mod { background: var(--accent-tint); color: var(--accent); }
+        .gv-asof-range { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+        .gv-asof-note { flex-basis: 100%; font-size: 11px; color: var(--ink-3); }
+
+        /* 히트맵 (모듈 없이 표로 그림) */
+        .gv-heatwrap { overflow: auto; max-height: 520px; }
+        table.gv-heat { border-collapse: separate; border-spacing: 3px; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 100%; }
+        .gv-heat th { position: sticky; top: 0; z-index: 2; background: var(--sheet); padding: 6px 8px; font-size: 11px; font-weight: 700; color: var(--ink-3); white-space: nowrap; text-align: center; }
+        .gv-heat th.gv-rowh { position: sticky; left: 0; z-index: 1; text-align: left; color: var(--ink-2); font-size: 12px; }
+        .gv-heat thead th.gv-rowh { z-index: 3; }
+        .gv-heat td { height: 40px; min-width: 62px; padding: 0 6px; border-radius: 6px; text-align: center; cursor: pointer; transition: transform .1s, box-shadow .1s;
+                      background: color-mix(in srgb, var(--accent) var(--p, 0%), var(--wash)); color: var(--ink); }
+        .gv-heat td.gv-hot { color: #fff; }
+        .gv-heat td b { display: block; font-size: 12.5px; font-weight: 750; line-height: 1.1; }
+        .gv-heat td span { display: block; font-size: 10px; opacity: .75; margin-top: 1px; }
+        .gv-heat td:hover { box-shadow: 0 0 0 2px var(--ink); }
+        .gv-heat td.gv-empty { background: transparent; color: var(--ink-3); cursor: default; box-shadow: inset 0 0 0 1px var(--rule-soft); }
+        .gv-heat td.gv-empty:hover { box-shadow: inset 0 0 0 1px var(--rule-soft); }
+        .gv-heat td.gv-tot { background: var(--wash); cursor: default; font-weight: 700; }
+        .gv-legend-scale { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--ink-3); }
+        .gv-legend-scale i { width: 140px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--wash), var(--accent)); }
+
+        /* 표 */
+        .gv-tablewrap { overflow: auto; max-height: 440px; overscroll-behavior: contain; }
+        table.gv-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .gv-table th { position: sticky; top: 0; z-index: 2; text-align: left; padding: 9px 12px; background: var(--sheet); border-bottom: 1px solid var(--frame); font-size: 11.5px; font-weight: 700; color: var(--ink-2); }
+        .gv-table td { padding: 8px 12px; background: var(--sheet); border-bottom: 1px solid var(--rule-soft); }
+        .gv-table tbody tr:nth-child(even) td { background: var(--zebra); }
+        .gv-table tbody tr.gv-click { cursor: pointer; }
+        .gv-table tbody tr:hover td { background: var(--hover); }
+        .gv-bar { position: relative; height: 7px; min-width: 90px; border-radius: 4px; background: var(--rule-soft); overflow: hidden; }
+        .gv-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--c, var(--accent)); }
+        .gv-st { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+        .gv-st-ok { background: var(--t-green); color: var(--green); }
+        .gv-st-diff { background: var(--t-danger); color: var(--danger); }
+        .gv-st-err { background: var(--t-amber); color: var(--amber); }
+        .gv-modtag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 4px; background: var(--t-danger); color: var(--danger); font-size: 10.5px; font-weight: 700; }
+
+        /* 관리도 위반 목록 */
+        .gv-viol { list-style: none; margin: 0; padding: 0; max-height: 400px; overflow: auto; }
+        .gv-viol li { display: flex; align-items: center; gap: 10px; padding: 9px 16px; font-size: 12.5px; cursor: pointer; }
+        .gv-viol li + li { border-top: 1px solid var(--rule-soft); }
+        .gv-viol li:hover { background: var(--hover); }
+        .gv-viol .gv-vk { flex: none; font-family: var(--mono); font-weight: 700; width: 70px; }
+        .gv-viol .gv-vt { flex: 1; color: var(--ink-2); }
+        .gv-viol .gv-vr { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px; }
+        .gv-viol .gv-r1 { background: var(--t-danger); color: var(--danger); }
+        .gv-viol .gv-r2 { background: var(--t-amber); color: var(--amber); }
+        .gv-ok-note { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: 12.5px; }
+
+        /* 선택 호기 패널 */
+        .gv-sel { border: 1.5px solid var(--accent); box-shadow: 0 8px 30px rgba(0,113,227,.12); }
+        .gv-sel .gv-card-h { background: var(--accent-tint); }
+        .gv-sel h3 .gv-selk { color: var(--accent); }
+
+        /* 빈 상태 */
+        .gv-empty { background: var(--sheet); border: 1px dashed var(--rule); border-radius: 14px; padding: 64px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        .gv-empty-ico { width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #0071E3, #5856D6); }
+        .gv-empty h2 { font-size: 18px; font-weight: 750; }
+        .gv-empty p { font-size: 13px; color: var(--ink-2); line-height: 1.7; max-width: 60ch; }
+
+        @keyframes gv-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        .gv-panel:not([hidden]) > * { animation: gv-in .35s cubic-bezier(.2,.7,.2,1) both; }
+        .gv-panel:not([hidden]) > *:nth-child(2) { animation-delay: .04s; } .gv-panel:not([hidden]) > *:nth-child(3) { animation-delay: .08s; }
+        .gv-panel:not([hidden]) > *:nth-child(4) { animation-delay: .12s; }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+    </style>
+</head>
+<body>
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+<div id="appContent">
+
+<header class="gv-top">
+    <div class="gv-top-l">
+        <button type="button" id="sbToggle" class="gv-iconbtn" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기" style="margin-left:-8px;">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+        <div class="gv-logo" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6" rx=".5"/><rect x="12" y="7" width="3" height="10" rx=".5"/><rect x="17" y="13" width="3" height="4" rx=".5"/></svg>
+        </div>
+        <div style="min-width:0;">
+            <h1>블럭 수량 시각화 분석 <span class="gv-blocktag" id="gvBlock">-</span></h1>
+            <small id="gvSub">Logic Design Intelligence Platform</small>
+        </div>
+    </div>
+    <div class="gv-top-r">
+        <div class="gv-export" role="group" aria-label="분석 결과 내보내기 (지금 필터 범위 전부)" title="지금 필터 범위의 분석 결과 전부 : 요약 · 호기 목록 · 그룹별 통계 · 월별 추이 · 자재 조합 · 자재별 상세 · 자재별 합계 · 중량 변경 순위 · PID 시점 비교">
+            <span class="gv-export-l">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                내보내기
+            </span>
+            <button type="button" class="gv-btn" id="gvCsv">CSV</button>
+            <button type="button" class="gv-btn gv-btn-xlsx" id="gvXlsx">Excel</button>
+        </div>
+        <button type="button" class="gv-btn" id="gvReload" title="분석 화면의 최신 결과(시뮬레이터 계산 포함)를 다시 불러옵니다">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            다시 불러오기
+        </button>
+        <div class="gv-theme">
+            <label for="darkModeToggle" id="themeLabel">다크모드</label>
+            <label class="ios-switch">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="track"></span><span class="knob"></span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main class="gv-main">
+
+    <!-- 데이터 없음 -->
+    <section class="gv-empty gv-hide" id="gvNoData">
+        <div class="gv-empty-ico" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>
+        </div>
+        <h2>분석할 결과가 없습니다</h2>
+        <p><b>블럭 수량 동향 분석</b> 화면에서 블럭을 조회한 뒤 상단의 <b>시각화분석</b> 버튼으로 열어 주세요.</p>
+        <a class="gv-btn gv-primary" href="/dash/analyzeOneBlock">블럭 수량 동향 분석으로 이동</a>
+    </section>
+
+    <div id="gvApp" class="gv-hide" style="display:flex; flex-direction:column; gap:16px;">
+
+        <!-- ═══════════ 필터 ═══════════ -->
+        <section class="gv-filter" aria-label="분석 범위">
+            <div class="gv-f"><label for="fYear">년도</label><select id="fYear" class="gv-select"></select></div>
+            <div class="gv-f"><label for="fBrand">브랜드</label><select id="fBrand" class="gv-select"></select></div>
+            <div class="gv-f"><label for="fAtyp">기종</label><select id="fAtyp" class="gv-select"></select></div>
+            <div class="gv-f"><label for="fOwner">기계담당자</label><select id="fOwner" class="gv-select"></select></div>
+            <div class="gv-f"><span>수량 범위</span>
+                <div class="gv-range">
+                    <input type="number" id="fMin" class="gv-input" placeholder="최소" aria-label="최소 수량" step="any">
+                    <span>~</span>
+                    <input type="number" id="fMax" class="gv-input" placeholder="최대" aria-label="최대 수량" step="any">
+                </div>
+            </div>
+            <div class="gv-f"><label for="fMod">자재 수정</label>
+                <select id="fMod" class="gv-select" title="설계자가 BOM 수량을 고친 자재(수정)가 있는 호기만 따로 봅니다">
+                    <option value="">수정 전체</option>
+                    <option value="mod">수정 호기만</option>
+                    <option value="none">수정 없는 호기</option>
+                </select>
+            </div>
+            <button type="button" class="gv-btn" id="fReset">초기화</button>
+            <span class="gv-sp"></span>
+            <div class="gv-count" aria-live="polite"><b id="gvCount">-</b><span id="gvCountSub"></span></div>
+        </section>
+
+        <!-- ═══════════ 핵심 발견 ═══════════ -->
+        <section class="gv-insights" id="gvInsights" aria-label="핵심 발견"></section>
+
+        <!-- ═══════════ 탭 ═══════════ -->
+        <nav class="gv-tabs" role="tablist" aria-label="분석 관점" id="gvTabs">
+            <button type="button" class="gv-tab" role="tab" id="tab-overview" aria-controls="p-overview" aria-selected="true" data-tab="overview">개요</button>
+            <button type="button" class="gv-tab" role="tab" id="tab-trend" aria-controls="p-trend" aria-selected="false" data-tab="trend" tabindex="-1">추이 · 관리도</button>
+            <button type="button" class="gv-tab" role="tab" id="tab-dist" aria-controls="p-dist" aria-selected="false" data-tab="dist" tabindex="-1">분포 · 파레토</button>
+            <button type="button" class="gv-tab" role="tab" id="tab-cross" aria-controls="p-cross" aria-selected="false" data-tab="cross" tabindex="-1">교차분석</button>
+            <button type="button" class="gv-tab" role="tab" id="tab-part" aria-controls="p-part" aria-selected="false" data-tab="part" tabindex="-1">자재 구성</button>
+            <button type="button" class="gv-tab" role="tab" id="tab-sim" aria-controls="p-sim" aria-selected="false" data-tab="sim" tabindex="-1">시뮬 → BOM <span class="gv-badge gv-hide" id="gvSimBadge"></span></button>
+            <button type="button" class="gv-tab" role="tab" id="tab-asof" aria-controls="p-asof" aria-selected="false" data-tab="asof" tabindex="-1">PID 시점 비교</button>
+        </nav>
+
+        <!-- ─── 개요 ─── -->
+        <section class="gv-panel" id="p-overview" role="tabpanel" aria-labelledby="tab-overview">
+            <div class="gv-kpis" id="ovKpis"></div>
+            <div class="gv-g3">
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>월별 사용 호기와 평균 수량</h3><span class="gv-note">막대 = 호기 수 · 선 = 평균 수량</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 그 달 호기</span></div>
+                    <div class="gv-card-b"><div id="ovMonthly" class="gv-chart"></div></div>
+                </div>
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>기종 구성</h3><span class="gv-note">호기 수 기준 상위 7 + 기타</span></div>
+                    <div class="gv-card-b"><div id="ovAtyp" class="gv-chart"></div></div>
+                </div>
+            </div>
+            <div class="gv-g2">
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>수량별 호기 수</h3><span class="gv-note">같은 수량을 쓰는 호기 수</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 해당 호기</span></div>
+                    <div class="gv-card-b"><div id="ovQty" class="gv-chart gv-short"></div></div>
+                </div>
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>브랜드별 평균 수량</h3><span class="gv-note">막대 = 평균 · 점선 = 전체 평균</span></div>
+                    <div class="gv-card-b"><div id="ovBrand" class="gv-chart gv-short"></div></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── 추이 · 관리도 ─── -->
+        <section class="gv-panel" id="p-trend" role="tabpanel" aria-labelledby="tab-trend" hidden>
+            <div class="gv-card">
+                <div class="gv-card-h">
+                    <h3>수량 분위수 밴드</h3><span class="gv-note">진한 띠 = 25~75% · 옅은 띠 = 10~90% · 선 = 중앙값 · 점선 = 평균</span>
+                    <span class="gv-sp"></span>
+                    <div class="gv-seg" role="group" aria-label="집계 단위" id="trGrain">
+                        <button type="button" data-g="M" aria-pressed="true">월</button><button type="button" data-g="Q" aria-pressed="false">분기</button><button type="button" data-g="Y" aria-pressed="false">년</button>
+                    </div>
+                </div>
+                <div class="gv-card-b"><div id="trBand" class="gv-chart gv-tall"></div></div>
+                <p class="gv-card-f">띠가 넓어지면 호기마다 수량이 제각각이라는 뜻(표준화 낮음), 중앙값이 꾸준히 오르면 설계 수량이 늘어나는 흐름입니다.</p>
+            </div>
+            <div class="gv-g3">
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>X̄ 관리도 (월 평균)</h3><span class="gv-note">CL = 전체 평균 · UCL/LCL = CL ± 3σ/√n</span><span class="gv-sp"></span><span class="gv-hint">점을 누르면 그 달 호기</span></div>
+                    <div class="gv-card-b"><div id="trSpc" class="gv-chart"></div></div>
+                </div>
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>관리 이탈 신호</h3><span class="gv-note" id="trViolNote"></span></div>
+                    <ul class="gv-viol" id="trViol"></ul>
+                    <p class="gv-card-f"><b>규칙 1</b> 관리 한계 밖 · <b>규칙 2</b> 중심선 한쪽으로 7개월 이상 연속 (평균 수준이 바뀐 신호)</p>
+                </div>
+            </div>
+            <div class="gv-card">
+                <div class="gv-card-h"><h3>년도별 같은 달 비교</h3><span class="gv-note">월(1~12) 기준 호기당 평균 수량 — 계절성과 연도 간 수준 차이</span></div>
+                <div class="gv-card-b"><div id="trYoy" class="gv-chart"></div></div>
+            </div>
+        </section>
+
+        <!-- ─── 분포 · 파레토 ─── -->
+        <section class="gv-panel" id="p-dist" role="tabpanel" aria-labelledby="tab-dist" hidden>
+            <div class="gv-card">
+                <div class="gv-card-h"><h3>수량 파레토</h3><span class="gv-note">호기 수 많은 수량 순 · 선 = 누적 비율 · 점선 = 80%</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 해당 호기</span></div>
+                <div class="gv-card-b"><div id="dsPareto" class="gv-chart gv-tall"></div></div>
+                <p class="gv-card-f" id="dsParetoNote"></p>
+            </div>
+            <div class="gv-g2">
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>년도별 누적 분포 (CDF)</h3><span class="gv-note">곡선이 오른쪽으로 이동 = 수량 증가</span></div>
+                    <div class="gv-card-b"><div id="dsCdf" class="gv-chart"></div></div>
+                </div>
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>년도별 분포 비교</h3><span class="gv-note">수량별 호기 비중 (%)</span></div>
+                    <div class="gv-card-b"><div id="dsPoly" class="gv-chart"></div></div>
+                </div>
+            </div>
+            <div class="gv-card">
+                <div class="gv-card-h"><h3>년도별 통계 요약</h3><span class="gv-note">분위수 · 표준편차 · 변동계수</span></div>
+                <div class="gv-tablewrap"><table class="gv-table"><thead><tr>
+                    <th>년도</th><th class="gv-num">호기</th><th class="gv-num">평균</th><th class="gv-num">최소</th><th class="gv-num">P10</th><th class="gv-num">P25</th>
+                    <th class="gv-num">중앙값</th><th class="gv-num">P75</th><th class="gv-num">P90</th><th class="gv-num">최대</th><th class="gv-num">표준편차</th><th class="gv-num">변동계수</th><th>대표 수량 (비율)</th>
+                </tr></thead><tbody id="dsStats"></tbody></table></div>
+            </div>
+        </section>
+
+        <!-- ─── 교차분석 ─── -->
+        <section class="gv-panel" id="p-cross" role="tabpanel" aria-labelledby="tab-cross" hidden>
+            <div class="gv-card">
+                <div class="gv-card-h">
+                    <h3>히트맵</h3><span class="gv-note" id="crNote"></span>
+                    <span class="gv-sp"></span>
+                    <div class="gv-seg" role="group" aria-label="행 기준" id="crRow">
+                        <button type="button" data-v="atyp" aria-pressed="true">기종</button><button type="button" data-v="brand" aria-pressed="false">브랜드</button><button type="button" data-v="owner" aria-pressed="false">담당자</button>
+                    </div>
+                    <div class="gv-seg" role="group" aria-label="값" id="crMetric">
+                        <button type="button" data-v="avg" aria-pressed="true">평균 수량</button><button type="button" data-v="n" aria-pressed="false">호기 수</button><button type="button" data-v="cv" aria-pressed="false">변동계수</button>
+                    </div>
+                </div>
+                <div class="gv-card-b"><div class="gv-heatwrap" id="crHeat"></div></div>
+                <p class="gv-card-f"><span class="gv-legend-scale">낮음 <i></i> 높음</span> 칸을 누르면 그 조합의 호기를 아래에 보여줍니다 · 행은 호기 수 상위 15개</p>
+            </div>
+            <div class="gv-g2">
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>브랜드 × 기종 평균 수량</h3><span class="gv-note">어떤 조합에서 수량이 높은지</span></div>
+                    <div class="gv-card-b"><div class="gv-heatwrap" id="crBxA"></div></div>
+                </div>
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>기계담당자별 평균 수량</h3><span class="gv-note">호기 3대 이상 · 점선 = 전체 평균</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 담당 호기</span></div>
+                    <div class="gv-card-b"><div id="crOwner" class="gv-chart gv-tall"></div></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── 자재 구성 ─── -->
+        <section class="gv-panel" id="p-part" role="tabpanel" aria-labelledby="tab-part" hidden>
+            <div class="gv-g3">
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>자재별 사용 호기</h3><span class="gv-note">상위 15 · 막대 = 사용 호기 · 점 = 호기당 평균 수량</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 사용 호기</span></div>
+                    <div class="gv-card-b"><div id="ptUse" class="gv-chart gv-tall"></div></div>
+                </div>
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>자재 수 구성 (년도별)</h3><span class="gv-note">한 호기가 이 블럭에 쓰는 자재 종류 수</span></div>
+                    <div class="gv-card-b"><div id="ptMulti" class="gv-chart gv-tall"></div></div>
+                </div>
+            </div>
+            <div class="gv-card">
+                <div class="gv-card-h"><h3>분기별 자재 점유율</h3><span class="gv-note">사용 호기 기준 · 상위 6 자재 + 기타 — 자재 전환 흐름</span></div>
+                <div class="gv-card-b"><div id="ptShare" class="gv-chart"></div></div>
+            </div>
+            <div class="gv-card">
+                <div class="gv-card-h"><h3>자재 조합 패턴</h3><span class="gv-note">같은 자재 조합을 쓰는 호기 묶음 · 행을 누르면 해당 호기</span></div>
+                <div class="gv-tablewrap"><table class="gv-table"><thead><tr>
+                    <th>자재 조합</th><th class="gv-num">호기</th><th>비중</th><th class="gv-num">평균 수량</th><th class="gv-num">최소</th><th class="gv-num">최대</th><th>주요 기종</th>
+                </tr></thead><tbody id="ptCombo"></tbody></table></div>
+            </div>
+        </section>
+
+        <!-- ─── BOM vs 시뮬 ─── -->
+        <section class="gv-panel" id="p-sim" role="tabpanel" aria-labelledby="tab-sim" hidden>
+            <div class="gv-empty gv-hide" id="smEmpty">
+                <h2>시뮬레이터 계산 결과가 없습니다</h2>
+                <p>분석 화면 <b>7번 BOM 수량 vs PID 시뮬레이터 수량</b>에서 계산을 실행한 뒤, 이 화면 상단의 <b>다시 불러오기</b>를 누르세요.</p>
+            </div>
+            <div id="smBody" style="display:flex; flex-direction:column; gap:16px;">
+                <p class="gv-asof" id="smAsOf"></p>
+                <div class="gv-kpis" id="smKpis"></div>
+                <div class="gv-card">
+                    <div class="gv-card-h">
+                        <h3>총중량 비교 (Σ 수량 × SPEC 무게)</h3>
+                        <span class="gv-note">기준 = 시뮬이 고른 자재 총중량 → 현 BOM 자재 총중량 · 무게를 모두 확인한 호기만 집계</span>
+                        <span class="gv-sp"></span>
+                        <label class="gv-note" for="wtRule">무게 추출 규칙</label>
+                        <input type="text" id="wtRule" class="gv-input gv-wt-rule" spellcheck="false" autocomplete="off"
+                               placeholder="기본 : 12.5kg · W=12.5 · 중량:12.5" aria-describedby="wtRuleHelp"
+                               title="정규식. 첫 번째 괄호가 kg 숫자 — 예) WT\s*=\s*([\d.]+)">
+                        <button type="button" class="gv-btn" id="wtApply">적용</button>
+                        <button type="button" class="gv-btn" id="wtReset">기본 규칙</button>
+                    </div>
+                    <details class="gv-wt-cover" id="wtMissBox">
+                        <summary id="wtCover"></summary>
+                        <div class="gv-tablewrap" style="max-height:260px;" id="wtMiss"></div>
+                    </details>
+                    <p class="gv-wt-cover-ok" id="wtRuleHelp">SPEC 에 무게가 없으면 <b>SIZE</b> 에서 같은 규칙으로 찾습니다(<span class="gv-src-size">SIZE</span> 표시). 기본 규칙은 <b>숫자+kg</b>(12.5kg · 12.5 KG · 12.5㎏) 또는 <b>W / WT / WEIGHT / 중량 / 무게</b> 뒤 숫자를 kg 로 읽습니다. SPEC 형식이 다르면 정규식(첫 번째 괄호 = kg 숫자)을 넣고 적용하세요 — 분석 화면에도 같이 적용됩니다.</p>
+                    <div class="gv-kpis gv-kpis-flat" id="wtKpis"></div>
+                    <div class="gv-g2" style="gap:0;">
+                        <div class="gv-card-b"><div id="wtScatter" class="gv-chart"></div></div>
+                        <div class="gv-card-b" style="border-left:1px solid var(--rule-soft);"><div id="wtByAtyp" class="gv-chart"></div></div>
+                    </div>
+                    <div class="gv-card-h" style="border-top:1px solid var(--rule-soft);">
+                        <h3>중량 변경 큰 호기 TOP 10</h3><span class="gv-note" id="wtTopNote"></span><span class="gv-sp"></span>
+                        <div class="gv-seg" role="group" aria-label="TOP 10 기준" id="wtTopMode">
+                            <button type="button" data-v="abs" aria-pressed="true">변경 큰 순</button><button type="button" data-v="pos" aria-pressed="false">BOM 이 무거움</button><button type="button" data-v="neg" aria-pressed="false">BOM 이 가벼움</button>
+                        </div>
+                        <span class="gv-hint">행을 누르면 그 호기</span>
+                        <button type="button" class="gv-btn" id="wtTopCsv">CSV</button>
+                    </div>
+                    <ol class="gv-top10" id="wtTop"></ol>
+                    <div class="gv-card-h" style="border-top:1px solid var(--rule-soft);">
+                        <h3>자재별 중량 · 시뮬 → 현 BOM</h3><span class="gv-note" id="wtPartsNote"></span><span class="gv-sp"></span>
+                        <span class="gv-hint">행을 누르면 그 자재를 쓰는 호기</span>
+                        <button type="button" class="gv-btn" id="wtPartsCsv">CSV</button>
+                    </div>
+                    <div class="gv-tablewrap" style="max-height:420px;"><table class="gv-table"><thead><tr>
+                        <th>자재번호</th><th>자재명</th><th>SPEC</th><th>SIZE</th><th class="gv-num">단위중량(kg)</th>
+                        <th class="gv-num">시뮬 호기</th><th class="gv-num">시뮬 수량</th><th class="gv-num">시뮬 중량(kg)</th>
+                        <th class="gv-num">BOM 호기</th><th class="gv-num">BOM 수량</th><th class="gv-num">BOM 중량(kg)</th><th class="gv-num" title="BOM − 시뮬">중량 변경</th>
+                    </tr></thead><tbody id="wtParts"></tbody></table></div>
+                    <p class="gv-card-f"><b>기준 = 시뮬</b> · 변경 = 현 BOM − 시뮬 (＋ = BOM 이 무거움/많음) · BOM = 현재 BOM 에 수배된 자재 · 시뮬 = EL_P + 블럭 PID 로 고른 자재 · 단위중량 = SPEC 에서 뽑은 무게(없으면 SIZE) · <b>BOM 에만</b> / <b>시뮬에만</b> = 한쪽에서만 쓰인 자재 · 점을 누르면 그 호기, 막대를 누르면 그 기종 호기를 아래 목록에 보여줍니다 · SPEC 은 자재의 현재 값 기준</p>
+                </div>
+
+                <div class="gv-g2">
+                    <div class="gv-card">
+                        <div class="gv-card-h"><h3>BOM 변경 분포 (BOM − 시뮬)</h3><span class="gv-note">기준 = 시뮬 · 0 = 일치 · 양수 = BOM 이 많음</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 해당 호기</span></div>
+                        <div class="gv-card-b"><div id="smHist" class="gv-chart"></div></div>
+                    </div>
+                    <div class="gv-card">
+                        <div class="gv-card-h"><h3>기종별 일치 현황</h3><span class="gv-note">일치 · 불일치 · 오류 비율</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 해당 호기</span></div>
+                        <div class="gv-card-b"><div id="smAtyp" class="gv-chart"></div></div>
+                    </div>
+                </div>
+                <div class="gv-g2">
+                    <div class="gv-card">
+                        <div class="gv-card-h"><h3>월별 일치율</h3><span class="gv-note">BOM 수정일 기준 · 막대 = 비교 호기 수</span></div>
+                        <div class="gv-card-b"><div id="smMonth" class="gv-chart"></div></div>
+                    </div>
+                    <div class="gv-card">
+                        <div class="gv-card-h"><h3>자재별 불일치</h3><span class="gv-note">자재 단위로 BOM ≠ 시뮬 인 호기 수 · 상위 12</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 해당 호기</span></div>
+                        <div class="gv-card-b"><div id="smPart" class="gv-chart"></div></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── PID 시점 비교 ─── -->
+        <section class="gv-panel" id="p-asof" role="tabpanel" aria-labelledby="tab-asof" hidden>
+            <div class="gv-card">
+                <div class="gv-card-h">
+                    <h3>PID 시점 비교 · 호기 수정일 vs 최신</h3>
+                    <span class="gv-note" id="cmpScope"></span>
+                    <span class="gv-sp"></span>
+                    <button type="button" class="gv-btn gv-primary" id="cmpRun">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg>
+                        <span id="cmpRunLabel">비교 계산</span>
+                    </button>
+                    <button type="button" class="gv-btn gv-hide" id="cmpStop">중지</button>
+                </div>
+                <div class="gv-cmp-progress gv-hide" id="cmpProgress">
+                    <div class="gv-pbar" role="progressbar" aria-label="PID 시점 비교 계산 진행률"><span id="cmpBar"></span></div>
+                    <p id="cmpProgressText" role="status" aria-live="polite"></p>
+                </div>
+                <p class="gv-card-f" id="cmpGuide">같은 호기를 <b>호기 수정일 시점 PID</b>(그 날짜까지 등록된 가장 최근 버전, 하위 PID 포함)와 <b>최신 PID</b>로 각각 계산해 수량 · 자재(PICK)가 달라졌는지 비교합니다.
+                    분석 화면에서 이미 계산한 시점의 결과는 재사용하고 없는 쪽만 계산합니다. 위 필터 범위에서 <b>비교 계산</b>을 누르세요.</p>
+            </div>
+            <div id="cmpBody" class="gv-hide" style="display:flex; flex-direction:column; gap:16px;">
+                <div class="gv-kpis" id="cmpKpis"></div>
+                <div class="gv-g2">
+                    <div class="gv-card">
+                        <div class="gv-card-h"><h3>시점별 BOM 일치</h3><span class="gv-note">현 BOM 수량과 같은 호기 수</span><span class="gv-sp"></span><span class="gv-hint">막대를 누르면 해당 호기</span></div>
+                        <div class="gv-card-b"><div id="cmpMatch" class="gv-chart gv-short"></div></div>
+                    </div>
+                    <div class="gv-card">
+                        <div class="gv-card-h"><h3>시점 전환</h3><span class="gv-note">수정일 시점 → 최신 PID 로 바꿨을 때 BOM 일치 여부 변화</span><span class="gv-sp"></span><span class="gv-hint">칸을 누르면 해당 호기</span></div>
+                        <div class="gv-card-b" id="cmpMatrix"></div>
+                    </div>
+                </div>
+                <div class="gv-card">
+                    <div class="gv-card-h"><h3>수정월별 결과 달라진 비율</h3><span class="gv-note">수정일이 오래될수록 이후 PID 변경의 영향을 많이 받는지</span></div>
+                    <div class="gv-card-b"><div id="cmpMonth" class="gv-chart gv-short"></div></div>
+                </div>
+                <div class="gv-card">
+                    <div class="gv-card-h">
+                        <h3>호기별 비교</h3><span class="gv-note" id="cmpNote"></span><span class="gv-sp"></span>
+                        <label class="gv-check"><input type="checkbox" id="cmpDiffOnly" checked> 결과 달라진 호기만</label>
+                        <button type="button" class="gv-btn" id="cmpCsv">CSV</button>
+                    </div>
+                    <div class="gv-tablewrap" style="max-height:560px;"><table class="gv-table"><thead><tr>
+                        <th>호기</th><th>기종</th><th>수정일</th><th class="gv-num">BOM</th><th>BOM 자재 (SPEC)</th>
+                        <th class="gv-num">수정일 시점</th><th>수정일 시점 자재</th><th class="gv-num">최신</th><th>최신 자재</th><th class="gv-num">변화</th><th>판정</th>
+                    </tr></thead><tbody id="cmpTbody"></tbody></table></div>
+                    <p class="gv-card-f">수량 색 = 현 BOM 과 일치(초록) / 불일치(빨강) · v = 그 시점에 실행된 블럭 PID 버전 · <b>붉은 자재</b> = BOM 에 없는 자재(시뮬이 고른 자재) · 자재 칩에 마우스를 올리면 자재명 · SPEC</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ═══════════ 선택한 호기 (드릴다운) ═══════════ -->
+        <section class="gv-card gv-sel gv-hide" id="gvSel" aria-label="선택한 호기" tabindex="-1">
+            <div class="gv-card-h">
+                <h3>선택한 호기 · <span class="gv-selk" id="gvSelTitle"></span></h3>
+                <span class="gv-note" id="gvSelNote"></span>
+                <span class="gv-sp"></span>
+                <button type="button" class="gv-btn" id="gvSelCsv">CSV</button>
+                <button type="button" class="gv-btn" id="gvSelClose" aria-label="선택 닫기">닫기</button>
+            </div>
+            <div class="gv-tablewrap"><table class="gv-table"><thead><tr>
+                <th>호기</th><th>브랜드</th><th>기종</th><th>수정일</th><th class="gv-num">시뮬</th><th>시뮬 자재 (SPEC · 중량)</th><th class="gv-num">BOM 수량</th><th>BOM 자재 (SPEC · 중량)</th><th class="gv-num" title="BOM − 시뮬">BOM 변경</th><th class="gv-num">총중량 시뮬 → BOM</th><th>시뮬 기준일</th><th>기계담당자</th>
+            </tr></thead><tbody id="gvSelBody"></tbody></table></div>
+        </section>
+    </div>
+</main>
+</div><!-- /#appContent -->
+
+<script src="/resources/dist/plugins/jszip/jszip.min.js"></script>
+<script src="/resources/javascript/analysis/analyzeOneBlockGraphy.js?v=20261208j"></script>
+</body>
+</html>
