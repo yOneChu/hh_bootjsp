@@ -98,7 +98,10 @@
         .ios-switch .knob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s; }
         .ios-switch input:checked ~ .knob { transform: translateX(19px); }
 
-        .gv-main { padding: 20px 24px 64px; display: flex; flex-direction: column; gap: 16px; max-width: 1720px; margin: 0 auto; }
+        /* 화면 너비에 꽉 차게 (가운데 고정 폭 없음) */
+        .gv-main { padding: 20px 24px 64px; display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: none; margin: 0; box-sizing: border-box; min-width: 0; }
+        @media (min-width: 1920px) { .gv-main { padding-left: 32px; padding-right: 32px; } }
+        @media (max-width: 760px)  { .gv-main { padding: 16px 12px 48px; } }
 
         /* ── 필터 ── */
         .gv-filter { background: var(--sheet); border: 1.5px solid var(--frame); border-radius: 10px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 12px 16px; }
@@ -156,6 +159,43 @@
         .gv-card-b { padding: 10px 12px 12px; }
         .gv-chart { height: 340px; }
         .gv-chart.gv-tall { height: 400px; }
+        .gv-table td.gv-sel-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .gv-table td.gv-sel-date .gv-modtag { margin-left: 6px; }
+        .gv-table td.gv-sel-owner { white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+        .gv-sel-muted { color: var(--ink-3); }
+        /* 추이 그래프 읽는 법 (범례 겸 켜고 끄기) */
+        .gv-tkey { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 10px 16px 2px; }
+        @media (max-width: 1100px) { .gv-tkey { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .gv-tkey-i { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 10px; text-align: left; cursor: pointer;
+                     border: 1px solid var(--rule-soft); border-radius: 8px; background: transparent; color: var(--ink); font: inherit;
+                     transition: background .15s, opacity .15s, border-color .15s; }
+        .gv-tkey-i:hover { background: var(--wash); border-color: var(--rule); }
+        .gv-tkey-i:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .gv-tkey-i[aria-pressed="false"] { opacity: .45; }
+        .gv-tkey-i[aria-pressed="false"] b { text-decoration: line-through; }
+        .gv-tkey-i > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        .gv-tkey-i b { font-size: 12.5px; font-weight: 700; }
+        .gv-tkey-i small { font-size: 11.5px; color: var(--ink-3); line-height: 1.35; }
+        .gv-tkey-sw { flex: none; width: 26px; height: 16px; position: relative; display: inline-block; }
+        .gv-sw-med::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 3px; border-radius: 2px; background: var(--violet); }
+        .gv-sw-med i { position: absolute; left: 8px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--sheet); border: 2px solid var(--violet); box-sizing: border-box; }
+        .gv-sw-mean::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; border-top: 2px dashed var(--ink-2); }
+        .gv-sw-iqr { background: color-mix(in srgb, var(--accent) 32%, transparent); border-radius: 3px; }
+        .gv-sw-p1090 { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 3px; }
+        /* 추이 툴팁 */
+        .gv-tt { min-width: 230px; font-size: 12px; line-height: 1.5; }
+        .gv-tt-h { display: flex; align-items: baseline; gap: 8px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--rule-soft); }
+        .gv-tt-h b { font-size: 14px; }
+        .gv-tt-h small { color: var(--ink-3); }
+        .gv-tt table { width: 100%; border-collapse: collapse; }
+        .gv-tt td { padding: 2px 0; white-space: nowrap; }
+        .gv-tt td:first-child { color: var(--ink-2); padding-right: 14px; }
+        .gv-tt td:nth-child(2) { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .gv-tt td:nth-child(3) { text-align: right; padding-left: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+        .gv-tt tr.gv-tt-sep td { padding-top: 5px; border-top: 1px dashed var(--rule-soft); }
+        .gv-tt i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+        .gv-tt .gv-flat { color: var(--ink-3); }
+        .gv-tt-f { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--rule-soft); color: var(--ink-3); font-size: 11px; }
         .gv-chart.gv-short { height: 280px; }
         .gv-card-f { font-size: 11.5px; color: var(--ink-3); padding: 8px 16px; border-top: 1px solid var(--rule-soft); line-height: 1.55; }
         .gv-card-f b { color: var(--ink-2); }
@@ -436,13 +476,32 @@
         <section class="gv-panel" id="p-trend" role="tabpanel" aria-labelledby="tab-trend" hidden>
             <div class="gv-card">
                 <div class="gv-card-h">
-                    <h3>수량 분위수 밴드</h3><span class="gv-note">진한 띠 = 25~75% · 옅은 띠 = 10~90% · 선 = 중앙값 · 점선 = 평균</span>
+                    <h3>수량 분위수 밴드</h3><span class="gv-note">BOM 수정일 기준으로 호기를 <b id="trGrainWord">월</b>별로 묶었습니다 · 점에 마우스를 올리면 그 기간 상세, 누르면 그 기간 호기</span>
                     <span class="gv-sp"></span>
                     <div class="gv-seg" role="group" aria-label="집계 단위" id="trGrain">
                         <button type="button" data-g="M" aria-pressed="true">월</button><button type="button" data-g="Q" aria-pressed="false">분기</button><button type="button" data-g="Y" aria-pressed="false">년</button>
                     </div>
                 </div>
-                <div class="gv-card-b"><div id="trBand" class="gv-chart gv-tall"></div></div>
+                <!-- 그래프 읽는 법 : 각 표시가 무엇인지 + 누르면 켜고 끔 (범례 대신) -->
+                <div class="gv-tkey" role="group" aria-label="그래프 표시 항목 (누르면 켜고 끔)">
+                    <button type="button" class="gv-tkey-i" data-k="med" aria-pressed="true">
+                        <span class="gv-tkey-sw gv-sw-med" aria-hidden="true"><i></i></span>
+                        <span><b>● 중앙값</b><small>그 기간 호기를 수량 순으로 세웠을 때 한가운데 호기의 수량</small></span>
+                    </button>
+                    <button type="button" class="gv-tkey-i" data-k="mean" aria-pressed="true">
+                        <span class="gv-tkey-sw gv-sw-mean" aria-hidden="true"></span>
+                        <span><b>평균</b><small>그 기간 호기당 평균 수량 · 큰 값 몇 대에 끌려 올라갈 수 있음</small></span>
+                    </button>
+                    <button type="button" class="gv-tkey-i" data-k="iqr" aria-pressed="true">
+                        <span class="gv-tkey-sw gv-sw-iqr" aria-hidden="true"></span>
+                        <span><b>진한 띠 · 25~75%</b><small>가운데 절반의 호기가 들어가는 수량 범위</small></span>
+                    </button>
+                    <button type="button" class="gv-tkey-i" data-k="p1090" aria-pressed="true">
+                        <span class="gv-tkey-sw gv-sw-p1090" aria-hidden="true"></span>
+                        <span><b>옅은 띠 · 10~90%</b><small>위 · 아래 끝 10% 씩을 뺀 대부분 호기의 범위</small></span>
+                    </button>
+                </div>
+                <div class="gv-card-b"><div id="trBand" class="gv-chart gv-tall" role="img" aria-label="기간별 호기당 수량 분위수 밴드 (중앙값 · 평균 · 25~75% · 10~90%)"></div></div>
                 <p class="gv-card-f">띠가 넓어지면 호기마다 수량이 제각각이라는 뜻(표준화 낮음), 중앙값이 꾸준히 오르면 설계 수량이 늘어나는 흐름입니다.</p>
             </div>
             <div class="gv-g3">
@@ -556,7 +615,7 @@
                         <span class="gv-sp"></span>
                         <label class="gv-note" for="wtRule">무게 추출 규칙</label>
                         <input type="text" id="wtRule" class="gv-input gv-wt-rule" spellcheck="false" autocomplete="off"
-                               placeholder="기본 : 12.5kg · W=12.5 · 중량:12.5" aria-describedby="wtRuleHelp"
+                               placeholder="기본 : kg 붙은 숫자만 (12.5kg)" aria-describedby="wtRuleHelp"
                                title="정규식. 첫 번째 괄호가 kg 숫자 — 예) WT\s*=\s*([\d.]+)">
                         <button type="button" class="gv-btn" id="wtApply">적용</button>
                         <button type="button" class="gv-btn" id="wtReset">기본 규칙</button>
@@ -565,7 +624,7 @@
                         <summary id="wtCover"></summary>
                         <div class="gv-tablewrap" style="max-height:260px;" id="wtMiss"></div>
                     </details>
-                    <p class="gv-wt-cover-ok" id="wtRuleHelp">SPEC 에 무게가 없으면 <b>SIZE</b> 에서 같은 규칙으로 찾습니다(<span class="gv-src-size">SIZE</span> 표시). 기본 규칙은 <b>숫자+kg</b>(12.5kg · 12.5 KG · 12.5㎏) 또는 <b>W / WT / WEIGHT / 중량 / 무게</b> 뒤 숫자를 kg 로 읽습니다. SPEC 형식이 다르면 정규식(첫 번째 괄호 = kg 숫자)을 넣고 적용하세요 — 분석 화면에도 같이 적용됩니다.</p>
+                    <p class="gv-wt-cover-ok" id="wtRuleHelp">SPEC 에 무게가 없으면 <b>SIZE</b> 에서 같은 규칙으로 찾습니다(<span class="gv-src-size">SIZE</span> 표시). 기본 규칙은 <b>kg 가 붙은 숫자만</b>(12.5kg · 12.5 KG · 12.5㎏) 무게로 읽습니다 — 'SS440, 10KG' 이면 10kg. SPEC 형식이 다르면 정규식(첫 번째 괄호 = kg 숫자)을 넣고 적용하세요 — 분석 화면에도 같이 적용됩니다.</p>
                     <div class="gv-kpis gv-kpis-flat" id="wtKpis"></div>
                     <div class="gv-g2" style="gap:0;">
                         <div class="gv-card-b"><div id="wtScatter" class="gv-chart"></div></div>
@@ -677,7 +736,7 @@
                 <button type="button" class="gv-btn" id="gvSelClose" aria-label="선택 닫기">닫기</button>
             </div>
             <div class="gv-tablewrap"><table class="gv-table"><thead><tr>
-                <th>호기</th><th>브랜드</th><th>기종</th><th>수정일</th><th class="gv-num">시뮬</th><th>시뮬 자재 (SPEC · 중량)</th><th class="gv-num">BOM 수량</th><th>BOM 자재 (SPEC · 중량)</th><th class="gv-num" title="BOM − 시뮬">BOM 변경</th><th class="gv-num">총중량 시뮬 → BOM</th><th>시뮬 기준일</th><th>기계담당자</th>
+                <th>호기</th><th>브랜드</th><th>기종</th><th title="BOM 수정일 · '수정' = 수량을 고친 자재가 있음">수정일</th><th>기계담당자</th><th class="gv-num">시뮬</th><th>시뮬 자재 (SPEC · 중량)</th><th class="gv-num">BOM 수량</th><th>BOM 자재 (SPEC · 중량)</th><th class="gv-num" title="BOM − 시뮬">BOM 변경</th><th class="gv-num">총중량 시뮬 → BOM</th><th>시뮬 기준일</th>
             </tr></thead><tbody id="gvSelBody"></tbody></table></div>
         </section>
     </div>
@@ -685,6 +744,6 @@
 </div><!-- /#appContent -->
 
 <script src="/resources/dist/plugins/jszip/jszip.min.js"></script>
-<script src="/resources/javascript/analysis/analyzeOneBlockGraphy.js?v=20261208j"></script>
+<script src="/resources/javascript/analysis/analyzeOneBlockGraphy.js?v=20261208p"></script>
 </body>
 </html>

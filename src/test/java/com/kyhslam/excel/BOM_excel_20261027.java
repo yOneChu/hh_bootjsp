@@ -70,14 +70,14 @@ public class BOM_excel_20261027 {
                 //String suju = findElvData(hogi.trim());
                 //row.createCell(1).setCellValue(suju);
 
-                PartInfoDTO dto = ProductCommonUtil.findProductInfoAsBlockNo(hogi, blockNo);
+                /*PartInfoDTO dto = ProductCommonUtil.findProductInfoAsBlockNo(hogi, blockNo);
 
                 row.createCell(3).setCellValue(dto.getUCheck());
                 row.createCell(4).setCellValue(dto.getPartNo());
                 row.createCell(5).setCellValue(dto.getPartName());
                 row.createCell(6).setCellValue(dto.getGlCode());
                 row.createCell(7).setCellValue(dto.getQty());
-                row.createCell(8).setCellValue(dto.getCmt());
+                row.createCell(8).setCellValue(dto.getCmt());*/
 
 
             }

@@ -225,7 +225,7 @@
                     const date = String(d.productModDate || '').slice(0, 10);
                     p = { key, productNo: d.productNo || '', version: d.productVersion || '', year: y,
                           brand: d.brand || '', atyp: d.gisong || '', aspscd: d.aspscd || '',
-                          date: date || (y + '-01-01'), ym: (date || (y + '-01')).slice(0, 7), modDate: /^d{4}-d{2}-d{2}$/.test(date) ? date : '',
+                          date: date || (y + '-01-01'), ym: (date || (y + '-01')).slice(0, 7), modDate: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '',
                           qty: 0, partMap: new Map(), owner: null };
                     map.set(key, p);
                 }
@@ -282,6 +282,8 @@
               rows.forEach((r) => { r.owner = (map && map[r.productNo]) || ''; });
               renderOutliers();
               renderTable();
+              if (ROWS.some((r) => r.simState && r.simState !== 'wait')) renderSimTable(ROWS.filter((r) => r.simState && r.simState !== 'wait'));
+              renderProj();
           });
     }
 
@@ -362,6 +364,7 @@
         renderOutliers();
         renderTable();
         renderSim();
+        renderProj();
     }
 
     function renderHeroAndKpis() {
@@ -440,29 +443,68 @@
     function renderTrend() {
         const g = groupBy(ROWS, GRAIN);
         const reg = regress(g.map((x) => x.avg));
-        const accent = css('--accent'), violet = css('--violet');
+        const accent = css('--accent'), violet = css('--violet'), unit = GRAIN_LABEL[GRAIN];
+        $id('obTrendGrainWord').textContent = unit;
+        /* 평균 점 라벨 : 점이 적으면(≤ 12) 모두, 많으면 최고 · 최저 · 마지막만 */
+        const iPeak = g.reduce((b, x, i) => x.avg > g[b].avg ? i : b, 0), iLow = g.reduce((b, x, i) => x.avg < g[b].avg ? i : b, 0), iLast = g.length - 1;
+        const tagOf = (i) => i === iPeak && g.length > 1 ? '최고 ' : i === iLow && g.length > 2 ? '최저 ' : i === iLast ? '최근 ' : '';
+        const showAll = g.length <= 12;
+        const avgData = g.map((x, i) => {
+            const key = i === iPeak || i === iLow || i === iLast;
+            return { y: round(x.avg),
+                     marker: key && g.length > 1 ? { radius: 6, fillColor: violet, lineColor: css('--sheet'), lineWidth: 2 } : undefined,
+                     dataLabels: { enabled: showAll || key, format: (showAll ? '' : tagOf(i)) + fmt(x.avg) } };
+        });
+        const dPct = (a, b) => { const v = pct(a, b); return v == null ? '' : '<span class="ob-' + (v > .5 ? 'up' : v < -.5 ? 'down' : 'flat') + '">' + signed(v) + '%</span>'; };
         draw('obTrend', {
-            xAxis: { categories: g.map((x) => x.k), crosshair: { color: css('--accent-tint') } },
+            chart: { spacing: [14, 6, 6, 6] },
+            xAxis: { categories: g.map((x) => x.k), crosshair: { color: css('--accent-tint') },
+                     title: { text: 'BOM 수정 ' + unit, style: { color: css('--ink-3'), fontSize: '11px', fontWeight: '600' } } },
             yAxis: [
-                { title: { text: '사용 호기 (대)' }, opposite: true, gridLineWidth: 0, allowDecimals: false },
-                { title: { text: '호기당 수량 (개)' }, min: 0, reversedStacks: false }   // 먼저 온 '최소'가 바닥에 쌓이도록
+                { title: { text: '사용 호기 (대) — 막대' }, opposite: true, gridLineWidth: 0, allowDecimals: false },
+                { title: { text: '호기당 수량 (개) — 선' }, min: 0, reversedStacks: false }   // 먼저 온 '최소'가 바닥에 쌓이도록
             ],
-            legend: { align: 'left', verticalAlign: 'top', y: -4 },
+            legend: { enabled: false },   // 위 '읽는 법' 버튼이 범례 역할
+            tooltip: {
+                shared: true, useHTML: true, padding: 10,
+                formatter: function () {
+                    const i = this.points && this.points.length ? this.points[0].point.index : -1;
+                    const x = g[i]; if (!x) return false;
+                    const p = i > 0 ? g[i - 1] : null;
+                    const rows = [
+                        ['<i style="background:' + violet + '"></i>호기당 평균 수량', fmt(x.avg) + ' 개', p ? dPct(x.avg, p.avg) : ''],
+                        ['<i style="background:' + Highcharts.color(accent).setOpacity(.45).get() + '"></i>사용 호기', fmt(x.n, 0) + ' 대', p ? dPct(x.n, p.n) : ''],
+                        ['<i style="background:' + Highcharts.color(violet).setOpacity(.25).get() + '"></i>최소 ~ 최대', fmt(x.min) + ' ~ ' + fmt(x.max) + ' 개', ''],
+                        ['<i style="background:transparent"></i>총 사용 수량', fmt(x.sum) + ' 개', '']
+                    ];
+                    if (g.length > 2) rows.push(['<i style="background:transparent"></i>추세선 값', fmt(reg.icpt + reg.slope * i) + ' 개', '']);
+                    return '<div class="ob-tt"><div class="ob-tt-h"><b>' + esc(x.k) + '</b><small>BOM 수정 ' + unit + ' · ' + fmt(x.n, 0) + '대 기준' +
+                        (tagOf(i) ? ' · ' + tagOf(i).trim() + (tagOf(i).trim() === '최근' ? '' : ' 평균') : '') + '</small></div>' +
+                        '<table>' + rows.map((r) => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>').join('') + '</table>' +
+                        '<div class="ob-tt-f">' + (p ? '% = 이전 ' + unit + '(' + esc(p.k) + ') 대비' : '첫 ' + unit + '이라 비교 대상 없음') + '</div></div>';
+                }
+            },
             series: [
                 { name: '사용 호기', type: 'column', yAxis: 0, data: g.map((x) => x.n), color: Highcharts.color(accent).setOpacity(.22).get(),
-                  borderRadius: 3, borderWidth: 0, tooltip: { valueSuffix: ' 대', valueDecimals: 0 } },
+                  states: { hover: { color: Highcharts.color(accent).setOpacity(.4).get() } }, borderRadius: 3, borderWidth: 0 },
                 /* 최소~최대 범위: highcharts-more(arearange) 가 로컬에 없어 누적 area 두 개로 표현 */
                 { name: '최소', type: 'area', yAxis: 1, stacking: 'normal', data: g.map((x) => x.min), color: 'transparent', fillOpacity: 0,
                   lineWidth: 0, marker: { enabled: false }, showInLegend: false, enableMouseTracking: false },
                 { name: '최소~최대', type: 'area', yAxis: 1, stacking: 'normal', color: violet, fillOpacity: .12, lineWidth: 0,
-                  marker: { enabled: false }, data: g.map((x) => ({ y: round(x.max - x.min), lo: round(x.min), hi: round(x.max) })),
-                  tooltip: { pointFormat: '<span style="color:{series.color}">●</span> 최소~최대: <b>{point.lo} ~ {point.hi} 개</b><br/>' } },
-                { name: '평균 수량', type: 'spline', yAxis: 1, data: g.map((x) => round(x.avg)), color: violet, lineWidth: 3,
-                  marker: { enabled: g.length < 20, radius: 4, fillColor: css('--sheet'), lineWidth: 2, lineColor: violet }, tooltip: { valueSuffix: ' 개' } },
+                  marker: { enabled: false }, data: g.map((x) => round(x.max - x.min)) },
+                { name: '평균 수량', type: 'spline', yAxis: 1, data: avgData, color: violet, lineWidth: 3,
+                  marker: { enabled: g.length < 40, radius: g.length < 20 ? 4 : 3, fillColor: css('--sheet'), lineWidth: 2, lineColor: violet, symbol: 'circle' },
+                  dataLabels: { y: -8, style: { color: css('--ink'), fontSize: '11px', fontWeight: '700', textOutline: '2px ' + css('--sheet') } } },
                 { name: '추세선', type: 'line', yAxis: 1, data: g.length > 2 ? g.map((_, i) => round(reg.icpt + reg.slope * i)) : [], color: css('--ink-3'),
                   dashStyle: 'ShortDash', lineWidth: 1.5, marker: { enabled: false }, enableMouseTracking: false }
             ]
         });
+        /* '읽는 법' 버튼 상태를 새로 그린 그래프에 반영 ('최소~최대' 를 끄면 바닥용 '최소' 도 같이 끔) */
+        document.querySelectorAll('.ob-tkey-i').forEach((b) => {
+            const on = b.getAttribute('aria-pressed') !== 'false', s = +b.dataset.s, ch = charts.obTrend;
+            if (!on && ch && ch.series[s]) { ch.series[s].setVisible(false, false); if (s === 2) ch.series[1].setVisible(false, false); }
+        });
+        if (charts.obTrend) charts.obTrend.redraw();
         const peak = g.reduce((a, b) => b.avg > a.avg ? b : a, g[0]);
         const busiest = g.reduce((a, b) => b.n > a.n ? b : a, g[0]);
         $id('obTrendFoot').innerHTML = [
@@ -683,22 +725,30 @@
     function simPartsCell(r) { return chipsCell(simPartList(r), '시뮬', (x) => !x.inBom); }
 
     /* ───── 총중량 : SPEC 에서 무게(kg)를 뽑아 Σ 수량 × 무게 ─────
-       SPEC 에서 먼저 찾고 없으면 SIZE 에서 같은 규칙으로 찾는다. 기본 규칙 : '12.5kg' · '12.5 KG' · '12.5㎏' / 'W=12.5'(W 단독은 폭이라 제외) · 'WT:12.5' · 'WEIGHT 12.5' · '중량=12.5' · '무게:12.5' (kg 로 봄)
+       SPEC 에서 먼저 찾고 없으면 SIZE 에서 같은 규칙으로 찾는다. 기본 규칙 : kg 가 붙은 숫자만 — '12.5kg' · '12.5 KG' · '12.5㎏' · 'SS440, 10KG' → 10
        시각화분석 화면에서 정규식(첫 번째 괄호 = kg 숫자)을 지정하면 localStorage 'oneBlock.weightRule' 로 공유 */
     const WEIGHT_KEY = 'oneBlock.weightRule';
+    /* 잡힌 숫자 문자열 → kg. '1,200' 처럼 올바른 천 단위 쉼표만 지우고, '400,10.0' 처럼 쉼표로 붙은 값은 마지막 쉼표 뒤(10.0)만 쓴다 */
+    function kgNum(raw) {
+        let t = String(raw).trim();
+        if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+        else if (t.indexOf(',') >= 0) t = t.slice(t.lastIndexOf(',') + 1).trim();
+        return t !== '' && isFinite(+t) ? +t : null;
+    }
     function parseWeight(spec) {
         if (!spec) return null;
-        const s = String(spec).replace(/,/g, '');
+        const s = String(spec);
         const custom = localStorage.getItem(WEIGHT_KEY);
         if (custom) {
-            try { const m = s.match(new RegExp(custom, 'i')); return m && m[1] != null && isFinite(+m[1]) ? +m[1] : null; }
+            /* 사용자 규칙도 SPEC 원문 그대로 찾는다 (쉼표를 먼저 지우면 'SS400,10.0KG' → 'SS40010.0KG' → 40010 이 됨). 찾은 값의 천 단위 쉼표만 지운다 */
+            try { const m = s.match(new RegExp(custom, 'i')); const v = m && m[1] != null ? kgNum(m[1]) : null; return v; }
             catch (e) { /* 잘못된 규칙이면 기본 규칙 */ }
         }
-        let m = s.match(/(\d+(?:\.\d+)?)\s*(?:kgs?|kgf|㎏)(?![a-z])/i);
-        if (m) return +m[1];
-        /* W 는 폭(width)과 헷갈리므로 'W=' · 'W:' 일 때만 무게로 본다 */
-        m = s.match(/(?:중량|무게|WEIGHT|WT)\s*[:=]?\s*(\d+(?:\.\d+)?)|(?:^|[^A-Z])W\s*[:=]\s*(\d+(?:\.\d+)?)/i);
-        return m ? +(m[1] || m[2]) : null;
+        /* kg 가 붙은 숫자만 무게로 본다. 쉼표를 지우지 않으므로 'SS440, 10KG' → 10 (재질코드 SS440 과 붙지 않음)
+           숫자는 영문·숫자·점 바로 뒤에서 시작하지 않아야 한다 (SS440KG 같은 재질코드 일부 제외) · '1,200KG' 처럼 천 단위 쉼표는 허용 */
+        const m = s.match(/(?<![A-Za-z0-9.])(\d{1,3}(?:,\d{3})+(?!\d)|\d+)(\.\d+)?\s*(?:kgs?|kgf|㎏)(?![a-z])/i);
+        /* 소수점이 0 이면 버리고(10.0kg → 10), 아니면 그대로(10.4kg → 10.4) — 숫자로 바꾸면 자연히 그렇게 된다 */
+        return m ? +(m[1].replace(/,/g, '') + (m[2] || '')) : null;
     }
     /* 단위중량 : SPEC 에서 먼저 찾고, 없으면 SIZE(PART_SIZE) 에서 찾는다 → { kg, src: 'SPEC' | 'SIZE' | '' } */
     function partWeight(spec, size) {
@@ -859,6 +909,7 @@
             simRaf = 0;
             renderTable();
             renderSim();
+            renderProj();
         });
     }
 
@@ -948,10 +999,21 @@
     function simSortVal(r, k) {
         if (k === 'simDiffAbs') return r.simDiff == null ? -1 : Math.abs(r.simDiff);
         if (k === 'simState') return SIM_ORDER[r.simState];
+        if (k === 'modDate') return r.modDate || '';
+        if (k === 'owner') return r.owner || '\uFFFF';           // 담당자 없는 호기는 맨 뒤
         const v = r[k];
         return v == null ? '' : v;
     }
 
+    /* 7-2 수정일 · 기계담당자 셀 */
+    function simDateHtml(r) {
+        if (!r.modDate) return '<span class="ob-sim-muted" title="BOM 수정일 없음 (조회 년도 1월 1일로 집계)">-</span>';
+        return '<span class="ob-num-t">' + esc(r.modDate) + '</span>' + (r.mod ? '<span class="ob-modtag" title="BOM 수량을 고친 자재가 있음">수정</span>' : '');
+    }
+    function simOwnerHtml(r) {
+        if (r.owner == null) return '<span class="ob-sim-muted" title="기계담당자 조회 중">조회 중…</span>';
+        return r.owner ? '<span title="' + esc(r.owner) + '">' + esc(r.owner) + '</span>' : '<span class="ob-sim-muted">-</span>';
+    }
     function renderSimTable(done) {
         const diffOnly = $id('obSimDiffOnly').checked;
         const { key: sk, dir } = SIM.sort;
@@ -973,10 +1035,11 @@
             const open = SIM.open === r.key;
             return '<tr class="ob-sim-row' + (open ? ' ob-open' : '') + '" data-key="' + esc(r.key) + '" tabindex="0" aria-expanded="' + open + '">' +
                 '<td class="ob-mono"><b>' + esc(r.productNo) + '</b></td><td>' + esc(r.atyp || '-') + '</td>' +
+                '<td class="ob-sim-date">' + simDateHtml(r) + '</td><td class="ob-sim-owner">' + simOwnerHtml(r) + '</td>' +
                 '<td class="ob-num">' + (r.simQty == null ? '-' : fmt(r.simQty, 3)) + '</td><td class="ob-num"><b>' + fmt(r.qty, 3) + '</b></td>' +
                 '<td class="ob-num">' + diffHtml(r.bomDev) + '</td><td class="ob-spart-cell">' + simPartsCell(r) + '</td><td class="ob-spart-cell">' + bomPartsCell(r) + '</td>' + weightCells(r) + '<td>' + stateHtml(r) + '</td></tr>' +
-                (open ? '<tr class="ob-sim-parts"><td colspan="10">' + simPartsHtml(r) + '</td></tr>' : '');
-        }).join('') : '<tr><td colspan="10" style="text-align:center; padding:28px; color:var(--ink-3);">' +
+                (open ? '<tr class="ob-sim-parts"><td colspan="12">' + simPartsHtml(r) + '</td></tr>' : '');
+        }).join('') : '<tr><td colspan="12" style="text-align:center; padding:28px; color:var(--ink-3);">' +
             (diffOnly ? '불일치 · 오류 호기가 없습니다 — 계산한 호기가 모두 일치합니다' : '계산한 호기가 없습니다') + '</td></tr>';
     }
 
@@ -1100,20 +1163,23 @@
             ['오류·경고', '시뮬 계산 오류 · PICK 경고']
         ];
 
+        /* 수정일 : 실제 BOM 수정일만 (없으면 빈칸) · 담당자 : 조회 전이면 '조회 중' */
+        const modDateTxt = (r) => r.modDate || '';
+        const ownerTxt = (r) => r.owner == null ? '조회 중' : r.owner;
         /* 2. 호기별 결과 */
-        const hoHead = ['호기', '버전', '브랜드', '기종', 'BOM 수정일', '수정 여부', 'PID 기준일', '결과', '시뮬 수량', '현 BOM 수량', 'BOM 변경(BOM-시뮬)',
+        const hoHead = ['호기', '버전', '브랜드', '기종', 'BOM 수정일', '수정 여부', '기계담당자', 'PID 기준일', '결과', '시뮬 수량', '현 BOM 수량', 'BOM 변경(BOM-시뮬)',
             '시뮬 자재 (×수량)', 'BOM 자재 (×수량)', '시뮬 총중량(kg)', 'BOM 총중량(kg)', '총중량 변경(kg)', '총중량 변경(%)', '무게 미확인 자재',
-            '기종 평균 수량', '기종 호기수', '기종 내 편차(σ)', '구분', '기계담당자', '오류', '경고'];
+            '기종 평균 수량', '기종 호기수', '기종 내 편차(σ)', '구분', '오류', '경고'];
         const ho = done.map((r) => {
             const w = r.simParts ? rowWeights(r) : null, sw = w && w.sim ? w.sim.w : null;
-            return [r.productNo, r.version, r.brand, r.atyp, r.date, r.mod ? 'Y' : '', asOfTxt(r), SIM_LABEL[r.simState] || '', num(r.simQty), num(r.qty), num(r.bomDev),
+            return [r.productNo, r.version, r.brand, r.atyp, modDateTxt(r), r.mod ? 'Y' : '', ownerTxt(r), asOfTxt(r), SIM_LABEL[r.simState] || '', num(r.simQty), num(r.qty), num(r.bomDev),
                 pList(simPartList(r)), pList(bomPartList(r)), sw == null ? '' : sw, w ? w.bom.w : '', sw == null ? '' : round(w.bom.w - sw),
                 sw ? round((w.bom.w - sw) / sw * 100) : '', w ? w.miss.join(', ') : '',
-                num(r.grpAvg), r.grpN, r.zNa ? '' : num(r.z), r.zNa ? '표본 부족' : r.z >= 2 ? '과다' : r.z <= -2 ? '과소' : '정상', r.owner || '', r.simErr || '', r.simWarn || ''];
+                num(r.grpAvg), r.grpN, r.zNa ? '' : num(r.z), r.zNa ? '표본 부족' : r.z >= 2 ? '과다' : r.z <= -2 ? '과소' : '정상', r.simErr || '', r.simWarn || ''];
         });
 
         /* 3. 자재별 상세 (호기 × 자재) + 5. 자재별 합계 */
-        const dtHead = ['호기', '버전', '기종', '결과', 'PID 기준일', '자재번호', '자재명', 'SPEC', 'SIZE', '단위중량(kg)', '중량 출처', '구분', '수량 수정',
+        const dtHead = ['호기', '버전', '기종', 'BOM 수정일', '기계담당자', '결과', 'PID 기준일', '자재번호', '자재명', 'SPEC', 'SIZE', '단위중량(kg)', '중량 출처', '구분', '수량 수정',
             '시뮬 수량', 'BOM 수량', 'BOM 변경(BOM-시뮬)', '시뮬 중량(kg)', 'BOM 중량(kg)', '중량 변경(kg)'];
         const dt = [], agg = new Map();
         done.forEach((r) => {
@@ -1126,7 +1192,7 @@
                 const spec = (b && b.spec) || (inf && inf.spec) || '', size = (b && b.size) || (inf && inf.size) || '', name = (b && b.name) || (inf && inf.name) || '';
                 const pw = partWeight(spec, size), kg = pw.kg;
                 const kind = sq == null ? '시뮬 없음' : bq !== 0 && sq !== 0 ? '공통' : sq !== 0 ? '시뮬에만' : 'BOM 에만';
-                dt.push([r.productNo, r.version, r.atyp, SIM_LABEL[r.simState] || '', asOfTxt(r), pn, name, spec, size, kg == null ? '' : kg, pw.src || '추출 못함', kind, b && b.mod ? 'Y' : '',
+                dt.push([r.productNo, r.version, r.atyp, modDateTxt(r), ownerTxt(r), SIM_LABEL[r.simState] || '', asOfTxt(r), pn, name, spec, size, kg == null ? '' : kg, pw.src || '추출 못함', kind, b && b.mod ? 'Y' : '',
                     sq == null ? '' : sq, bq, sq == null ? '' : round(bq - sq),
                     kg == null || sq == null ? '' : round(kg * sq), kg == null ? '' : round(kg * bq), kg == null || sq == null ? '' : round(kg * (bq - sq))]);
                 if (sq == null) return;
@@ -1146,26 +1212,26 @@
                 a.sN, round(a.sQ), a.kg == null ? '' : round(a.kg * a.sQ), a.bN, round(a.bQ), a.kg == null ? '' : round(a.kg * a.bQ), round(a.bQ - a.sQ), a.dW == null ? '' : a.dW]);
 
         /* 4. 중량 변경 순위 (전부) */
-        const rkHead = ['순위', '호기', '버전', '기종', '브랜드', 'BOM 수정일', '수정 여부', 'PID 기준일', '시뮬 총중량(kg)', 'BOM 총중량(kg)', '중량 변경(kg)', '변경(%)', '방향',
+        const rkHead = ['순위', '호기', '버전', '기종', '브랜드', 'BOM 수정일', '수정 여부', '기계담당자', 'PID 기준일', '시뮬 총중량(kg)', 'BOM 총중량(kg)', '중량 변경(kg)', '변경(%)', '방향',
             '원인 자재 1', '원인 자재 2', '원인 자재 3'];
         const rk = full.filter((x) => Math.abs(x.d) > EPS).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).map((x, i) => {
             const drv = weightDrivers(x.r).slice(0, 3).map((d) => d.pn + ' : 시뮬 ' + d.sq + ' → BOM ' + d.bq + ' (' + signed(d.dq, 3) + ') × ' + d.kg + 'kg = ' + signed(d.dw, 3) + 'kg');
-            return [i + 1, x.r.productNo, x.r.version, x.r.atyp, x.r.brand, x.r.date, x.r.mod ? 'Y' : '', asOfTxt(x.r), x.sim, x.bom, x.d, x.sim ? round(x.d / x.sim * 100) : '',
+            return [i + 1, x.r.productNo, x.r.version, x.r.atyp, x.r.brand, modDateTxt(x.r), x.r.mod ? 'Y' : '', ownerTxt(x.r), asOfTxt(x.r), x.sim, x.bom, x.d, x.sim ? round(x.d / x.sim * 100) : '',
                 x.d > 0 ? 'BOM 이 무거움' : 'BOM 이 가벼움', drv[0] || '', drv[1] || '', drv[2] || ''];
         });
 
         /* 6. 오류 · 경고 */
-        const erHead = ['호기', '버전', '기종', '결과', 'PID 기준일', '오류', '경고'];
-        const er = done.filter((r) => r.simErr || r.simWarn).map((r) => [r.productNo, r.version, r.atyp, SIM_LABEL[r.simState] || '', asOfTxt(r), r.simErr || '', r.simWarn || '']);
+        const erHead = ['호기', '버전', '기종', 'BOM 수정일', '기계담당자', '결과', 'PID 기준일', '오류', '경고'];
+        const er = done.filter((r) => r.simErr || r.simWarn).map((r) => [r.productNo, r.version, r.atyp, modDateTxt(r), ownerTxt(r), SIM_LABEL[r.simState] || '', asOfTxt(r), r.simErr || '', r.simWarn || '']);
 
         return [
             { name: '요약', rows: summary, widths: [30, 70] },
             { name: '호기별 결과', head: hoHead, rows: ho, filter: true,
-              widths: [14, 7, 10, 12, 11, 8, 11, 8, 10, 11, 12, 34, 34, 13, 13, 13, 12, 22, 12, 10, 12, 9, 12, 40, 40] },
-            { name: '자재별 상세', head: dtHead, rows: dt, filter: true, widths: [14, 7, 12, 8, 11, 16, 24, 30, 20, 12, 10, 10, 9, 10, 10, 13, 12, 12, 12] },
-            { name: '중량 변경 순위', head: rkHead, rows: rk, filter: true, widths: [6, 14, 7, 12, 10, 11, 8, 11, 13, 13, 12, 9, 13, 52, 52, 52] },
+              widths: [14, 7, 10, 12, 11, 8, 12, 11, 8, 10, 11, 12, 34, 34, 13, 13, 13, 12, 22, 12, 10, 12, 9, 40, 40] },
+            { name: '자재별 상세', head: dtHead, rows: dt, filter: true, widths: [14, 7, 12, 11, 12, 8, 11, 16, 24, 30, 20, 12, 10, 10, 9, 10, 10, 13, 12, 12, 12] },
+            { name: '중량 변경 순위', head: rkHead, rows: rk, filter: true, widths: [6, 14, 7, 12, 10, 11, 8, 12, 11, 13, 13, 12, 9, 13, 52, 52, 52] },
             { name: '자재별 합계', head: agHead, rows: ag, filter: true, widths: [16, 24, 30, 20, 12, 10, 10, 12, 12, 12, 14, 12, 12, 14, 13, 12] },
-            { name: '오류·경고', head: erHead, rows: er, filter: true, widths: [14, 7, 12, 8, 11, 70, 70] }
+            { name: '오류·경고', head: erHead, rows: er, filter: true, widths: [14, 7, 12, 11, 12, 8, 11, 70, 70] }
         ];
     }
     function simExportName(ext) {
@@ -1275,6 +1341,199 @@
         finally { btn.disabled = false; }
     });
 
+    /* ═════════════ 8. 프로젝트별 결과 ═════════════
+       프로젝트번호 = 현장(호기)번호에서 'L' 앞까지 (예 209718L02 → 209718). 'L' 이 없으면 앞 6자리.
+       같은 프로젝트의 호기는 수량 · 시뮬 결과 · BOM 자재가 같다는 전제 → 대표 호기 1대의 결과로 프로젝트를 표시하고,
+       호기끼리 BOM 수량 · 자재(또는 시뮬 결과)가 다르면 '호기간 차이' 로 알려 준다. 7번에서 계산이 끝날 때마다 다시 그린다. */
+    const PJ = { view: 'done', open: null, sort: { key: 'issue', dir: -1 } };
+    const PJ_LIMIT = 300;
+    function projectOf(no) {
+        const s = String(no || '').trim();
+        const i = s.toUpperCase().indexOf('L');
+        return i > 0 ? s.slice(0, i) : s.slice(0, 6);
+    }
+    const bomSig = (r) => fmt(r.qty, 3) + '|' + bomPartList(r).map((x) => x.pn + '×' + x.qty).sort().join(',');
+    const simSig = (r) => (r.simQty == null ? '-' : fmt(r.simQty, 3)) + '|' + simPartList(r).map((x) => x.pn + '×' + x.qty).sort().join(',');
+    const isDone = (r) => r.simState === 'ok' || r.simState === 'diff' || r.simState === 'err';
+    function projectGroups() {
+        const map = new Map();
+        ROWS.forEach((r) => { const k = projectOf(r.productNo); if (!map.has(k)) map.set(k, []); map.get(k).push(r); });
+        return Array.from(map.entries()).map(([k, rows]) => {
+            rows = rows.slice().sort((a, b) => (a.productNo < b.productNo ? -1 : a.productNo > b.productNo ? 1 : 0));
+            const done = rows.filter(isDone);
+            /* 대표 호기 : 계산 끝난 호기(일치 · 불일치 우선) → 계산 중 → 첫 호기 */
+            const rep = done.find((r) => r.simState !== 'err') || done[0] || rows.find((r) => r.simState === 'wait') || rows[0];
+            const bomSet = new Set(rows.map(bomSig)), simSet = new Set(done.filter((r) => r.simState !== 'err').map(simSig));
+            const st = { ok: 0, diff: 0, err: 0 };
+            done.forEach((r) => { st[r.simState]++; });
+            const modDates = rows.map((r) => r.modDate).filter(Boolean).sort();
+            const owners = Array.from(new Set(rows.map((r) => r.owner).filter(Boolean)));
+            const qtys = rows.map((r) => r.qty);
+            const g = { key: k, rows, n: rows.length, done, rep, st, bomVar: bomSet.size > 1, simVar: simSet.size > 1,
+                        atyp: Array.from(new Set(rows.map((r) => r.atyp).filter(Boolean))).join(', '),
+                        modDate: modDates.length ? modDates[modDates.length - 1] : '', modFirst: modDates[0] || '',
+                        owners, ownerLoading: rows.some((r) => r.owner == null), mod: rows.some((r) => r.mod),
+                        qMin: Math.min.apply(null, qtys), qMax: Math.max.apply(null, qtys),
+                        waiting: rows.some((r) => r.simState === 'wait') };
+            /* 프로젝트 결과 : 계산한 호기가 모두 같은 판정이면 그 판정, 섞이면 '혼재' */
+            const kinds = ['err', 'diff', 'ok'].filter((s) => st[s]);
+            g.state = !done.length ? (g.waiting ? 'wait' : '') : kinds.length === 1 ? kinds[0] : 'mix';
+            g.issue = (g.state === 'err' ? 4 : g.state === 'mix' ? 3.5 : g.state === 'diff' ? 3 : 0) + (g.bomVar || g.simVar ? 2 : 0);
+            return g;
+        });
+    }
+    const PJ_STATE = { ok: ['ob-st-ok', '일치'], diff: ['ob-st-diff', '불일치'], err: ['ob-st-err', '오류'], mix: ['ob-st-diff', '혼재'], wait: ['ob-st-wait', '계산 중'] };
+    function pjStateHtml(g) {
+        if (!g.state) return '<span class="ob-pj-muted">미계산</span>';
+        const s = PJ_STATE[g.state];
+        const cnt = g.done.length ? '<small class="ob-pj-cnt">' + fmt(g.done.length, 0) + '/' + fmt(g.n, 0) + '대 계산</small>' : '';
+        const tip = g.state === 'mix' ? '일치 ' + g.st.ok + ' · 불일치 ' + g.st.diff + ' · 오류 ' + g.st.err : '';
+        return '<span class="ob-st ' + s[0] + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + s[1] + '</span>' + cnt;
+    }
+    function pjVarHtml(g) {
+        const t = [];
+        if (g.bomVar) t.push('BOM');
+        if (g.simVar) t.push('시뮬');
+        if (!t.length) return g.n > 1 ? '<span class="ob-pj-same" title="이 프로젝트 호기의 BOM 수량 · 자재가 모두 같음">동일</span>' : '<span class="ob-pj-muted">1대</span>';
+        return '<span class="ob-pj-var" title="같은 프로젝트인데 호기마다 ' + t.join(' · ') + ' 가 다릅니다 — 행을 눌러 확인">호기간 차이 · ' + t.join(' · ') + '</span>';
+    }
+    function pjHogiHtml(g) {
+        const sfx = (r) => { const s = r.productNo.slice(g.key.length); return s || r.productNo; };
+        const show = g.rows.slice(0, 6).map((r) => '<span class="ob-pj-h' + (isDone(r) ? ' ob-pj-h-done' : '') + '" title="' + esc(r.productNo + (isDone(r) ? ' · ' + SIM_LABEL[r.simState] : ' · 미계산')) + '">' + esc(sfx(r)) + '</span>').join('');
+        return show + (g.n > 6 ? '<span class="ob-pj-h ob-pj-more" title="' + esc(g.rows.slice(6).map((r) => r.productNo).join('\n')) + '">+' + (g.n - 6) + '</span>' : '');
+    }
+    function pjSortVal(g, k) {
+        if (k === 'issue') return g.issue;
+        if (k === 'simQty') return g.rep.simQty == null ? -1 : g.rep.simQty;
+        if (k === 'qty') return g.rep.qty;
+        if (k === 'bomDev') return g.rep.bomDev == null ? -1e9 : g.rep.bomDev;
+        if (k === 'owner') return g.owners.join(', ') || '￿';
+        const v = g[k];
+        return v == null ? '' : v;
+    }
+    function renderProj() {
+        const card = $id('obProjCard');
+        if (!card) return;
+        const groups = projectGroups();
+        const doneG = groups.filter((g) => g.done.length);
+        const anyDone = doneG.length > 0;
+        $id('obProjEmpty').classList.toggle('ob-hide', anyDone);
+        $id('obProjResult').classList.toggle('ob-hide', !anyDone);
+        $id('obProjEmptyCnt').textContent = fmt(ROWS.length, 0) + '대 → 프로젝트 ' + fmt(groups.length, 0) + '개';
+        if (!anyDone) return;
+
+        const c = { ok: 0, diff: 0, err: 0, mix: 0 };
+        doneG.forEach((g) => { c[g.state] = (c[g.state] || 0) + 1; });
+        const varN = doneG.filter((g) => g.bomVar || g.simVar).length;
+        const cover = doneG.reduce((s, g) => s + g.n, 0);
+        const kp = [
+            ['계산된 프로젝트', fmt(doneG.length, 0), '개', '전체 ' + fmt(groups.length, 0) + '개 중 · 호기 ' + fmt(cover, 0) + '대 포함', ''],
+            ['일치', fmt(c.ok, 0), '개', '계산 호기가 모두 BOM = 시뮬', c.ok ? 'ob-up' : ''],
+            ['불일치 · 혼재', fmt(c.diff + c.mix, 0), '개', '불일치 ' + c.diff + ' · 혼재 ' + c.mix, c.diff + c.mix ? 'ob-down' : ''],
+            ['오류', fmt(c.err, 0), '개', '계산 실패 또는 일부 PICK 오류', ''],
+            ['호기간 차이', fmt(varN, 0), '개', '같은 프로젝트인데 BOM 또는 시뮬이 다름', varN ? 'ob-down' : '']
+        ];
+        $id('obProjKpis').innerHTML = kp.map((k) => '<div><p>' + k[0] + '</p><p class="ob-sk-v ' + k[4] + '">' + k[1] + '<small>' + k[2] + '</small></p><p class="ob-sk-s">' + esc(k[3]) + '</p></div>').join('');
+
+        let rows = PJ.view === 'all' ? groups : PJ.view === 'issue' ? doneG.filter((g) => g.issue > 0) : doneG;
+        const { key: sk, dir } = PJ.sort;
+        rows = rows.slice().sort((a, b) => {
+            const x = pjSortVal(a, sk), y = pjSortVal(b, sk);
+            return ((x < y ? -1 : x > y ? 1 : 0) * dir) || (a.key < b.key ? -1 : 1);
+        });
+        document.querySelectorAll('.ob-pj-table th[data-pk]').forEach((th) => {
+            const on = th.getAttribute('data-pk') === sk;
+            th.setAttribute('aria-sort', on ? (dir > 0 ? 'ascending' : 'descending') : 'none');
+        });
+        $id('obProjNote').textContent = fmt(rows.length, 0) + '개 프로젝트' + (rows.length > PJ_LIMIT ? ' · 상위 ' + PJ_LIMIT + '행' : '');
+        $id('obProjBody').innerHTML = rows.length ? rows.slice(0, PJ_LIMIT).map((g) => {
+            const r = g.rep, open = PJ.open === g.key, done = g.done.length > 0;
+            const qty = g.qMin === g.qMax ? '<b>' + fmt(r.qty, 3) + '</b>'
+                : '<b class="ob-pj-warn" title="호기마다 BOM 수량이 다름">' + fmt(g.qMin, 3) + ' ~ ' + fmt(g.qMax, 3) + '</b>';
+            const owner = g.owners.length ? '<span title="' + esc(g.owners.join('\n')) + '">' + esc(g.owners[0]) + (g.owners.length > 1 ? ' 외 ' + (g.owners.length - 1) : '') + '</span>'
+                : (g.ownerLoading ? '<span class="ob-pj-muted">조회 중…</span>' : '<span class="ob-pj-muted">-</span>');
+            const date = g.modDate ? '<span class="ob-num-t"' + (g.modFirst !== g.modDate ? ' title="' + esc('호기 수정일 ' + g.modFirst + ' ~ ' + g.modDate) + '"' : '') + '>' + esc(g.modDate) + '</span>' +
+                (g.mod ? '<span class="ob-modtag" title="수량을 고친 자재가 있는 호기가 있음">수정</span>' : '') : '<span class="ob-pj-muted">-</span>';
+            return '<tr class="ob-pj-row' + (open ? ' ob-open' : '') + '" data-pk="' + esc(g.key) + '" tabindex="0" aria-expanded="' + open + '">' +
+                '<td class="ob-mono"><b>' + esc(g.key) + '</b></td>' +
+                '<td class="ob-num">' + fmt(g.n, 0) + '</td><td class="ob-pj-hogi">' + pjHogiHtml(g) + '</td>' +
+                '<td>' + esc(g.atyp || '-') + '</td><td class="ob-pj-date">' + date + '</td><td class="ob-pj-owner">' + owner + '</td>' +
+                '<td class="ob-num">' + (done && r.simQty != null ? '<b>' + fmt(r.simQty, 3) + '</b>' : '<span class="ob-pj-muted">-</span>') + '</td>' +
+                '<td class="ob-num">' + qty + '</td>' +
+                '<td class="ob-num">' + (done ? diffHtml(r.bomDev) : '') + '</td>' +
+                '<td class="ob-spart-cell">' + (done ? simPartsCell(r) : '<span class="ob-pj-muted">-</span>') + '</td><td class="ob-spart-cell">' + bomPartsCell(r) + '</td>' +
+                (done ? weightCells(r) : '<td class="ob-num ob-wt"><span class="ob-pj-muted">-</span></td><td></td>') +
+                '<td class="ob-pj-res">' + pjStateHtml(g) + '</td><td>' + pjVarHtml(g) + '</td></tr>' +
+                (open ? '<tr class="ob-sim-parts"><td colspan="15">' + pjDetailHtml(g) + '</td></tr>' : '');
+        }).join('') : '<tr><td colspan="15" style="text-align:center; padding:28px; color:var(--ink-3);">' +
+            (PJ.view === 'issue' ? '문제 있는 프로젝트가 없습니다 — 계산한 프로젝트가 모두 일치하고 호기끼리도 같습니다' : '표시할 프로젝트가 없습니다') + '</td></tr>';
+    }
+    /* 펼침 : 프로젝트에 속한 호기 하나하나 (대표 호기와 BOM / 시뮬이 다르면 표시) */
+    function pjDetailHtml(g) {
+        const repB = bomSig(g.rep), repDone = isDone(g.rep) && g.rep.simState !== 'err', repS = repDone ? simSig(g.rep) : null;
+        let html = '<p style="margin:2px 0 6px; font-size:11.5px; color:var(--ink-3);">대표 호기 <b style="color:var(--ink-2);">' + esc(g.rep.productNo) + '</b> 의 결과로 프로젝트를 표시합니다' +
+            (g.bomVar || g.simVar ? ' · <b style="color:var(--danger);">붉은 칸</b> = 대표 호기와 다름' : ' · 모든 호기의 BOM 이 같습니다') + '</p>';
+        html += '<table><thead><tr><th>호기</th><th>수정일</th><th>기계담당자</th><th class="ob-num">시뮬</th><th class="ob-num">현 BOM</th><th class="ob-num">BOM 변경</th><th>BOM 자재 (×수량)</th><th>결과</th></tr></thead><tbody>';
+        g.rows.forEach((r) => {
+            const bDiff = bomSig(r) !== repB, sDiff = repS != null && isDone(r) && r.simState !== 'err' && simSig(r) !== repS;
+            const bad = ' style="color:var(--danger); font-weight:700;"';
+            html += '<tr><td class="ob-pc ob-mono">' + esc(r.productNo) + (r === g.rep ? ' <span class="ob-pj-rep">대표</span>' : '') + '</td>' +
+                '<td class="ob-pc">' + esc(r.modDate || '-') + (r.mod ? '<span class="ob-modtag">수정</span>' : '') + '</td>' +
+                '<td class="ob-pc">' + esc(r.owner == null ? '조회 중…' : (r.owner || '-')) + '</td>' +
+                '<td class="ob-pc ob-num"' + (sDiff ? bad : '') + '>' + (isDone(r) && r.simQty != null ? fmt(r.simQty, 3) : '-') + '</td>' +
+                '<td class="ob-pc ob-num"' + (bDiff ? bad : '') + '><b>' + fmt(r.qty, 3) + '</b></td>' +
+                '<td class="ob-pc ob-num">' + (isDone(r) ? diffHtml(r.bomDev) : '') + '</td>' +
+                '<td class="ob-pc"' + (bDiff ? bad : '') + '>' + esc(bomPartList(r).map((x) => x.pn + ' ×' + fmt(x.qty, 3)).join(', ') || '-') + '</td>' +
+                '<td class="ob-pc">' + (isDone(r) || r.simState === 'wait' ? stateHtml(r) : '<span class="ob-pj-muted">미계산 (대표 결과 적용)</span>') + '</td></tr>';
+        });
+        return html + '</tbody></table>';
+    }
+    /* CSV : 프로젝트 1행 + 호기 목록 */
+    function projCsv() {
+        const groups = projectGroups().filter((g) => PJ.view === 'all' || g.done.length).sort((a, b) => (a.key < b.key ? -1 : 1));
+        const cell = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const head = ['프로젝트', '호기 수', '호기', '기종', '최근 수정일', '수정 여부', '기계담당자', '대표 호기', '시뮬 수량', '현 BOM 수량', 'BOM 변경(BOM-시뮬)',
+            '시뮬 자재 (×수량)', 'BOM 자재 (×수량)', '시뮬 총중량(kg)', 'BOM 총중량(kg)', '총중량 변경(kg)', '결과', '계산 호기', '일치', '불일치', '오류', '호기간 차이'];
+        const lines = [head.map(cell).join(',')].concat(groups.map((g) => {
+            const r = g.rep, done = g.done.length > 0, w = done && r.simParts ? rowWeights(r) : null, sw = w && w.sim ? w.sim.w : null;
+            const st = g.state ? (g.state === 'mix' ? '혼재' : PJ_STATE[g.state][1]) : '미계산';
+            const vr = [g.bomVar ? 'BOM' : '', g.simVar ? '시뮬' : ''].filter(Boolean).join(' · ');
+            return [g.key, g.n, g.rows.map((x) => x.productNo).join(' '), g.atyp, g.modDate, g.mod ? 'Y' : '', g.owners.join(', '), r.productNo,
+                done && r.simQty != null ? r.simQty : '', g.qMin === g.qMax ? r.qty : g.qMin + '~' + g.qMax, done && r.bomDev != null ? r.bomDev : '',
+                done ? simPartList(r).map((x) => x.pn + ' ×' + x.qty).join(', ') : '', bomPartList(r).map((x) => x.pn + ' ×' + x.qty).join(', '),
+                sw == null ? '' : sw, w ? w.bom.w : rowWeights(r).bom.w, sw == null ? '' : round(w.bom.w - sw),
+                st, g.done.length, g.st.ok, g.st.diff, g.st.err, vr || (g.n > 1 ? '동일' : '')].map(cell).join(',');
+        }));
+        const d = new Date(), p = (n) => String(n).padStart(2, '0');
+        const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = '블럭수량_프로젝트별_' + (COND.block || '') + '_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + '.csv';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    if ($id('obProjCard')) {
+        $id('obProjView').addEventListener('click', (e) => {
+            const b = e.target.closest('button[data-v]'); if (!b) return;
+            $id('obProjView').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+            PJ.view = b.getAttribute('data-v');
+            renderProj();
+        });
+        $id('obProjCsv').addEventListener('click', () => { if (ROWS.length) projCsv(); });
+        document.querySelector('.ob-pj-table thead').addEventListener('click', (e) => {
+            const th = e.target.closest('th[data-pk]'); if (!th) return;
+            const k = th.getAttribute('data-pk');
+            PJ.sort = { key: k, dir: PJ.sort.key === k ? -PJ.sort.dir : (k === 'key' || k === 'atyp' || k === 'owner' ? 1 : -1) };
+            renderProj();
+        });
+        const toggle = (tr) => { const k = tr.getAttribute('data-pk'); PJ.open = PJ.open === k ? null : k; renderProj(); };
+        $id('obProjBody').addEventListener('click', (e) => { const tr = e.target.closest('tr.ob-pj-row'); if (tr) toggle(tr); });
+        $id('obProjBody').addEventListener('keydown', (e) => {
+            const tr = e.target.closest('tr.ob-pj-row');
+            if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(tr); }
+        });
+    }
+
     $id('obSimDiffOnly').addEventListener('change', () => renderSim());
     $id('obSimBody').addEventListener('click', (e) => {
         const tr = e.target.closest('tr.ob-sim-row');
@@ -1290,7 +1549,7 @@
         const th = e.target.closest('th[data-sk]');
         if (!th) return;
         const k = th.getAttribute('data-sk');
-        SIM.sort = { key: k, dir: SIM.sort.key === k ? -SIM.sort.dir : (k === 'productNo' || k === 'atyp' ? 1 : -1) };
+        SIM.sort = { key: k, dir: SIM.sort.key === k ? -SIM.sort.dir : (k === 'productNo' || k === 'atyp' || k === 'owner' ? 1 : -1) };
         renderSimTable(ROWS.filter((r) => r.simState && r.simState !== 'wait'));
     });
 
@@ -1379,6 +1638,15 @@
         });
     }
     bindSeg('obGrain', 'data-g', (g) => { GRAIN = g; if (ROWS.length) renderTrend(); });
+    /* 1번 '읽는 법' 버튼 : 누르면 해당 표시를 켜고 끔 */
+    document.querySelectorAll('.ob-tkey-i').forEach((b) => b.addEventListener('click', () => {
+        const on = b.getAttribute('aria-pressed') === 'false', s = +b.dataset.s, ch = charts.obTrend;
+        b.setAttribute('aria-pressed', String(on));
+        if (!ch || !ch.series[s]) return;
+        ch.series[s].setVisible(on, false);
+        if (s === 2) ch.series[1].setVisible(on, false);   // 범위 바닥용 '최소' 시리즈도 같이
+        ch.redraw();
+    }));
     bindSeg('obDim', 'data-d', (d) => { DIM = d; if (ROWS.length) renderByType(); });
     $id('obSearch').addEventListener('click', runSearch);
     document.querySelectorAll('.ob-cond input').forEach((el) => el.addEventListener('keydown', (e) => {

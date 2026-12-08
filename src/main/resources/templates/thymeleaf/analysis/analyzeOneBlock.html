@@ -90,7 +90,10 @@
                             background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s; }
         .ios-switch input:checked ~ .knob { transform: translateX(19px); }
 
-        .ob-main { padding: 26px 24px 64px; display: flex; flex-direction: column; gap: 18px; max-width: 1680px; margin: 0 auto; }
+        /* 화면 너비에 꽉 차게 (가운데 고정 폭 없음) */
+        .ob-main { padding: 22px 24px 64px; display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: none; margin: 0; box-sizing: border-box; min-width: 0; }
+        @media (min-width: 1920px) { .ob-main { padding-left: 32px; padding-right: 32px; } }
+        @media (max-width: 760px)  { .ob-main { padding: 16px 12px 48px; } }
 
         /* ════════════ 조건 바 ════════════ */
         .ob-cond { background: var(--sheet); border: 1.5px solid var(--frame); border-radius: 10px; overflow: hidden;
@@ -231,6 +234,37 @@
         .ob-card-body { padding: 10px 12px 12px; }
         .ob-chart { height: 340px; }
         .ob-chart.ob-tall { height: 380px; }
+        /* 1번 그래프 읽는 법 (범례 겸 켜고 끄기) */
+        .ob-tkey { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 2px 16px 4px; }
+        @media (max-width: 1100px) { .ob-tkey { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .ob-tkey-i { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 10px; text-align: left; cursor: pointer;
+                     border: 1px solid var(--rule-soft); border-radius: 8px; background: transparent; color: var(--ink); font: inherit;
+                     transition: background .15s, opacity .15s, border-color .15s; }
+        .ob-tkey-i:hover { background: var(--wash); border-color: var(--rule); }
+        .ob-tkey-i:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ob-tkey-i[aria-pressed="false"] { opacity: .45; }
+        .ob-tkey-i[aria-pressed="false"] b { text-decoration: line-through; }
+        .ob-tkey-i > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        .ob-tkey-i b { font-size: 12.5px; font-weight: 700; }
+        .ob-tkey-i small { font-size: 11.5px; color: var(--ink-3); line-height: 1.35; }
+        .ob-tkey-sw { flex: none; width: 26px; height: 16px; position: relative; display: inline-block; }
+        .ob-sw-avg::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 3px; border-radius: 2px; background: var(--violet); }
+        .ob-sw-avg i { position: absolute; left: 8px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--sheet); border: 2px solid var(--violet); box-sizing: border-box; }
+        .ob-sw-bar { background: var(--accent); opacity: .3; border-radius: 3px 3px 0 0; width: 14px; margin: 0 6px; }
+        .ob-sw-band { background: var(--t-violet); border-top: 1px dashed var(--violet); border-bottom: 1px dashed var(--violet); }
+        .ob-sw-trend::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; border-top: 2px dashed var(--ink-3); }
+        /* 1번 툴팁 */
+        .ob-tt { min-width: 220px; font-size: 12px; line-height: 1.5; }
+        .ob-tt-h { display: flex; align-items: baseline; gap: 8px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--rule-soft); }
+        .ob-tt-h b { font-size: 14px; }
+        .ob-tt-h small { color: var(--ink-3); }
+        .ob-tt table { width: 100%; border-collapse: collapse; }
+        .ob-tt td { padding: 2px 0; white-space: nowrap; }
+        .ob-tt td:first-child { color: var(--ink-2); padding-right: 14px; }
+        .ob-tt td:nth-child(2) { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .ob-tt td:nth-child(3) { text-align: right; padding-left: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+        .ob-tt i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+        .ob-tt-f { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--rule-soft); color: var(--ink-3); font-size: 11px; }
 
         /* 세그먼트 토글 */
         .ob-seg { display: inline-flex; padding: 3px; border-radius: 8px; background: var(--wash); border: 1px solid var(--rule); }
@@ -380,6 +414,31 @@
         .ob-sim-legend { font-size: 11px; color: var(--ink-3); text-align: center; }
         .ob-sim-tablecol { min-width: 0; display: flex; flex-direction: column; }
         .ob-sim-table th { cursor: pointer; }
+        /* ════════════ 8. 프로젝트별 결과 ════════════ */
+        .ob-pj-table th[data-pk] { cursor: pointer; }
+        .ob-pj-table tbody tr.ob-pj-row { cursor: pointer; }
+        .ob-pj-table tbody tr.ob-pj-row.ob-open td { background: var(--accent-tint) !important; }
+        .ob-pj-table tbody tr.ob-pj-row.ob-open td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+        .ob-pj-table tbody tr.ob-pj-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+        .ob-pj-table td.ob-pj-date, .ob-pj-table td.ob-pj-res { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .ob-pj-table td.ob-pj-owner { white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+        .ob-pj-hogi { min-width: 120px; }
+        .ob-pj-h { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; margin: 1px 3px 1px 0; border-radius: 4px; font-family: var(--mono); font-size: 11px;
+                   border: 1px solid var(--rule); color: var(--ink-3); background: transparent; cursor: help; }
+        .ob-pj-h.ob-pj-h-done { border-color: transparent; background: var(--accent-tint); color: var(--accent); font-weight: 700; }
+        .ob-pj-h.ob-pj-more { font-family: inherit; }
+        .ob-pj-muted { color: var(--ink-3); }
+        .ob-pj-cnt { display: block; margin-top: 2px; font-size: 10.5px; color: var(--ink-3); }
+        .ob-pj-warn { color: var(--danger); }
+        .ob-pj-same { font-size: 11.5px; font-weight: 600; color: var(--green); white-space: nowrap; }
+        .ob-pj-var { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; white-space: nowrap;
+                     background: var(--t-danger); color: var(--danger); cursor: help; }
+        .ob-pj-rep { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; margin-left: 4px; border-radius: 3px; font-size: 10px; font-weight: 700;
+                     background: var(--accent-tint); color: var(--accent); font-family: inherit; }
+        .ob-sim-table td.ob-sim-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .ob-sim-table td.ob-sim-date .ob-modtag { margin-left: 6px; }
+        .ob-sim-table td.ob-sim-owner { white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+        .ob-sim-muted { color: var(--ink-3); }
         .ob-sim-table tbody tr.ob-sim-row { cursor: pointer; }
         .ob-sim-table tbody tr.ob-sim-row.ob-open td { background: var(--accent-tint) !important; }
         .ob-sim-table tbody tr.ob-sim-row.ob-open td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
@@ -563,7 +622,7 @@
     <section class="ob-card ob-reveal">
         <div class="ob-card-head">
             <h3><span class="ob-no">1</span>수량 추이</h3>
-            <span class="ob-note">막대 = 사용 호기 수 · 선 = 호기당 평균 수량 · 음영 = 최소~최대 범위</span>
+            <span class="ob-note">BOM 수정일 기준으로 호기를 <b id="obTrendGrainWord">월</b>별로 묶었습니다 · 점에 마우스를 올리면 그 기간 상세</span>
             <span class="ob-spacer"></span>
             <div class="ob-seg" role="group" aria-label="집계 단위" id="obGrain">
                 <button type="button" data-g="M" aria-pressed="true">월</button>
@@ -571,7 +630,26 @@
                 <button type="button" data-g="Y" aria-pressed="false">년</button>
             </div>
         </div>
-        <div class="ob-card-body"><div id="obTrend" class="ob-chart ob-tall"></div></div>
+        <!-- 그래프 읽는 법 : 각 표시가 무엇인지 + 누르면 켜고 끔 (범례 대신) -->
+        <div class="ob-tkey" role="group" aria-label="그래프 표시 항목 (누르면 켜고 끔)">
+            <button type="button" class="ob-tkey-i" data-s="3" aria-pressed="true">
+                <span class="ob-tkey-sw ob-sw-avg" aria-hidden="true"><i></i></span>
+                <span><b>● 호기당 평균 수량</b><small>그 기간 호기들이 이 블럭을 평균 몇 개 쓰는지 · 왼쪽 축</small></span>
+            </button>
+            <button type="button" class="ob-tkey-i" data-s="0" aria-pressed="true">
+                <span class="ob-tkey-sw ob-sw-bar" aria-hidden="true"></span>
+                <span><b>사용 호기 수</b><small>그 기간에 BOM 이 수정된 호기 대수 · 오른쪽 축</small></span>
+            </button>
+            <button type="button" class="ob-tkey-i" data-s="2" aria-pressed="true">
+                <span class="ob-tkey-sw ob-sw-band" aria-hidden="true"></span>
+                <span><b>최소 ~ 최대 범위</b><small>그 기간 호기 중 가장 적게 · 많이 쓴 수량</small></span>
+            </button>
+            <button type="button" class="ob-tkey-i" data-s="4" aria-pressed="true">
+                <span class="ob-tkey-sw ob-sw-trend" aria-hidden="true"></span>
+                <span><b>추세선</b><small>평균 수량의 직선 추세 (기울기 = 아래 '추세 기울기')</small></span>
+            </button>
+        </div>
+        <div class="ob-card-body"><div id="obTrend" class="ob-chart ob-tall" role="img" aria-label="기간별 사용 호기 수와 호기당 평균 수량 추이"></div></div>
         <div class="ob-chart-foot" id="obTrendFoot"></div>
     </section>
 
@@ -721,7 +799,7 @@
                 <div>
                     <div class="ob-tablewrap" style="max-height:560px;">
                         <table class="ob-table ob-sim-table">
-                            <thead><tr><th data-sk="productNo">호기</th><th data-sk="atyp">기종</th><th class="ob-num" data-sk="simQty">시뮬 (기준)</th>
+                            <thead><tr><th data-sk="productNo">호기</th><th data-sk="atyp">기종</th><th data-sk="modDate" title="BOM 수정일 · '수정' = 수량을 고친 자재가 있음">수정일</th><th data-sk="owner">기계담당자</th><th class="ob-num" data-sk="simQty">시뮬 (기준)</th>
                                 <th class="ob-num" data-sk="qty">현 BOM</th><th class="ob-num" data-sk="bomDev" title="BOM − 시뮬">BOM 변경</th><th>시뮬 자재 (SPEC · 중량)</th><th>BOM 자재 (SPEC · 중량)</th><th class="ob-num" title="Σ 수량 × SPEC 무게 (kg)">총중량 시뮬 → BOM</th><th class="ob-num" title="BOM − 시뮬">중량 변경</th><th data-sk="simState">결과</th></tr></thead>
                             <tbody id="obSimBody"></tbody>
                         </table>
@@ -741,11 +819,48 @@
         </div>
         <p class="ob-foot-note"><b>기준 = 시뮬</b> · BOM 변경 = 현 BOM − 시뮬 (＋ 면 BOM 이 시뮬보다 많음) · 시뮬 수량 = 자재수배 결과변수(PICK)마다 블럭 PID 를 실행한 QTY 의 합 (자재번호 없는 PICK 제외) · 행을 누르면 자재별 BOM / 시뮬 수량을 펼쳐 봅니다 · <b>총중량</b> = Σ 수량 × SPEC 에서 뽑은 무게(kg, SPEC 에 없으면 SIZE 에서 — <sup>SIZE</sup> 표시), 무게를 못 뽑은 자재가 있으면 <b>미확인</b> 표시 (추출 규칙은 시각화분석 화면에서 변경) · <b>PID 시점</b> = 호기 수정일 시점이면 그 날짜까지 등록된 가장 최근 PID 버전(하위 PID 포함), 그 날짜 이전 버전이 없으면 오류 · 시점을 바꾸면 계산 결과를 지웁니다</p>
     </section>
+
+    <!-- ═══════════ 8. 프로젝트별 결과 ═══════════ -->
+    <section class="ob-card ob-reveal" id="obProjCard" aria-label="프로젝트별 시뮬레이터 결과">
+        <div class="ob-card-head">
+            <h3><span class="ob-no">8</span>프로젝트별 결과</h3>
+            <span class="ob-note">프로젝트 = 호기번호의 'L' 앞자리 (예 209718L02 → 209718) · 같은 프로젝트 호기는 수량 · 시뮬 결과 · BOM 자재가 같으므로 묶어서 표시</span>
+            <span class="ob-spacer"></span>
+            <div class="ob-seg" role="group" aria-label="표시 범위" id="obProjView">
+                <button type="button" data-v="done" aria-pressed="true">계산된 프로젝트</button><button type="button" data-v="issue" aria-pressed="false">문제 있는 것만</button><button type="button" data-v="all" aria-pressed="false">전체</button>
+            </div>
+            <button type="button" class="ob-tool" id="obProjCsv">CSV</button>
+        </div>
+
+        <div class="ob-sim-empty" id="obProjEmpty">
+            <p><b>7번에서 시뮬레이터를 계산하면 프로젝트별로 묶어 여기에 표시합니다.</b> <span id="obProjEmptyCnt" class="ob-pj-muted"></span></p>
+            <p>같은 프로젝트는 결과가 같으므로 프로젝트마다 호기 1대만 계산돼도 그 프로젝트 결과로 보여 줍니다. 호기끼리 BOM 이 다르면 <b>호기간 차이</b>로 알려 줍니다.</p>
+        </div>
+
+        <div class="ob-hide" id="obProjResult">
+            <div class="ob-sim-kpis" id="obProjKpis"></div>
+            <div class="ob-sim-sub">
+                <span class="ob-note">행을 누르면 그 프로젝트의 호기를 하나씩 펼칩니다 · 머리글을 누르면 정렬 · 호기 칸 = 'L' 뒤 번호 (진한 칸 = 계산한 호기)</span>
+                <span style="flex:1;"></span>
+                <span class="ob-note" id="obProjNote"></span>
+            </div>
+            <div class="ob-tablewrap" style="max-height:560px; border-top:1px solid var(--rule-soft);">
+                <table class="ob-table ob-pj-table">
+                    <thead><tr><th data-pk="key">프로젝트</th><th class="ob-num" data-pk="n">호기 수</th><th>호기</th><th data-pk="atyp">기종</th><th data-pk="modDate" title="프로젝트 호기 중 가장 최근 BOM 수정일">수정일</th><th data-pk="owner">기계담당자</th>
+                        <th class="ob-num" data-pk="simQty">시뮬 (기준)</th><th class="ob-num" data-pk="qty">현 BOM</th><th class="ob-num" data-pk="bomDev" title="BOM − 시뮬">BOM 변경</th>
+                        <th>시뮬 자재 (SPEC · 중량)</th><th>BOM 자재 (SPEC · 중량)</th><th class="ob-num" title="Σ 수량 × SPEC 무게 (kg)">총중량 시뮬 → BOM</th><th class="ob-num" title="BOM − 시뮬">중량 변경</th>
+                        <th data-pk="issue" title="정렬 : 오류 · 혼재 · 불일치 · 호기간 차이 먼저">결과</th><th>호기간</th></tr></thead>
+                    <tbody id="obProjBody"></tbody>
+                </table>
+            </div>
+        </div>
+        <p class="ob-foot-note"><b>대표 호기</b> = 프로젝트에서 계산이 끝난 호기 (일치 · 불일치 우선) — 그 호기의 시뮬 · BOM 으로 행을 채웁니다 · <b>혼재</b> = 계산한 호기끼리 판정이 다름 · <b>호기간 차이</b> = 같은 프로젝트인데 BOM 수량 · 자재(또는 시뮬 결과)가 다른 호기가 있음 · 'L' 이 없는 호기번호는 앞 6자리로 묶음</p>
+    </section>
     </div><!-- /#obResult -->
 </main>
 </div><!-- /#appContent -->
 
 <script src="/resources/dist/plugins/jszip/jszip.min.js"></script>
-<script src="/resources/javascript/analysis/analyzeOneBlock.js?v=20261208m"></script>
+<script src="/resources/javascript/analysis/analyzeOneBlock.js?v=20261208t"></script>
 </body>
 </html>

@@ -10,6 +10,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 
 /**
  * 제품 관련 함수 모음
@@ -948,6 +950,109 @@ public class ProductCommonUtil {
             PLMDBConnection.disconnect(con, stmt, rs);
         }
         return modified;
+    }
+
+    /**
+     * @apiNote 여러 호기를 한 번에 조회해서, 해당 blockNo 자재 중 수정 이력(UCHECK = '1')이 있는지 호기별로 돌려준다.
+     *          checkModifyAsBlockNo 의 다건 버전. 호기는 500개씩 나눠 IN 으로 조회 (Oracle IN 1000개 제한 대비).
+     * @param productNos 호기 목록 (중복·빈 값은 제외, 입력 순서 유지)
+     * @param blockNo    블럭번호
+     * @return [{호기번호: "1"}, {호기번호: "0"}, ...] 수정 이력 있으면 "1", 없으면 "0".
+     *         DB 에 없는 호기와 조회 실패한 호기도 "0".
+     */
+    public static ArrayList<HashMap<String, String>> checkModifyAsBlockNoList(List<String> productNos, String blockNo) {
+        ArrayList<HashMap<String, String>> result = new ArrayList<>();
+        if (productNos == null || productNos.isEmpty()) {
+            return result;
+        }
+
+        // 중복·빈 값 제거, 입력 순서 유지
+        LinkedHashSet<String> uniq = new LinkedHashSet<>();
+        for (String p : productNos) {
+            if (p != null && !p.isBlank()) uniq.add(p.trim());
+        }
+        List<String> targets = new ArrayList<>(uniq);
+
+        // 호기번호 → 수정 이력 여부 (기본 false)
+        HashMap<String, Boolean> modified = new HashMap<>();
+        for (String p : targets) modified.put(p, false);
+
+        if (blockNo != null && !blockNo.isBlank() && !targets.isEmpty()) {
+            final int CHUNK = 500;
+
+            String sqlTemplate = """
+                    WITH target_product AS (
+                        SELECT pv.md$number AS productno
+                             , pv.vf$ouid   AS productouid
+                        FROM product$vf pv
+                        JOIN product$id pi
+                          ON pi.id$ouid = pv.vf$identity
+                         AND pi.id$wip  = pv.vf$ouid
+                        WHERE pv.md$number IN ({IN})
+                    )
+                    SELECT tp.productno AS PRODUCTNO
+                         , CASE
+                               WHEN EXISTS (
+                                   SELECT 1
+                                   FROM partofebom pe
+                                   JOIN variablepart_new vp
+                                     ON vp.productouid = pe.productouid
+                                    AND vp.assoouid    = pe.assoouid
+                                   JOIN normalpart$vf np
+                                     ON np.vf$ouid = pe.partouid
+                                   JOIN blockno$sf b
+                                     ON b.sf$ouid = CASE
+                                                        WHEN np.blockno IS NOT NULL
+                                                        THEN hextodec(UPPER(SUBSTR(np.blockno, 12)))
+                                                    END
+                                   WHERE pe.productouid = tp.productouid
+                                     AND b.md$number = ?
+                                     AND vp.ucheck = '1'
+                               ) THEN 1
+                               ELSE 0
+                           END AS HAS_UCHECK
+                    FROM target_product tp
+            """;
+
+            Connection con = null;
+            try {
+                con = PLMDBConnection.getConnection();
+
+                for (int from = 0; from < targets.size(); from += CHUNK) {
+                    List<String> chunk = targets.subList(from, Math.min(from + CHUNK, targets.size()));
+                    String sql = sqlTemplate.replace("{IN}", String.join(",", java.util.Collections.nCopies(chunk.size(), "?")));
+
+                    try (PreparedStatement stmt = con.prepareStatement(sql)) {
+                        int idx = 1;
+                        for (String p : chunk) stmt.setString(idx++, p);
+                        stmt.setString(idx, blockNo);
+
+                        try (ResultSet rs = stmt.executeQuery()) {
+                            while (rs.next()) {
+                                String productNo = rs.getString("PRODUCTNO");
+                                if (productNo != null && rs.getInt("HAS_UCHECK") == 1) {
+                                    modified.put(productNo, true);
+                                }
+                            }
+                        }
+                    } catch (Exception e) {
+                        // 이 묶음만 실패 처리("0")하고 다음 묶음은 계속 조회
+                        e.printStackTrace();
+                    }
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                PLMDBConnection.disconnect(con, null, null);
+            }
+        }
+
+        for (String p : targets) {
+            HashMap<String, String> row = new HashMap<>();
+            row.put(p, modified.get(p) ? "1" : "0");
+            result.add(row);
+        }
+        return result;
     }
 
 
