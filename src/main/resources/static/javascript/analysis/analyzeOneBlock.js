@@ -215,10 +215,17 @@
     }
 
     /* ═════════════ 집계 : 자재 행 → 호기 ═════════════ */
+    /* 분석 대상에서 빼는 호기 : 'V' · '0' 으로 시작하거나, 번호 중간(첫 글자 이후)에 'Y' 또는 'NC' 가 들어간 호기 */
+    function isExcludedProduct(productNo) {
+        const no = String(productNo || '').trim().toUpperCase();
+        return /^[V0]/.test(no) || no.indexOf('Y', 1) > 0 || no.indexOf('NC', 1) > 0;
+    }
+
     function aggregate(years, results) {
         const map = new Map();
         years.forEach((y) => {
             (results[y] || []).forEach((d) => {
+                if (isExcludedProduct(d.productNo)) return;
                 const key = (d.productNo || '') + '|' + (d.productVersion || '');
                 let p = map.get(key);
                 if (!p) {
