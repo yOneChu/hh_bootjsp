@@ -52,7 +52,7 @@ public class ProductCommonUtil {
             stmt.setString(1, productNo);
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
 
                 //PRODUCTOUID
                 String CREDATE = rs.getString("CREDATE");
@@ -81,6 +81,7 @@ public class ProductCommonUtil {
 
     /**
      * 제품의 최신 1레벨 조회
+     *
      * @param productNo
      * @return
      */
@@ -96,85 +97,85 @@ public class ProductCommonUtil {
             con = PLMDBConnection.getConnection();
 
             String sql = """
-                with ouid as
-              ( select vf$ouid AS VFOID from product$vf, product$id
-                where vf$identity = id$ouid and vf$ouid = id$wip
-                and (
-                      md$number = ?
-                    )
-              )
-             SELECT
-                         PE.ASSOOUID ASSOOUID
-                         , PE.PRODUCTOUID PRODUCTOUID
-                         , PE.PARTOUID PARTOUID
-                         , PE.SEQ
-                         , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
-                         , ( SELECT F.MD$DESC FROM FUSER$SF F
-                              WHERE F.MD$NUMBER = (SELECT VV.MD$USER
-                                                   FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
-                            ) AS PCREATOR
-                            , ( SELECT F.EMAIL FROM FUSER$SF F
-                              WHERE F.MD$NUMBER = (SELECT VV.MD$USER
-                                                   FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
-                            ) AS PEMAIL
-                         --, (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
-                         , NP.MD$NUMBER AS PARTNO
-                         , CODN(NP.NATION) AS NATION -- 자재코드(Ownership)
-                         , NP.compen_part AS COMPEN_PART
-                         , NP.MD$DESC AS PARTNAME
-                         , NP.VF$VERSION AS VERSION
-                         , NVL(NP.G_L_CODE, '') AS GLCODE
-                         , NVL(NP.SPEC, '') AS SPEC
-                         , NVL(NP.PART_SIZE, '') AS PART_SIZE
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
-                         , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
-                         , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT -- 품목구분
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
-                         , NVL(COD(NP.UOM), '') AS UOM -- 단위
-                         , PE.QTY
-                         , VP.WORK_QTY -- 공사수량
-                         , PE.CMT
-                         , VP.WORK_CMT
-                         , PE.COLOR
-                         , VP.WORK_COLOR
-                         , NVL(CODN(NP.ORIGIN_DIV), '') AS DIV -- 최초구분 : (외주(ROH) / 내작(HALB_E)
-                         , NVL(PE.MBOM, '') AS MBOM
-                         , NVL(COD(NP.PART_MBOM), '') AS PART_MBOM
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME -- 자재 생성자(채번자)
-                         , NP.MD$USER USERID
-                         , NP.OLD_CODE
-                         , NP.OLD_CODE2
-                         , NP.OLD_CODE3
-                         , COD(NP.SPT) SPT
-                         , COD(NP.PARTMPCHECK) PARTMPCHECK
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME -- 자재 등록자
-                         , PE.CUSER CUSERID
-                         , 1 LEV
-                         , 'F' ISLEAF
-                         , VP.UCHECK
-                         , VP.MCHECK
-                         , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
-                         --, PE.CDATE
-                         --, VP.MDATE
-                         , TO_CHAR(TO_DATE(PE.CDATE,'YYYYMMDDHH24MISS'),'YYYY-MM-DD HH24:MI:SS') AS CDATE -- 자재 등록일
-                         , TO_CHAR(TO_DATE(VP.MDATE,'YYYYMMDDHH24MISS'),'YYYY-MM-DD HH24:MI:SS') AS MDATE -- 자재 수정일
-                         , VP.user5
-                         , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD -- 하위 자재 존재 여부
-                    FROM
-                 PARTOFEBOM PE
-                INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
-                LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
-                WHERE
-                 PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
-                ORDER BY TO_NUMBER(PE.SEQ)
-        """;
+                            with ouid as
+                          ( select vf$ouid AS VFOID from product$vf, product$id
+                            where vf$identity = id$ouid and vf$ouid = id$wip
+                            and (
+                                  md$number = ?
+                                )
+                          )
+                         SELECT
+                                     PE.ASSOOUID ASSOOUID
+                                     , PE.PRODUCTOUID PRODUCTOUID
+                                     , PE.PARTOUID PARTOUID
+                                     , PE.SEQ
+                                     , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
+                                     , ( SELECT F.MD$DESC FROM FUSER$SF F
+                                          WHERE F.MD$NUMBER = (SELECT VV.MD$USER
+                                                               FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
+                                        ) AS PCREATOR
+                                        , ( SELECT F.EMAIL FROM FUSER$SF F
+                                          WHERE F.MD$NUMBER = (SELECT VV.MD$USER
+                                                               FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
+                                        ) AS PEMAIL
+                                     --, (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
+                                     , NP.MD$NUMBER AS PARTNO
+                                     , CODN(NP.NATION) AS NATION -- 자재코드(Ownership)
+                                     , NP.compen_part AS COMPEN_PART
+                                     , NP.MD$DESC AS PARTNAME
+                                     , NP.VF$VERSION AS VERSION
+                                     , NVL(NP.G_L_CODE, '') AS GLCODE
+                                     , NVL(NP.SPEC, '') AS SPEC
+                                     , NVL(NP.PART_SIZE, '') AS PART_SIZE
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
+                                     , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
+                                     , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT -- 품목구분
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
+                                     , NVL(COD(NP.UOM), '') AS UOM -- 단위
+                                     , PE.QTY
+                                     , VP.WORK_QTY -- 공사수량
+                                     , PE.CMT
+                                     , VP.WORK_CMT
+                                     , PE.COLOR
+                                     , VP.WORK_COLOR
+                                     , NVL(CODN(NP.ORIGIN_DIV), '') AS DIV -- 최초구분 : (외주(ROH) / 내작(HALB_E)
+                                     , NVL(PE.MBOM, '') AS MBOM
+                                     , NVL(COD(NP.PART_MBOM), '') AS PART_MBOM
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME -- 자재 생성자(채번자)
+                                     , NP.MD$USER USERID
+                                     , NP.OLD_CODE
+                                     , NP.OLD_CODE2
+                                     , NP.OLD_CODE3
+                                     , COD(NP.SPT) SPT
+                                     , COD(NP.PARTMPCHECK) PARTMPCHECK
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME -- 자재 등록자
+                                     , PE.CUSER CUSERID
+                                     , 1 LEV
+                                     , 'F' ISLEAF
+                                     , VP.UCHECK
+                                     , VP.MCHECK
+                                     , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
+                                     --, PE.CDATE
+                                     --, VP.MDATE
+                                     , TO_CHAR(TO_DATE(PE.CDATE,'YYYYMMDDHH24MISS'),'YYYY-MM-DD HH24:MI:SS') AS CDATE -- 자재 등록일
+                                     , TO_CHAR(TO_DATE(VP.MDATE,'YYYYMMDDHH24MISS'),'YYYY-MM-DD HH24:MI:SS') AS MDATE -- 자재 수정일
+                                     , VP.user5
+                                     , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD -- 하위 자재 존재 여부
+                                FROM
+                             PARTOFEBOM PE
+                            INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
+                            LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
+                            WHERE
+                             PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
+                            ORDER BY TO_NUMBER(PE.SEQ)
+                    """;
 
 
             stmt = con.prepareStatement(sql.toString());
             stmt.setString(1, productNo);
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
 
                 //PRODUCTOUID
                 String PRODUCTOUID = rs.getString("PRODUCTOUID");
@@ -206,7 +207,7 @@ public class ProductCommonUtil {
                 String USERNAME = rs.getString("USERNAME"); //자재 생성자 (=채번)
                 String USERID = rs.getString("USERID");
                 String HASCHILD = rs.getString("HASCHILD"); //하위 자재 존재 여부
-                String UOM =  rs.getString("UOM");
+                String UOM = rs.getString("UOM");
 
                 String CDATE = rs.getString("CDATE"); // 자재 등록일(BOM에 구성된 날짜)
                 String MDATE = rs.getString("MDATE"); // 자재 수정일(BOM의 자재 수정일)
@@ -272,85 +273,85 @@ public class ProductCommonUtil {
             con = PLMDBConnection.getConnection();
 
             String sql = """
-                with ouid as
-              ( select vf$ouid AS VFOID from product$vf, product$id
-                where vf$identity = id$ouid and vf$ouid = id$wip
-                and (
-                      md$number = ?
-                    )
-              )
-             SELECT
-                         PE.ASSOOUID ASSOOUID
-                         , PE.PRODUCTOUID PRODUCTOUID
-                         , PE.PARTOUID PARTOUID
-                         , PE.SEQ
-                         , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
-                         , ( SELECT F.MD$DESC FROM FUSER$SF F
-                              WHERE F.MD$NUMBER = (SELECT VV.MD$USER
-                                                   FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
-                            ) AS PCREATOR
-                            , ( SELECT F.EMAIL FROM FUSER$SF F
-                              WHERE F.MD$NUMBER = (SELECT VV.MD$USER
-                                                   FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
-                            ) AS PEMAIL
-                         --, (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
-                         , NP.MD$NUMBER AS PARTNO
-                         , CODN(NP.NATION) AS NATION -- 자재코드(Ownership)
-                         , NP.compen_part AS COMPEN_PART
-                         , NP.MD$DESC AS PARTNAME
-                         , NP.VF$VERSION AS VERSION
-                         , NVL(NP.G_L_CODE, '') AS GLCODE
-                         , NVL(NP.SPEC, '') AS SPEC
-                         , NVL(NP.PART_SIZE, '') AS PART_SIZE
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
-                         , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
-                         , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT -- 품목구분
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
-                         , NVL(COD(NP.UOM), '') AS UOM -- 단위
-                         , PE.QTY
-                         , VP.WORK_QTY -- 공사수량
-                         , PE.CMT
-                         , VP.WORK_CMT
-                         , PE.COLOR
-                         , VP.WORK_COLOR
-                         , NVL(CODN(NP.ORIGIN_DIV), '') AS DIV -- 최초구분 : (외주(ROH) / 내작(HALB_E)
-                         , NVL(PE.MBOM, '') AS MBOM
-                         , NVL(COD(NP.PART_MBOM), '') AS PART_MBOM
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME -- 자재 생성자(채번자)
-                         , NP.MD$USER USERID
-                         , NP.OLD_CODE
-                         , NP.OLD_CODE2
-                         , NP.OLD_CODE3
-                         , COD(NP.SPT) SPT
-                         , COD(NP.PARTMPCHECK) PARTMPCHECK
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME -- 자재 등록자
-                         , PE.CUSER CUSERID
-                         , 1 LEV
-                         , 'F' ISLEAF
-                         , VP.UCHECK
-                         , VP.MCHECK
-                         , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
-                         --, PE.CDATE
-                         --, VP.MDATE
-                         , TO_CHAR(TO_DATE(PE.CDATE,'YYYYMMDDHH24MISS'),'YYYY-MM-DD HH24:MI:SS') AS CDATE -- 자재 등록일
-                         , TO_CHAR(TO_DATE(VP.MDATE,'YYYYMMDDHH24MISS'),'YYYY-MM-DD HH24:MI:SS') AS MDATE -- 자재 수정일
-                         , VP.user5
-                         , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD -- 하위 자재 존재 여부
-                    FROM
-                 PARTOFEBOM PE
-                INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
-                LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
-                WHERE
-                 PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
-                ORDER BY TO_NUMBER(PE.SEQ)
-        """;
+                            with ouid as
+                          ( select vf$ouid AS VFOID from product$vf, product$id
+                            where vf$identity = id$ouid and vf$ouid = id$wip
+                            and (
+                                  md$number = ?
+                                )
+                          )
+                         SELECT
+                                     PE.ASSOOUID ASSOOUID
+                                     , PE.PRODUCTOUID PRODUCTOUID
+                                     , PE.PARTOUID PARTOUID
+                                     , PE.SEQ
+                                     , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
+                                     , ( SELECT F.MD$DESC FROM FUSER$SF F
+                                          WHERE F.MD$NUMBER = (SELECT VV.MD$USER
+                                                               FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
+                                        ) AS PCREATOR
+                                        , ( SELECT F.EMAIL FROM FUSER$SF F
+                                          WHERE F.MD$NUMBER = (SELECT VV.MD$USER
+                                                               FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
+                                        ) AS PEMAIL
+                                     --, (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
+                                     , NP.MD$NUMBER AS PARTNO
+                                     , CODN(NP.NATION) AS NATION -- 자재코드(Ownership)
+                                     , NP.compen_part AS COMPEN_PART
+                                     , NP.MD$DESC AS PARTNAME
+                                     , NP.VF$VERSION AS VERSION
+                                     , NVL(NP.G_L_CODE, '') AS GLCODE
+                                     , NVL(NP.SPEC, '') AS SPEC
+                                     , NVL(NP.PART_SIZE, '') AS PART_SIZE
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
+                                     , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
+                                     , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT -- 품목구분
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
+                                     , NVL(COD(NP.UOM), '') AS UOM -- 단위
+                                     , PE.QTY
+                                     , VP.WORK_QTY -- 공사수량
+                                     , PE.CMT
+                                     , VP.WORK_CMT
+                                     , PE.COLOR
+                                     , VP.WORK_COLOR
+                                     , NVL(CODN(NP.ORIGIN_DIV), '') AS DIV -- 최초구분 : (외주(ROH) / 내작(HALB_E)
+                                     , NVL(PE.MBOM, '') AS MBOM
+                                     , NVL(COD(NP.PART_MBOM), '') AS PART_MBOM
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME -- 자재 생성자(채번자)
+                                     , NP.MD$USER USERID
+                                     , NP.OLD_CODE
+                                     , NP.OLD_CODE2
+                                     , NP.OLD_CODE3
+                                     , COD(NP.SPT) SPT
+                                     , COD(NP.PARTMPCHECK) PARTMPCHECK
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME -- 자재 등록자
+                                     , PE.CUSER CUSERID
+                                     , 1 LEV
+                                     , 'F' ISLEAF
+                                     , VP.UCHECK
+                                     , VP.MCHECK
+                                     , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
+                                     --, PE.CDATE
+                                     --, VP.MDATE
+                                     , TO_CHAR(TO_DATE(PE.CDATE,'YYYYMMDDHH24MISS'),'YYYY-MM-DD HH24:MI:SS') AS CDATE -- 자재 등록일
+                                     , TO_CHAR(TO_DATE(VP.MDATE,'YYYYMMDDHH24MISS'),'YYYY-MM-DD HH24:MI:SS') AS MDATE -- 자재 수정일
+                                     , VP.user5
+                                     , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD -- 하위 자재 존재 여부
+                                FROM
+                             PARTOFEBOM PE
+                            INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
+                            LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
+                            WHERE
+                             PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
+                            ORDER BY TO_NUMBER(PE.SEQ)
+                    """;
 
 
             stmt = con.prepareStatement(sql.toString());
             stmt.setString(1, productNo);
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
 
                 //PRODUCTOUID
                 String PRODUCTOUID = rs.getString("PRODUCTOUID");
@@ -382,7 +383,7 @@ public class ProductCommonUtil {
                 String USERNAME = rs.getString("USERNAME"); //자재 생성자 (=채번)
                 String USERID = rs.getString("USERID");
                 String HASCHILD = rs.getString("HASCHILD"); //하위 자재 존재 여부
-                String UOM =  rs.getString("UOM");
+                String UOM = rs.getString("UOM");
 
                 String CDATE = rs.getString("CDATE"); // 자재 등록일(BOM에 구성된 날짜)
                 String MDATE = rs.getString("MDATE"); // 자재 수정일(BOM의 자재 수정일)
@@ -435,9 +436,9 @@ public class ProductCommonUtil {
     }
 
     /**
-     * @apiNote 제품의 전체 레벨 하위 bom 조회
      * @param productNo
      * @return
+     * @apiNote 제품의 전체 레벨 하위 bom 조회
      */
     public static ArrayList<BomPartDTO> findProductBOM(String productNo) {
         //System.out.println("PartCommonUtil findProductInfo start ==-" + productNo );
@@ -451,83 +452,83 @@ public class ProductCommonUtil {
             con = PLMDBConnection.getConnection();
 
             String sql = """
-                with ouid as
-              ( select vf$ouid AS VFOID from product$vf, product$id
-                where vf$identity = id$ouid and vf$ouid = id$wip
-                and (
-                      md$number = ?
-                    )
-              )
-             SELECT
-                        -- PE.ASSOOUID ASSOOUID,
-                          PE.PRODUCTOUID PRODUCTOUID
-                         , PE.PARTOUID PARTOUID
-                         ,  PE.SEQ
-                         , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
-                         , ( SELECT F.MD$DESC FROM FUSER$SF F
-                              WHERE F.MD$NUMBER = (SELECT VV.MD$USER
-                                                   FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
-                            ) AS PCREATOR
-                         , ( SELECT F.EMAIL FROM FUSER$SF F
-                              WHERE F.MD$NUMBER = (SELECT VV.MD$USER
-                                                   FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
-                            ) AS PEMAIL
-                        -- , (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
-                         , NP.MD$NUMBER AS PARTNO
-                         , CODN(NP.NATION) AS NATION
-                         , NP.compen_part AS COMPEN_PART
-                         , NP.MD$DESC AS PARTNAME
-                         , NP.VF$VERSION AS VERSION
-                         , NVL(NP.G_L_CODE, '') AS GLCODE
-                         , NVL(NP.SPEC, '') AS SPEC
-                         , NVL(NP.PART_SIZE, '') AS PART_SIZE
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
-                         , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
-                         , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
-                         , NVL(COD(NP.UOM), '') AS UOM
-                         , PE.QTY
-                         , VP.WORK_QTY
-                         , PE.CMT
-                         , VP.WORK_CMT
-                         , PE.COLOR
-                         , VP.WORK_COLOR
-                         , NVL(CODN(NP.ORIGIN_DIV), '') DIV
-                         , NVL(PE.MBOM, '') MBOM
-                         , NVL(COD(NP.PART_MBOM), '') PART_MBOM
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
-                         , NP.MD$USER USERID
-                         , NP.OLD_CODE
-                         , NP.OLD_CODE2
-                         , NP.OLD_CODE3
-                         , COD(NP.SPT) SPT
-                         , COD(NP.PARTMPCHECK) PARTMPCHECK
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
-                         , PE.CUSER CUSERID
-                         , 1 LEV
-                         , 'F' ISLEAF
-                         , VP.UCHECK
-                         , VP.MCHECK
-                         , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
-                         , PE.CDATE
-                         , VP.MDATE
-                         , VP.user5
-                         , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD
-                    FROM
-                 PARTOFEBOM PE
-                INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
-                LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
-                WHERE
-                 PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
-                ORDER BY TO_NUMBER(PE.SEQ)
-        """;
+                            with ouid as
+                          ( select vf$ouid AS VFOID from product$vf, product$id
+                            where vf$identity = id$ouid and vf$ouid = id$wip
+                            and (
+                                  md$number = ?
+                                )
+                          )
+                         SELECT
+                                    -- PE.ASSOOUID ASSOOUID,
+                                      PE.PRODUCTOUID PRODUCTOUID
+                                     , PE.PARTOUID PARTOUID
+                                     ,  PE.SEQ
+                                     , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
+                                     , ( SELECT F.MD$DESC FROM FUSER$SF F
+                                          WHERE F.MD$NUMBER = (SELECT VV.MD$USER
+                                                               FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
+                                        ) AS PCREATOR
+                                     , ( SELECT F.EMAIL FROM FUSER$SF F
+                                          WHERE F.MD$NUMBER = (SELECT VV.MD$USER
+                                                               FROM PRODUCT$VF VV WHERE VV.VF$OUID = PE.PRODUCTOUID )
+                                        ) AS PEMAIL
+                                    -- , (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
+                                     , NP.MD$NUMBER AS PARTNO
+                                     , CODN(NP.NATION) AS NATION
+                                     , NP.compen_part AS COMPEN_PART
+                                     , NP.MD$DESC AS PARTNAME
+                                     , NP.VF$VERSION AS VERSION
+                                     , NVL(NP.G_L_CODE, '') AS GLCODE
+                                     , NVL(NP.SPEC, '') AS SPEC
+                                     , NVL(NP.PART_SIZE, '') AS PART_SIZE
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
+                                     , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
+                                     , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
+                                     , NVL(COD(NP.UOM), '') AS UOM
+                                     , PE.QTY
+                                     , VP.WORK_QTY
+                                     , PE.CMT
+                                     , VP.WORK_CMT
+                                     , PE.COLOR
+                                     , VP.WORK_COLOR
+                                     , NVL(CODN(NP.ORIGIN_DIV), '') DIV
+                                     , NVL(PE.MBOM, '') MBOM
+                                     , NVL(COD(NP.PART_MBOM), '') PART_MBOM
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
+                                     , NP.MD$USER USERID
+                                     , NP.OLD_CODE
+                                     , NP.OLD_CODE2
+                                     , NP.OLD_CODE3
+                                     , COD(NP.SPT) SPT
+                                     , COD(NP.PARTMPCHECK) PARTMPCHECK
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
+                                     , PE.CUSER CUSERID
+                                     , 1 LEV
+                                     , 'F' ISLEAF
+                                     , VP.UCHECK
+                                     , VP.MCHECK
+                                     , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
+                                     , PE.CDATE
+                                     , VP.MDATE
+                                     , VP.user5
+                                     , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD
+                                FROM
+                             PARTOFEBOM PE
+                            INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
+                            LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
+                            WHERE
+                             PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
+                            ORDER BY TO_NUMBER(PE.SEQ)
+                    """;
 
 
             stmt = con.prepareStatement(sql.toString());
             stmt.setString(1, productNo);
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
 
                 //PRODUCTOUID
                 String PRODUCTOUID = rs.getString("PRODUCTOUID");
@@ -592,7 +593,7 @@ public class ProductCommonUtil {
 
                 list.add(dto);
 
-                if(HASCHILD.equals("1")) {
+                if (HASCHILD.equals("1")) {
                     findProductDownLevelBOM(PRODUCTOUID, PARTOUID, list);
                 }
             }
@@ -607,6 +608,7 @@ public class ProductCommonUtil {
 
     /**
      * 제품의 최신 1레벨 조회
+     *
      * @param productNo, productVer
      * @return
      */
@@ -621,66 +623,66 @@ public class ProductCommonUtil {
             con = PLMDBConnection.getConnection();
 
             String sql = """
-                with ouid as
-              ( 
-                select V.vf$ouid AS VFOID from product$vf V
-                where V.md$number = ? AND V.VF$VERSION = ?
-              )
-             SELECT
-                         PE.ASSOOUID ASSOOUID
-                         , PE.PRODUCTOUID PRODUCTOUID
-                         , PE.PARTOUID PARTOUID
-                         , PE.SEQ
-                         , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
-                         , (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
-                         , NP.MD$NUMBER AS PARTNO
-                         , CODN(NP.NATION) AS NATION
-                         , NP.compen_part AS COMPEN_PART
-                         , NP.MD$DESC AS PARTNAME
-                         , NP.VF$VERSION AS VERSION
-                         , NVL(NP.G_L_CODE, '') AS GLCODE
-                         , NVL(NP.SPEC, '') AS SPEC
-                         , NVL(NP.PART_SIZE, '') AS PART_SIZE
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
-                         , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
-                         , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
-                         , NVL(COD(NP.UOM), '') AS UOM
-                         , PE.QTY
-                         , VP.WORK_QTY
-                         , PE.CMT
-                         , VP.WORK_CMT
-                         , PE.COLOR
-                         , VP.WORK_COLOR
-                         , NVL(CODN(NP.ORIGIN_DIV), '') DIV
-                         , NVL(PE.MBOM, '') MBOM
-                         , NVL(COD(NP.PART_MBOM), '') PART_MBOM
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
-                         , NP.MD$USER USERID
-                         , NP.OLD_CODE
-                         , NP.OLD_CODE2
-                         , NP.OLD_CODE3
-                         , COD(NP.SPT) SPT
-                         , COD(NP.PARTMPCHECK) PARTMPCHECK
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
-                         , PE.CUSER CUSERID
-                         , 1 LEV
-                         , 'F' ISLEAF
-                         , VP.UCHECK
-                         , VP.MCHECK
-                         , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
-                         , PE.CDATE
-                         , VP.MDATE
-                         , VP.user5
-                         , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD
-                    FROM
-                 PARTOFEBOM PE
-                INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
-                LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
-                WHERE
-                 PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
-                ORDER BY TO_NUMBER(PE.SEQ)
-        """;
+                            with ouid as
+                          ( 
+                            select V.vf$ouid AS VFOID from product$vf V
+                            where V.md$number = ? AND V.VF$VERSION = ?
+                          )
+                         SELECT
+                                     PE.ASSOOUID ASSOOUID
+                                     , PE.PRODUCTOUID PRODUCTOUID
+                                     , PE.PARTOUID PARTOUID
+                                     , PE.SEQ
+                                     , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
+                                     , (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
+                                     , NP.MD$NUMBER AS PARTNO
+                                     , CODN(NP.NATION) AS NATION
+                                     , NP.compen_part AS COMPEN_PART
+                                     , NP.MD$DESC AS PARTNAME
+                                     , NP.VF$VERSION AS VERSION
+                                     , NVL(NP.G_L_CODE, '') AS GLCODE
+                                     , NVL(NP.SPEC, '') AS SPEC
+                                     , NVL(NP.PART_SIZE, '') AS PART_SIZE
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
+                                     , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
+                                     , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
+                                     , NVL(COD(NP.UOM), '') AS UOM
+                                     , PE.QTY
+                                     , VP.WORK_QTY
+                                     , PE.CMT
+                                     , VP.WORK_CMT
+                                     , PE.COLOR
+                                     , VP.WORK_COLOR
+                                     , NVL(CODN(NP.ORIGIN_DIV), '') DIV
+                                     , NVL(PE.MBOM, '') MBOM
+                                     , NVL(COD(NP.PART_MBOM), '') PART_MBOM
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
+                                     , NP.MD$USER USERID
+                                     , NP.OLD_CODE
+                                     , NP.OLD_CODE2
+                                     , NP.OLD_CODE3
+                                     , COD(NP.SPT) SPT
+                                     , COD(NP.PARTMPCHECK) PARTMPCHECK
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
+                                     , PE.CUSER CUSERID
+                                     , 1 LEV
+                                     , 'F' ISLEAF
+                                     , VP.UCHECK
+                                     , VP.MCHECK
+                                     , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
+                                     , PE.CDATE
+                                     , VP.MDATE
+                                     , VP.user5
+                                     , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD
+                                FROM
+                             PARTOFEBOM PE
+                            INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
+                            LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
+                            WHERE
+                             PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
+                            ORDER BY TO_NUMBER(PE.SEQ)
+                    """;
 
 
             stmt = con.prepareStatement(sql.toString());
@@ -688,7 +690,7 @@ public class ProductCommonUtil {
             stmt.setString(2, productVer);
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
 
                 //PRODUCTOUID
                 String PRODUCTOUID = rs.getString("PRODUCTOUID");
@@ -882,10 +884,10 @@ public class ProductCommonUtil {
     }*/
 
     /**
-     * @apiNote 제품(호기) 하위에서 해당 blockNo 자재 중 수정 이력(UCHECK = '1')이 있는지 확인
      * @param productNo 호기
      * @param blockNo   블럭번호
      * @return 수정 이력이 있으면 true, 없거나 조회 실패면 false
+     * @apiNote 제품(호기) 하위에서 해당 blockNo 자재 중 수정 이력(UCHECK = '1')이 있는지 확인
      */
     public static boolean checkModifyAsBlockNo(String productNo, String blockNo) {
         if (productNo == null || productNo.isBlank() || blockNo == null || blockNo.isBlank()) {
@@ -903,36 +905,36 @@ public class ProductCommonUtil {
             con = PLMDBConnection.getConnection();
 
             String sql = """
-                    WITH target_product AS (
-                        SELECT pv.vf$ouid AS productouid
-                        FROM product$vf pv
-                        JOIN product$id pi
-                          ON pi.id$ouid = pv.vf$identity
-                         AND pi.id$wip  = pv.vf$ouid
-                        WHERE pv.md$number = ?
-                    )
-                    SELECT CASE
-                               WHEN EXISTS (
-                                   SELECT 1
-                                   FROM partofebom pe
-                                   JOIN variablepart_new vp
-                                     ON vp.productouid = pe.productouid
-                                    AND vp.assoouid    = pe.assoouid
-                                   JOIN normalpart$vf np
-                                     ON np.vf$ouid = pe.partouid
-                                   JOIN blockno$sf b
-                                     ON b.sf$ouid = CASE
-                                                        WHEN np.blockno IS NOT NULL
-                                                        THEN hextodec(UPPER(SUBSTR(np.blockno, 12)))
-                                                    END
-                                   WHERE pe.productouid = (SELECT productouid FROM target_product)
-                                     AND b.md$number = ?
-                                     AND vp.ucheck = '1'
-                               ) THEN 1
-                               ELSE 0
-                           END AS has_ucheck
-                    FROM dual
-            """;
+                            WITH target_product AS (
+                                SELECT pv.vf$ouid AS productouid
+                                FROM product$vf pv
+                                JOIN product$id pi
+                                  ON pi.id$ouid = pv.vf$identity
+                                 AND pi.id$wip  = pv.vf$ouid
+                                WHERE pv.md$number = ?
+                            )
+                            SELECT CASE
+                                       WHEN EXISTS (
+                                           SELECT 1
+                                           FROM partofebom pe
+                                           JOIN variablepart_new vp
+                                             ON vp.productouid = pe.productouid
+                                            AND vp.assoouid    = pe.assoouid
+                                           JOIN normalpart$vf np
+                                             ON np.vf$ouid = pe.partouid
+                                           JOIN blockno$sf b
+                                             ON b.sf$ouid = CASE
+                                                                WHEN np.blockno IS NOT NULL
+                                                                THEN hextodec(UPPER(SUBSTR(np.blockno, 12)))
+                                                            END
+                                           WHERE pe.productouid = (SELECT productouid FROM target_product)
+                                             AND b.md$number = ?
+                                             AND vp.ucheck = '1'
+                                       ) THEN 1
+                                       ELSE 0
+                                   END AS has_ucheck
+                            FROM dual
+                    """;
 
             stmt = con.prepareStatement(sql.toString());
             stmt.setString(1, productNo);
@@ -953,12 +955,12 @@ public class ProductCommonUtil {
     }
 
     /**
-     * @apiNote 여러 호기를 한 번에 조회해서, 해당 blockNo 자재 중 수정 이력(UCHECK = '1')이 있는지 호기별로 돌려준다.
-     *          checkModifyAsBlockNo 의 다건 버전. 호기는 500개씩 나눠 IN 으로 조회 (Oracle IN 1000개 제한 대비).
      * @param productNos 호기 목록 (중복·빈 값은 제외, 입력 순서 유지)
      * @param blockNo    블럭번호
      * @return [{호기번호: "1"}, {호기번호: "0"}, ...] 수정 이력 있으면 "1", 없으면 "0".
-     *         DB 에 없는 호기와 조회 실패한 호기도 "0".
+     * DB 에 없는 호기와 조회 실패한 호기도 "0".
+     * @apiNote 여러 호기를 한 번에 조회해서, 해당 blockNo 자재 중 수정 이력(UCHECK = '1')이 있는지 호기별로 돌려준다.
+     * checkModifyAsBlockNo 의 다건 버전. 호기는 500개씩 나눠 IN 으로 조회 (Oracle IN 1000개 제한 대비).
      */
     public static ArrayList<HashMap<String, String>> checkModifyAsBlockNoList(List<String> productNos, String blockNo) {
         ArrayList<HashMap<String, String>> result = new ArrayList<>();
@@ -981,38 +983,38 @@ public class ProductCommonUtil {
             final int CHUNK = 500;
 
             String sqlTemplate = """
-                    WITH target_product AS (
-                        SELECT pv.md$number AS productno
-                             , pv.vf$ouid   AS productouid
-                        FROM product$vf pv
-                        JOIN product$id pi
-                          ON pi.id$ouid = pv.vf$identity
-                         AND pi.id$wip  = pv.vf$ouid
-                        WHERE pv.md$number IN ({IN})
-                    )
-                    SELECT tp.productno AS PRODUCTNO
-                         , CASE
-                               WHEN EXISTS (
-                                   SELECT 1
-                                   FROM partofebom pe
-                                   JOIN variablepart_new vp
-                                     ON vp.productouid = pe.productouid
-                                    AND vp.assoouid    = pe.assoouid
-                                   JOIN normalpart$vf np
-                                     ON np.vf$ouid = pe.partouid
-                                   JOIN blockno$sf b
-                                     ON b.sf$ouid = CASE
-                                                        WHEN np.blockno IS NOT NULL
-                                                        THEN hextodec(UPPER(SUBSTR(np.blockno, 12)))
-                                                    END
-                                   WHERE pe.productouid = tp.productouid
-                                     AND b.md$number = ?
-                                     AND vp.ucheck = '1'
-                               ) THEN 1
-                               ELSE 0
-                           END AS HAS_UCHECK
-                    FROM target_product tp
-            """;
+                            WITH target_product AS (
+                                SELECT pv.md$number AS productno
+                                     , pv.vf$ouid   AS productouid
+                                FROM product$vf pv
+                                JOIN product$id pi
+                                  ON pi.id$ouid = pv.vf$identity
+                                 AND pi.id$wip  = pv.vf$ouid
+                                WHERE pv.md$number IN ({IN})
+                            )
+                            SELECT tp.productno AS PRODUCTNO
+                                 , CASE
+                                       WHEN EXISTS (
+                                           SELECT 1
+                                           FROM partofebom pe
+                                           JOIN variablepart_new vp
+                                             ON vp.productouid = pe.productouid
+                                            AND vp.assoouid    = pe.assoouid
+                                           JOIN normalpart$vf np
+                                             ON np.vf$ouid = pe.partouid
+                                           JOIN blockno$sf b
+                                             ON b.sf$ouid = CASE
+                                                                WHEN np.blockno IS NOT NULL
+                                                                THEN hextodec(UPPER(SUBSTR(np.blockno, 12)))
+                                                            END
+                                           WHERE pe.productouid = tp.productouid
+                                             AND b.md$number = ?
+                                             AND vp.ucheck = '1'
+                                       ) THEN 1
+                                       ELSE 0
+                                   END AS HAS_UCHECK
+                            FROM target_product tp
+                    """;
 
             Connection con = null;
             try {
@@ -1057,13 +1059,13 @@ public class ProductCommonUtil {
 
 
     /**
-     * @apiNote 제품하위에 해당 blockNo의 부품 조회
      * @param productNo
      * @param blockNo
      * @return
+     * @apiNote 제품하위에 해당 blockNo의 부품 조회
      */
     public static ArrayList<PartInfoDTO> findBomPartAsBlockNo(String productNo, String blockNo) {
-        System.out.println("PartCommonUtil findBomPartAsBlockNo start ==-" + productNo );
+        System.out.println("PartCommonUtil findBomPartAsBlockNo start ==-" + productNo);
 
         ArrayList<PartInfoDTO> result = new ArrayList<>();
 
@@ -1076,56 +1078,56 @@ public class ProductCommonUtil {
             con = PLMDBConnection.getConnection();
 
             String sql = """
-                with ouid as
-              ( select vf$ouid AS VFOID from product$vf, product$id
-                where vf$identity = id$ouid and vf$ouid = id$wip
-                and (
-                      md$number = ?
-                    )
-              )
-             SELECT
-                         PE.ASSOOUID ASSOOUID
-                         , PE.SEQ
-                         , NP.MD$NUMBER AS PARTNO
-                         , CODN(NP.NATION) AS NATION
-                         , NP.MD$DESC AS PARTNAME
-                         , NP.VF$VERSION AS VERSION
-                         , NVL(NP.G_L_CODE, '') AS GLCODE
-                         , NVL(NP.SPEC, '') AS SPEC
-                         , NVL(NP.PART_SIZE, '') AS PART_SIZE
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
-                         , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
-                         , NVL(COD(NP.UOM), '') AS UOM
-                         , PE.QTY
-                         , VP.WORK_QTY
-                         , PE.CMT
-                         , VP.WORK_CMT
-                         , PE.COLOR
-                         , VP.WORK_COLOR
-                         , NVL(CODN(NP.ORIGIN_DIV), '') DIV
-                         , NVL(COD(NP.PART_MBOM), '') PART_MBOM
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
-                         , NP.MD$USER USERID
-                         , COD(NP.PARTMPCHECK) PARTMPCHECK
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
-                         , PE.CUSER CUSERID
-                         , 1 LEV
-                         , 'F' ISLEAF
-                         , VP.UCHECK
-                         , VP.MCHECK
-                         , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
-                         , PE.CDATE
-                         , VP.MDATE
-                    FROM
-                 PARTOFEBOM PE
-                INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
-                LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
-                WHERE
-                 PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
-                 AND (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) = ?
-                ORDER BY TO_NUMBER(PE.SEQ)
-        """;
+                            with ouid as
+                          ( select vf$ouid AS VFOID from product$vf, product$id
+                            where vf$identity = id$ouid and vf$ouid = id$wip
+                            and (
+                                  md$number = ?
+                                )
+                          )
+                         SELECT
+                                     PE.ASSOOUID ASSOOUID
+                                     , PE.SEQ
+                                     , NP.MD$NUMBER AS PARTNO
+                                     , CODN(NP.NATION) AS NATION
+                                     , NP.MD$DESC AS PARTNAME
+                                     , NP.VF$VERSION AS VERSION
+                                     , NVL(NP.G_L_CODE, '') AS GLCODE
+                                     , NVL(NP.SPEC, '') AS SPEC
+                                     , NVL(NP.PART_SIZE, '') AS PART_SIZE
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
+                                     , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
+                                     , NVL(COD(NP.UOM), '') AS UOM
+                                     , PE.QTY
+                                     , VP.WORK_QTY
+                                     , PE.CMT
+                                     , VP.WORK_CMT
+                                     , PE.COLOR
+                                     , VP.WORK_COLOR
+                                     , NVL(CODN(NP.ORIGIN_DIV), '') DIV
+                                     , NVL(COD(NP.PART_MBOM), '') PART_MBOM
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
+                                     , NP.MD$USER USERID
+                                     , COD(NP.PARTMPCHECK) PARTMPCHECK
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
+                                     , PE.CUSER CUSERID
+                                     , 1 LEV
+                                     , 'F' ISLEAF
+                                     , VP.UCHECK
+                                     , VP.MCHECK
+                                     , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
+                                     , PE.CDATE
+                                     , VP.MDATE
+                                FROM
+                             PARTOFEBOM PE
+                            INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
+                            LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
+                            WHERE
+                             PE.PRODUCTOUID = (SELECT VFOID FROM ouid)
+                             AND (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) = ?
+                            ORDER BY TO_NUMBER(PE.SEQ)
+                    """;
 
 
             stmt = con.prepareStatement(sql.toString());
@@ -1133,7 +1135,7 @@ public class ProductCommonUtil {
             stmt.setString(2, blockNo);
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
 
                 // SELECT 절에 있는 컬럼만 읽는다 (없는 컬럼을 읽으면 SQLException 으로 결과가 항상 비게 됨)
                 String SEQ = rs.getString("SEQ");
@@ -1178,10 +1180,11 @@ public class ProductCommonUtil {
     }
 
 
-
     // 제품의 OID로  해당 1레벨 BOM 조회
+
     /**
      * 제품의 OID로  해당 1레벨 BOM 조회
+     *
      * @param productOID
      * @return
      */
@@ -1197,76 +1200,76 @@ public class ProductCommonUtil {
             con = PLMDBConnection.getConnection();
 
             String sql = """
-             SELECT
-                         PE.ASSOOUID ASSOOUID
-                         , PE.PRODUCTOUID PRODUCTOUID
-                         , PE.PARTOUID PARTOUID
-                         , PE.SEQ
-                         , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
-                         , (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
-                         , (SELECT F.VF$VERSION FROM PRODUCT$VF F WHERE F.VF$OUID = PE.PRODUCTOUID) AS PARENT_VER
-                         , (SELECT TO_CHAR(TO_DATE(PRODUCT.MD$CDATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_CREDATE
-                         , (SELECT TO_CHAR(TO_DATE(PRODUCT.MD$MDATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_MODDATE
-                         , (SELECT TO_CHAR(TO_DATE(PRODUCT.APP_DATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_APP_DATE
-                         , (SELECT PRODUCT.MD$STATUS FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_STATUS
-                         , (SELECT COD(E.EL_ATYP) FROM ELV_INFO$ID A, ELV_INFO$VF E
-                            WHERE A.ID$OUID = E.VF$IDENTITY AND E.vf$ouid = A.id$wip
-                            AND E.MD$NUMBER = (SELECT F.MD$NUMBER FROM PRODUCT$VF F WHERE F.VF$OUID = PE.PRODUCTOUID) ) AS GISONG
-                         , NP.MD$NUMBER AS PARTNO
-                         , cod(NP.NATION) AS NATION
-                         , NP.compen_part AS COMPEN_PART
-                         , NP.MD$DESC AS PARTNAME
-                         , NP.VF$VERSION AS VERSION
-                         , NVL(NP.G_L_CODE, '') AS GLCODE
-                         , NVL(NP.SPEC, '') AS SPEC
-                         , NVL(NP.PART_SIZE, '') AS PART_SIZE
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
-                         , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
-                         , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
-                         , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
-                         , NVL(COD(NP.UOM), '') AS UOM
-                         , PE.QTY
-                         , VP.WORK_QTY
-                         , PE.CMT
-                         , VP.WORK_CMT
-                         , PE.COLOR
-                         , VP.WORK_COLOR
-                         , NVL(CODN(NP.ORIGIN_DIV), '') DIV
-                         , NVL(PE.MBOM, '') MBOM
-                         , NVL(COD(NP.PART_MBOM), '') PART_MBOM
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
-                         , NP.MD$USER USERID
-                         , NP.OLD_CODE
-                         , NP.OLD_CODE2
-                         , NP.OLD_CODE3
-                         , COD(NP.SPT) SPT
-                         , COD(NP.PARTMPCHECK) PARTMPCHECK
-                         , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
-                         , PE.CUSER CUSERID
-                         , 1 LEV
-                         , 'F' ISLEAF
-                         , VP.UCHECK AS UCHECK  -- 수정여부
-                         , VP.MCHECK
-                         , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
-                         , PE.CDATE
-                         , VP.MDATE
-                         , VP.user5
-                         , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD -- 하위BOM 존재여부
-                    FROM
-                 PARTOFEBOM PE
-                INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
-                LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
-                WHERE
-                 PE.PRODUCTOUID = ?
-                ORDER BY TO_NUMBER(PE.SEQ)
-        """;
+                         SELECT
+                                     PE.ASSOOUID ASSOOUID
+                                     , PE.PRODUCTOUID PRODUCTOUID
+                                     , PE.PARTOUID PARTOUID
+                                     , PE.SEQ
+                                     , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
+                                     , (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
+                                     , (SELECT F.VF$VERSION FROM PRODUCT$VF F WHERE F.VF$OUID = PE.PRODUCTOUID) AS PARENT_VER
+                                     , (SELECT TO_CHAR(TO_DATE(PRODUCT.MD$CDATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_CREDATE
+                                     , (SELECT TO_CHAR(TO_DATE(PRODUCT.MD$MDATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_MODDATE
+                                     , (SELECT TO_CHAR(TO_DATE(PRODUCT.APP_DATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_APP_DATE
+                                     , (SELECT PRODUCT.MD$STATUS FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_STATUS
+                                     , (SELECT COD(E.EL_ATYP) FROM ELV_INFO$ID A, ELV_INFO$VF E
+                                        WHERE A.ID$OUID = E.VF$IDENTITY AND E.vf$ouid = A.id$wip
+                                        AND E.MD$NUMBER = (SELECT F.MD$NUMBER FROM PRODUCT$VF F WHERE F.VF$OUID = PE.PRODUCTOUID) ) AS GISONG
+                                     , NP.MD$NUMBER AS PARTNO
+                                     , cod(NP.NATION) AS NATION
+                                     , NP.compen_part AS COMPEN_PART
+                                     , NP.MD$DESC AS PARTNAME
+                                     , NP.VF$VERSION AS VERSION
+                                     , NVL(NP.G_L_CODE, '') AS GLCODE
+                                     , NVL(NP.SPEC, '') AS SPEC
+                                     , NVL(NP.PART_SIZE, '') AS PART_SIZE
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
+                                     , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
+                                     , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
+                                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
+                                     , NVL(COD(NP.UOM), '') AS UOM
+                                     , PE.QTY
+                                     , VP.WORK_QTY
+                                     , PE.CMT
+                                     , VP.WORK_CMT
+                                     , PE.COLOR
+                                     , VP.WORK_COLOR
+                                     , NVL(CODN(NP.ORIGIN_DIV), '') DIV
+                                     , NVL(PE.MBOM, '') MBOM
+                                     , NVL(COD(NP.PART_MBOM), '') PART_MBOM
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
+                                     , NP.MD$USER USERID
+                                     , NP.OLD_CODE
+                                     , NP.OLD_CODE2
+                                     , NP.OLD_CODE3
+                                     , COD(NP.SPT) SPT
+                                     , COD(NP.PARTMPCHECK) PARTMPCHECK
+                                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
+                                     , PE.CUSER CUSERID
+                                     , 1 LEV
+                                     , 'F' ISLEAF
+                                     , VP.UCHECK AS UCHECK  -- 수정여부
+                                     , VP.MCHECK
+                                     , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
+                                     , PE.CDATE
+                                     , VP.MDATE
+                                     , VP.user5
+                                     , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD -- 하위BOM 존재여부
+                                FROM
+                             PARTOFEBOM PE
+                            INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
+                            LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
+                            WHERE
+                             PE.PRODUCTOUID = ?
+                            ORDER BY TO_NUMBER(PE.SEQ)
+                    """;
 
 
             stmt = con.prepareStatement(sql.toString());
             stmt.setString(1, productOID);
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
 
                 //PRODUCTOUID
                 String PRODUCTOUID = rs.getString("PRODUCTOUID");
@@ -1345,6 +1348,7 @@ public class ProductCommonUtil {
 
     /**
      * 제품의 하위 bom 조회 (제품oid와 partNo로 )
+     *
      * @param productOID
      * @param partNo
      * @return
@@ -1361,70 +1365,70 @@ public class ProductCommonUtil {
             con = PLMDBConnection.getConnection();
 
             String sql = """
-             SELECT
-                     PE.ASSOOUID ASSOOUID
-                     , PE.PRODUCTOUID PRODUCTOUID
-                     , PE.PARTOUID PARTOUID
-                     , PE.SEQ
-                     , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
-                     , (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
-                     , (SELECT F.VF$VERSION FROM PRODUCT$VF F WHERE F.VF$OUID = PE.PRODUCTOUID) AS PARENT_VER
-                     , (SELECT TO_CHAR(TO_DATE(PRODUCT.MD$CDATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_CREDATE
-                     , (SELECT TO_CHAR(TO_DATE(PRODUCT.MD$MDATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_MODDATE
-                     , (SELECT TO_CHAR(TO_DATE(PRODUCT.APP_DATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_APP_DATE
-                     , (SELECT PRODUCT.MD$STATUS FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_STATUS
-                     , (SELECT COD(E.EL_ATYP) FROM ELV_INFO$ID A, ELV_INFO$VF E
-                        WHERE A.ID$OUID = E.VF$IDENTITY AND E.vf$ouid = A.id$wip
-                        AND E.MD$NUMBER = (SELECT F.MD$NUMBER FROM PRODUCT$VF F WHERE F.VF$OUID = PE.PRODUCTOUID) ) AS GISONG
-                     , NP.MD$NUMBER AS PARTNO
-                     , cod(NP.NATION) AS NATION
-                     , NP.compen_part AS COMPEN_PART
-                     , NP.MD$DESC AS PARTNAME
-                     , NP.VF$VERSION AS VERSION
-                     , NVL(NP.G_L_CODE, '') AS GLCODE
-                     , NVL(NP.SPEC, '') AS SPEC
-                     , NVL(NP.PART_SIZE, '') AS PART_SIZE
-                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
-                     , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
-                     , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
-                     , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
-                     , NVL(COD(NP.UOM), '') AS UOM
-                     , PE.QTY
-                     , VP.WORK_QTY
-                     , PE.CMT
-                     , VP.WORK_CMT
-                     , PE.COLOR
-                     , VP.WORK_COLOR
-                     , NVL(CODN(NP.ORIGIN_DIV), '') DIV
-                     , NVL(PE.MBOM, '') MBOM
-                     , NVL(COD(NP.PART_MBOM), '') PART_MBOM
-                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
-                     , NP.MD$USER USERID
-                     , NP.OLD_CODE
-                     , NP.OLD_CODE2
-                     , NP.OLD_CODE3
-                     , COD(NP.SPT) SPT
-                     , COD(NP.PARTMPCHECK) PARTMPCHECK
-                     , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
-                     , PE.CUSER CUSERID
-                     , 1 LEV
-                     , 'F' ISLEAF
-                     , VP.UCHECK AS UCHECK  -- 수정여부
-                     , VP.MCHECK
-                     , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
-                     , PE.CDATE
-                     , VP.MDATE
-                     , VP.user5
-                 --    , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD -- 하위BOM 존재여부
-                    FROM
-                 PARTOFEBOM PE
-                INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
-                LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
-                WHERE
-                 PE.PRODUCTOUID = ?
-                 AND MD$NUMBER = ?
-                ORDER BY TO_NUMBER(PE.SEQ)
-        """;
+                         SELECT
+                                 PE.ASSOOUID ASSOOUID
+                                 , PE.PRODUCTOUID PRODUCTOUID
+                                 , PE.PARTOUID PARTOUID
+                                 , PE.SEQ
+                                 , (SELECT MD$NUMBER FROM PRODUCT$VF WHERE VF$OUID = PE.PRODUCTOUID) PARENTNO
+                                 , (SELECT COUNT(*) FROM PARTANDCAD$AS WHERE AS$END1 = PE.PARTOUID) CADCNT
+                                 , (SELECT F.VF$VERSION FROM PRODUCT$VF F WHERE F.VF$OUID = PE.PRODUCTOUID) AS PARENT_VER
+                                 , (SELECT TO_CHAR(TO_DATE(PRODUCT.MD$CDATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_CREDATE
+                                 , (SELECT TO_CHAR(TO_DATE(PRODUCT.MD$MDATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_MODDATE
+                                 , (SELECT TO_CHAR(TO_DATE(PRODUCT.APP_DATE, 'YYYYMMDDHH24MISS'), 'YYYY-MM-DD') FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_APP_DATE
+                                 , (SELECT PRODUCT.MD$STATUS FROM PRODUCT$VF PRODUCT WHERE PRODUCT.VF$OUID = PE.PRODUCTOUID) AS PROD_STATUS
+                                 , (SELECT COD(E.EL_ATYP) FROM ELV_INFO$ID A, ELV_INFO$VF E
+                                    WHERE A.ID$OUID = E.VF$IDENTITY AND E.vf$ouid = A.id$wip
+                                    AND E.MD$NUMBER = (SELECT F.MD$NUMBER FROM PRODUCT$VF F WHERE F.VF$OUID = PE.PRODUCTOUID) ) AS GISONG
+                                 , NP.MD$NUMBER AS PARTNO
+                                 , cod(NP.NATION) AS NATION
+                                 , NP.compen_part AS COMPEN_PART
+                                 , NP.MD$DESC AS PARTNAME
+                                 , NP.VF$VERSION AS VERSION
+                                 , NVL(NP.G_L_CODE, '') AS GLCODE
+                                 , NVL(NP.SPEC, '') AS SPEC
+                                 , NVL(NP.PART_SIZE, '') AS PART_SIZE
+                                 , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCKNO
+                                 , (SELECT NVL(LOSSRATE, '') FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) LOSSRATE
+                                 , (SELECT COD(BLOCK_OPT) FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.BLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.BLOCKNO, 12))))) BLOCK_OPT
+                                 , (SELECT MD$NUMBER FROM BLOCKNO$SF WHERE SF$OUID =  DECODE(NP.UPPERBLOCKNO, NULL, NULL, HEXTODEC(UPPER(SUBSTR(NP.UPPERBLOCKNO, 12))))) UPPERBLOCKNO
+                                 , NVL(COD(NP.UOM), '') AS UOM
+                                 , PE.QTY
+                                 , VP.WORK_QTY
+                                 , PE.CMT
+                                 , VP.WORK_CMT
+                                 , PE.COLOR
+                                 , VP.WORK_COLOR
+                                 , NVL(CODN(NP.ORIGIN_DIV), '') DIV
+                                 , NVL(PE.MBOM, '') MBOM
+                                 , NVL(COD(NP.PART_MBOM), '') PART_MBOM
+                                 , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = NP.MD$USER) USERNAME
+                                 , NP.MD$USER USERID
+                                 , NP.OLD_CODE
+                                 , NP.OLD_CODE2
+                                 , NP.OLD_CODE3
+                                 , COD(NP.SPT) SPT
+                                 , COD(NP.PARTMPCHECK) PARTMPCHECK
+                                 , (SELECT MD$DESC FROM FUSER$SF WHERE MD$NUMBER = PE.CUSER) CUSERNAME
+                                 , PE.CUSER CUSERID
+                                 , 1 LEV
+                                 , 'F' ISLEAF
+                                 , VP.UCHECK AS UCHECK  -- 수정여부
+                                 , VP.MCHECK
+                                 , NVL(COD(NP.PART_DIVISION), '') AS PART_DIVISION
+                                 , PE.CDATE
+                                 , VP.MDATE
+                                 , VP.user5
+                             --    , (SELECT COUNT(1) FROM PARTOFPART$AC WHERE AS$END1=NP.VF$OUID AND ROWNUM=1) AS HASCHILD -- 하위BOM 존재여부
+                                FROM
+                             PARTOFEBOM PE
+                            INNER JOIN NORMALPART$VF NP ON PE.PARTOUID = NP.VF$OUID
+                            LEFT OUTER JOIN VARIABLEPART_NEW VP ON VP.PRODUCTOUID = PE.PRODUCTOUID AND VP.ASSOOUID = PE.ASSOOUID
+                            WHERE
+                             PE.PRODUCTOUID = ?
+                             AND MD$NUMBER = ?
+                            ORDER BY TO_NUMBER(PE.SEQ)
+                    """;
 
 
             stmt = con.prepareStatement(sql.toString());
@@ -1432,7 +1436,7 @@ public class ProductCommonUtil {
             stmt.setString(2, partNo);
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
 
                 //PRODUCTOUID
                 String PRODUCTOUID = rs.getString("PRODUCTOUID");
@@ -1511,6 +1515,7 @@ public class ProductCommonUtil {
 
     /**
      * 제품 1레벨의 하위 BOM 조회
+     *
      * @param productOid
      * @param partOid
      */
@@ -1592,7 +1597,7 @@ public class ProductCommonUtil {
 
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
                 String LEV = rs.getString("LEV");
                 String PARTNO = rs.getString("PARTNO");
                 String PARTNAME = rs.getString("PARTNAME");
@@ -1647,6 +1652,7 @@ public class ProductCommonUtil {
 
     /**
      * 제품 1레벨의 하위 BOM 조회
+     *
      * @param productOid
      * @param partOid
      */
@@ -1728,7 +1734,7 @@ public class ProductCommonUtil {
 
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
                 String LEV = rs.getString("LEV");
                 String PARTNO = rs.getString("PARTNO");
                 String PARTNAME = rs.getString("PARTNAME");
@@ -1787,6 +1793,7 @@ public class ProductCommonUtil {
     /**
      * 최초설계완료BOM 조회
      * 해당 호기의 최초설계BOM 조회
+     *
      * @param productNo
      * @return
      */
@@ -1892,7 +1899,7 @@ public class ProductCommonUtil {
 
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
                 String hogi = rs.getString("MD$NUMBER");
                 String productVer = rs.getString("VF$VERSION");
                 String hogiName = rs.getString("MD$DESC");
@@ -1936,6 +1943,7 @@ public class ProductCommonUtil {
 
     /**
      * 특정일 기준으로 제품들 중 수정한 자재 조회
+     *
      * @param startDate
      * @param endDate
      * @return
@@ -2013,7 +2021,7 @@ public class ProductCommonUtil {
                     WHERE
                      PE.PRODUCTOUID IN (SELECT VFOID FROM ouid)
                      AND VP.UCHECK = '1' -- 수정여부
-                        """;
+                    """;
 
 
             //System.out.println("sql.toString() = " + sql.toString());
@@ -2023,7 +2031,7 @@ public class ProductCommonUtil {
 
             rs = stmt.executeQuery();
 
-            while(rs.next()) {
+            while (rs.next()) {
                 String hogi = rs.getString("PARENTNO");
                 String PARTNO = rs.getString("PARTNO");
                 String PARTNAME = rs.getString("PARTNAME");

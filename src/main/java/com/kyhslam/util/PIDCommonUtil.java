@@ -1421,7 +1421,8 @@ public class PIDCommonUtil {
             con = PLMDBConnection.getConnection();
             String sql = """
                     SELECT H.PID, H.HOUID, H.NAME, H.REG_DATE,
-                           H.VERSION, H.REMARKS, H.USERID
+                           H.VERSION, H.REMARKS, H.USERID,
+                           ( SELECT F.MD$DESC FROM FUSER$SF F WHERE F.MD$NUMBER = H.USERID ) AS USERNAME
                     FROM variant_H H
                     --WHERE H.PID = 'EL_PB185B'
                     WHERE H.PID = ?
@@ -1442,6 +1443,7 @@ public class PIDCommonUtil {
                 String VERSION = rs.getString("VERSION");
                 String REMARKS = rs.getString("REMARKS");
                 String USERID = rs.getString("USERID");
+                String USERNAME = rs.getString("USERNAME"); // 작성자명 (FUSER$SF.MD$DESC)
 
 
                 HashMap<String, String> oMap = new HashMap<>();
@@ -1452,6 +1454,7 @@ public class PIDCommonUtil {
                 oMap.put("VERSION", VERSION);
                 oMap.put("REMARKS", REMARKS);
                 oMap.put("USERID", USERID);
+                oMap.put("USERNAME", USERNAME);
 
                 result.add(oMap);
             }

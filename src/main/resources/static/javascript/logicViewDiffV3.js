@@ -133,6 +133,7 @@
                             const name = item.NAME || item.name || '';
                             const pidStr = item.PID || item.pid || '';
                             const houid = item.HOUID || item.houid || '';
+                            const userName = String(item.USERNAME || item.userName || '').trim();   // 작성자 (FUSER$SF.MD$DESC)
 
                             value = houid || version || pidStr || name || remarks;
 
@@ -143,6 +144,7 @@
                             if (name) parts.push(name);
                             if (!parts.length && pidStr) parts.push(pidStr);
                             if (remarks) parts.push(remarks);
+                            if (userName) parts.push('작성자 ' + userName);
                             text = parts.join(' | ') || value;
                         } else {
                             return;
