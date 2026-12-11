@@ -223,12 +223,33 @@
         .pid-tbl td.key-col:nth-child(4),
         .pid-tbl thead th:nth-child(4) { border-right: 1px solid var(--line-strong); }
 
-        /* PID 컬럼 가로 스크롤 시 좌측 고정 */
+        /* PID · NO 컬럼 가로 스크롤 시 좌측 고정
+           --pid-w : PID 컬럼 실제 너비 (renderTable 후 JS 가 측정해서 넣는다) */
         .pid-tbl thead th:first-child { position: sticky; left: 0; z-index: 6; }
         .pid-tbl tbody td:first-child {
             position: sticky; left: 0; z-index: 2;
-            color: var(--primary); box-shadow: inset -1px 0 0 var(--line-strong);
+            color: var(--primary);
         }
+        .pid-tbl thead th:nth-child(2) { position: sticky; left: var(--pid-w, 0px); z-index: 6; }
+        .pid-tbl tbody td:nth-child(2) { position: sticky; left: var(--pid-w, 0px); z-index: 2; }
+        /* 고정 영역 끝(NO 오른쪽)에 구분선 */
+        .pid-tbl thead th:nth-child(2),
+        .pid-tbl tbody td:nth-child(2) { box-shadow: inset -1px 0 0 var(--line-strong); }
+
+        /* PID 클릭 복사 버튼 */
+        .pid-copy {
+            display: inline-flex; align-items: center; gap: 6px;
+            margin: -4px -6px; padding: 4px 6px; border-radius: 6px;
+            border: none; background: transparent; cursor: copy;
+            font: inherit; color: inherit; white-space: nowrap;
+            transition: background .12s, color .12s;
+        }
+        .pid-copy:hover { background: var(--primary-soft); }
+        .pid-copy:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+        .pid-copy .ic { opacity: 0; flex-shrink: 0; transition: opacity .12s; }
+        .pid-copy:hover .ic, .pid-copy:focus-visible .ic, .pid-copy.copied .ic { opacity: .75; }
+        .pid-copy.copied { color: #15803D; background: rgba(22,163,74,.10); }
+        .dark .pid-copy.copied { color: #4ADE80; background: rgba(74,222,128,.12); }
 
         .pid-tbl td.dim { color: #B3BBC6; }
         .dark .pid-tbl td.dim { color: #4B515B; }
@@ -1204,11 +1225,15 @@
             const cells = visibleCols.map((c, ci) => {
                 const v = row[c] ?? '';
                 const cls = ci < 4 ? 'key-col' : (isEmptyVal(v) ? 'dim' : '');
+                if (c === 'PID' && v !== '') {
+                    return `<td class="${cls}"><button type="button" class="pid-copy" data-copy="${escapeHtml(v)}" title="클릭하여 PID 복사" aria-label="PID ${escapeHtml(v)} 복사">${escapeHtml(v)}${COPY_ICON}</button></td>`;
+                }
                 return `<td class="${cls}">${escapeHtml(v)}</td>`;
             }).join('');
             return `<tr data-idx="${start + i}">${cells}</tr>`;
         }).join('');
         $id('contentTable').innerHTML = html;
+        syncStickyCols();
 
         // stats
         $id('resultStat').textContent = viewData.length.toLocaleString() + '건';
@@ -1217,6 +1242,45 @@
 
         renderPager(totalPages);
     }
+
+    /* ══════════ 고정 컬럼(PID·NO) 위치 ══════════
+       NO 의 left = PID 컬럼 실제 너비. 값 길이·폰트에 따라 달라지므로 렌더 후 측정한다. */
+    function syncStickyCols() {
+        const th = $id('headerInfo').firstElementChild;
+        if (th) $id('infoTable').style.setProperty('--pid-w', th.getBoundingClientRect().width + 'px');
+    }
+    window.addEventListener('resize', syncStickyCols);
+
+    /* ══════════ PID 클릭 → 클립보드 복사 ══════════ */
+    const COPY_ICON = '<svg class="ic" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
+
+    async function copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch (err) {
+            // http 환경 등 clipboard API 미지원 시 폴백
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        }
+    }
+
+    $id('contentTable').addEventListener('click', async (e) => {
+        const btn = e.target.closest('.pid-copy');
+        if (!btn) return;
+        const pid = btn.dataset.copy;
+        await copyText(pid);
+        document.querySelectorAll('.pid-copy.copied').forEach(b => b.classList.remove('copied'));
+        btn.classList.add('copied');
+        clearTimeout(btn._copiedTimer);
+        btn._copiedTimer = setTimeout(() => btn.classList.remove('copied'), 1200);
+        toast(`PID "${pid}" 를 복사했습니다.`);
+    });
 
     function escapeHtml(v) {
         return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
