@@ -49,7 +49,7 @@ public class EXCEL_20261208 {
         //String outFileName = fileName.replace(".xlsx", "_result.xlsx");
 
         final String BLOCK_NO = "B120B03";
-        final int START_ROW = 2;      // 데이터 시작 행 (0부터 셈)
+        final int START_ROW = 7800;      // 데이터 시작 행 (0부터 셈)
         final int HOGI_COL = 0;       // 호기번호 열
         final int RESULT_COL = 27;    // 결과 기록 열
         final int BATCH_SIZE = 300;   // 한 번에 조회할 호기 수

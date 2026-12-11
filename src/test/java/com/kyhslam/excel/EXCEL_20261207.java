@@ -3,6 +3,7 @@ package com.kyhslam.excel;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kyhslam.util.ProductCommonUtil;
+import com.kyhslam.util.pidSimulatorUp.PIDAsOfSimul;
 import com.kyhslam.util.pidSimulatorUp.SimDb;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
@@ -60,7 +61,7 @@ public class EXCEL_20261207 {
 
             int lastRow = sheet.getLastRowNum();
 
-            for (int i = 2; i <= 1000; i++) {
+            for (int i = 7000; i <= lastRow; i++) {
                 System.out.println("i = " + (i));
                 Row row = sheet.getRow(i);
 
@@ -74,20 +75,18 @@ public class EXCEL_20261207 {
                 Cell cell0 = row.getCell(0); //호기번호
                 String hogi = cell0.getStringCellValue();
 
+
                 //Cell cell5 = row.getCell(10); //CAR_WT
                 //String partNo = cell5.getStringCellValue();
 
-
-                boolean modifyFlag = ProductCommonUtil.checkModifyAsBlockNo(hogi, "B120B03");
+                /*boolean modifyFlag = ProductCommonUtil.checkModifyAsBlockNo(hogi, "B120B03");
 
                 String flagVal = "";
                 if (modifyFlag) {
                     flagVal = "1";
                 }
 
-                row.createCell(27).setCellValue(flagVal);
-
-
+                row.createCell(27).setCellValue(flagVal);*/
                 //System.out.println("hogi = " + hogi + " , " + row.getCell(2).getStringCellValue());
 
 
@@ -109,26 +108,86 @@ public class EXCEL_20261207 {
                 String XC_BWCAD_WT = "";
 
 
-                /*Map<String, Object> output = callAsOf(hogi.trim(), "20261123", "CALC_CAR_WT");
-                //System.out.println("===== 최종 OUTPUT (" + output + "건) =====");
+                //Map<String, Object> output = callAsOf(hogi.trim(), "20261123", "CALC_CAR_WT");
+                Map<String, Object> output = callAsOf(hogi.trim(), "20261123", "B120B03"); // 서버 API 호출 (느림)
+                //Map<String, Object> output = runAsOfLocal(db, hogi.trim(), "20261123", "B120B03"); // 로컬 직접 실행
+
+                //B120B03
+                System.out.println("===== 최종 OUTPUT (" + output + "건) =====");
 
 
                 row.createCell(28).setCellValue((String)output.get("XC_CAR_WT")); //XC_CAR_WT
                 row.createCell(29).setCellValue((String)output.get("XC_FLOOR_WT")); //XC_CAR_WT
                 row.createCell(30).setCellValue((String)output.get("XC_AIRCON_WT")); //XC_CAR_WT
-                row.createCell(31).setCellValue((String)output.get("XC_BALANCE_WT")); //XC_CAR_WT
-                row.createCell(32).setCellValue((String)output.get("XC_COM_WT")); //XC_CAR_WT
+
+
+                //밸런스
+                XC_BALANCE_WT = (String)output.get("XC_BALANCE_WT");
+                if(XC_BALANCE_WT == null || XC_BALANCE_WT.isEmpty()) {
+                    row.createCell(31).setCellValue((String)output.get("NEW_BALANCE_WT")); //XC_CAR_WT
+                } else {
+                    row.createCell(31).setCellValue((String)output.get("XC_BALANCE_WT")); //XC_CAR_WT
+                }
+
+
+
+                XC_COM_WT = (String)output.get("XC_COM_WT");
+                if(XC_COM_WT == null || XC_COM_WT.isEmpty()) {
+                    row.createCell(32).setCellValue((String)output.get("NEW_COM_WT")); //XC_CAR_WT
+                } else {
+                    row.createCell(32).setCellValue((String)output.get("XC_COM_WT")); //XC_CAR_WT
+                }
+
+
                 row.createCell(33).setCellValue((String)output.get("XC_PAD_WT")); //XC_PAD_WT
                 row.createCell(34).setCellValue((String)output.get("XC_ADD_WT")); //XC_CAR_WT
-                row.createCell(35).setCellValue((String)output.get("XC_WALL_WT")); //XC_CAR_WT
-                row.createCell(36).setCellValue((String)output.get("XC_CEILING_WT")); //XC_CAR_WT
+
+
+                //CH 비표준
+                XC_WALL_WT = (String)output.get("XC_WALL_WT");
+                if(XC_WALL_WT == null || XC_WALL_WT.isEmpty()) {
+                    row.createCell(35).setCellValue((String)output.get("NEW_WALL_WT")); //XC_CAR_WT
+                } else {
+                    row.createCell(35).setCellValue((String)output.get("XC_WALL_WT")); //XC_CAR_WT
+                }
+
+                //CELING
+                XC_CEILING_WT = (String)output.get("XC_CEILING_WT");
+                if(XC_CEILING_WT == null || XC_CEILING_WT.isEmpty()) {
+                    row.createCell(36).setCellValue((String)output.get("NEW_CEILING_WT")); //XC_CAR_WT
+                } else {
+                    row.createCell(36).setCellValue((String)output.get("XC_CEILING_WT")); //XC_CAR_WT
+                }
+                //row.createCell(36).setCellValue((String)output.get("XC_CEILING_WT")); //XC_CAR_WT
+
 
                 row.createCell(37).setCellValue((String)output.get("XC_EMG_WT"));
                 row.createCell(38).setCellValue((String)output.get("XC_THRU_WT"));
                 row.createCell(39).setCellValue((String)output.get("XC_OB_WT"));
                 row.createCell(40).setCellValue((String)output.get("XC_CS_WT"));
-                row.createCell(41).setCellValue((String)output.get("XC_DIS_WT"));
-                row.createCell(42).setCellValue((String)output.get("XC_BWCAD_WT"));*/
+
+
+                //XC_DIS_WT : 장애인용 OPB
+                XC_DIS_WT = (String)output.get("XC_DIS_WT");
+                if(XC_DIS_WT == null || XC_DIS_WT.isEmpty()) {
+                    row.createCell(41).setCellValue((String)output.get("NEW_DIS_WT"));
+                } else {
+                    row.createCell(41).setCellValue((String)output.get("XC_DIS_WT"));
+                }
+                //row.createCell(41).setCellValue((String)output.get("XC_DIS_WT"));
+
+
+                //NEW_BWCAD_WT
+                //row.createCell(42).setCellValue((String)output.get("XC_BWCAD_WT"));
+                //풍음대책이중구조 : XC_BWCAD_WT
+                XC_BWCAD_WT = (String)output.get("XC_BWCAD_WT");
+                if(XC_BWCAD_WT == null || XC_BWCAD_WT.isEmpty()) {
+                    row.createCell(42).setCellValue((String)output.get("NEW_BWCAD_WT"));
+                } else {
+                    row.createCell(42).setCellValue((String)output.get("XC_BWCAD_WT"));
+                }
+
+
             }
 
             try (FileOutputStream fos = new FileOutputStream(fileName)) {
@@ -186,6 +245,28 @@ public class EXCEL_20261207 {
         ObjectMapper mapper = new ObjectMapper();
 
         return mapper.readValue(response.body(), new TypeReference<LinkedHashMap<String, Object>>() {});
+    }
+
+    /**
+     * 서버 API(/simulateup/simulatePidAsOf) 를 거치지 않고 같은 로직을 로컬에서 바로 실행 → 최종 OUTPUT (KEY → 값).
+     * PIDSimulatorUpController.simulatePidAsOf → PIDSimulatorUpService.simulateAsOf → PIDAsOfSimul.run 과 동일.
+     * 호출마다 DB 를 새로 열지 않고 main 에서 연 SimDb 를 재사용한다.
+     * 값은 API(JSON) 응답과 맞추기 위해 문자열로 바꿔 돌려준다 (호출부의 (String) 캐스팅 유지).
+     */
+    private static Map<String, Object> runAsOfLocal(SimDb db, String hogi, String date, String pid) throws Exception {
+        long start = System.currentTimeMillis();
+
+        PIDAsOfSimul.Result result = PIDAsOfSimul.run(db, hogi, date, pid, false);
+
+        Map<String, Object> output = new LinkedHashMap<>();
+        result.output.forEach((k, v) -> output.put(k, v == null ? null : String.valueOf(v)));
+
+        System.out.println("[AsOf LOCAL] " + hogi + " / " + pid + " v" + result.runVersion + " 기준일=" + result.asOfDate
+                + " : " + (System.currentTimeMillis() - start) + "ms, OUTPUT " + output.size() + "건");
+        for (String w : result.warnings)
+            System.out.println("[AsOf LOCAL][WARN] " + hogi + " / " + pid + " : " + w);
+
+        return output;
     }
 
     private static String enc(String v) {
