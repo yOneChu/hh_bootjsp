@@ -282,20 +282,42 @@
             : `현재 연산자(${op}) 기준 → 입력한 ${filled}개 단계를 ${conn} 로 묶어 조회합니다.`;
     }
 
+    /* 단독 / AND 설명 — 선택한 항목·값으로 예시를 만들어 보여준다
+       (서버: 단독 = makeConnectQuery 같은 번호 짝 비교 / AND = makeConnectQueryV2 번호 무관) */
     function syncJoinHint() {
         const join = $id('joinOp').value;
-        const hasC2 = $id('pidVal02').value.trim() !== '' && $id('spec-01').value !== 'REMARKS';
-        let msg;
-        if (!hasC2) {
-            msg = 'AND 선택 시 조건 1·2 모두 만족하는 행 조회';
+        const f1 = $id('spec-01').value, f2 = $id('spec-02').value;
+        const v1 = $id('pidVal').value.trim(), v2 = $id('pidVal02').value.trim();
+        const isRemarks = f1 === 'REMARKS';
+        const cut = (s) => s.length > 14 ? s.slice(0, 13) + '…' : s;
+        const e1 = escapeHtml(f1), e2 = escapeHtml(f2);
+        const x1 = `"${escapeHtml(cut(v1 || '값1'))}"`, x2 = `"${escapeHtml(cut(v2 || '값2'))}"`;
+        const ok = '<span class="jh-ok">조회</span>', no = '<span class="jh-no">제외</span>';
+        const pairKey = [f1, f2].sort().join('-');
+        const related = pairKey === 'CON-SPEC' || pairKey === 'KEY-VAL';
+
+        let html;
+        if (isRemarks) {
+            html = `<span class="jh-line">조건 01 이 <b>REMARKS</b> 이면 조건 02 는 적용되지 않습니다.</span>`;
         } else if (join === 'F') {
-            msg = '조건 01·02 가 같은 번호에서 함께 만족하는 행 (SPEC1↔VAL1 처럼 짝이 맞는 경우)';
+            if (f1 === f2) {
+                html = `<span class="jh-line"><b class="jh-tag">단독</b>같은 칸 하나(${e1}1, ${e1}2 …)가 조건 01·02 를 <b>동시에</b> 만족하는 행만 조회</span>`;
+            } else {
+                html = `<span class="jh-line"><b class="jh-tag">단독</b><b>같은 번호의 짝</b>(${e1}1↔${e2}1, ${e1}2↔${e2}2 …) 중 `
+                     + `<b>한 쌍</b>에서 조건 01·02 가 모두 맞는 행만 조회</span>`
+                     + `<span class="jh-ex"><span class="jh-row"><em>예</em>${e1}3 ${x1} + ${e2}3 ${x2} → ${ok}</span>`
+                     + `<span class="jh-row"><em></em>${e1}3 ${x1} + ${e2}7 ${x2} → ${no} · 번호가 다름</span></span>`;
+                if (!related) html += `<span class="jh-ex jh-dim">※ 보통 SPEC↔CON, KEY↔VAL 처럼 짝이 되는 항목끼리 사용합니다.</span>`;
+            }
         } else if (join === 'AND') {
-            msg = 'AND 선택 시 조건 1·2 모두 만족하는 행 조회';
+            html = `<span class="jh-line"><b class="jh-tag">AND</b>번호와 <b>상관없이</b>, 한 행 안에 조건 01·02 값이 각각 어느 칸에든 있으면 조회</span>`
+                 + (f1 === f2 ? '' : `<span class="jh-ex"><span class="jh-row"><em>예</em>${e1}3 ${x1} + ${e2}3 ${x2} → ${ok}</span>`
+                 + `<span class="jh-row"><em></em>${e1}3 ${x1} + ${e2}7 ${x2} → ${ok} · 번호가 달라도 됨</span></span>`);
         } else {
-            msg = '조건 01 또는 조건 02 중 하나라도 만족';
+            html = `<span class="jh-line">조건 01 또는 조건 02 중 하나라도 만족</span>`;
         }
-        $id('joinHint').textContent = msg;
+        if (!isRemarks && !v2) html += `<span class="jh-ex jh-dim">조건 02 값을 입력해야 적용됩니다 · 비워두면 조건 01 만으로 검색</span>`;
+        $id('joinHint').innerHTML = html;
     }
 
     function refreshPreview() {
@@ -326,8 +348,73 @@
                     .join(` <span class="q-j">${conn}</span> `);
                 html = `( ${html} ) <span class="q-j">AND</span> ( ${grp} )`;
             }
+            // 조건 02 를 쓰면 요약만으로는 이해하기 어려워 실제 WHERE 절 모양을 함께 보여준다
+            if (v2 && join === 'F') html += buildPairSql(f1, o1, v1, f2, o2, v2, pgOp, pgVals);
+            else if (v2 && join === 'AND') html += buildAndSql(f1, o1, v1, f2, o2, v2, pgOp, pgVals);
         }
         $id('queryPreview').innerHTML = html;
+    }
+
+    /* ── 단독 검색식 → 쿼리 형태 (서버 PIDCommonUtil.makeConnectQuery + PID GROUP 과 같은 규칙) ──
+       조건01 : LIKE → LIKE '%v%' / 그 외 → = 'v'
+       조건02 : LIKE·NOT LIKE → '%v%' / NOT_EQUAL → != / 그 외 → =
+       PID GROUP : LIKE·NOT LIKE → '%v%' / EQUAL → = / NOT EQUAL → != , NOT 계열이면 AND 로 연결 */
+    function slotCount(f) { return (f === 'KEY' || f === 'VAL') ? KEY_MAX : SPEC_MAX; }
+    function sqlCond(col, op, v) {
+        let o = op, val = v;
+        if (op === 'LIKE' || op === 'NOT LIKE') val = `%${v}%`;
+        else if (op === 'NOT_EQUAL' || op === 'NOT EQUAL') o = '!=';
+        else o = '=';
+        return `<span class="q-f">${escapeHtml(col)}</span> <span class="q-o">${escapeHtml(o)}</span> <span class="q-s">'${escapeHtml(val)}'</span>`;
+    }
+    const qLn = (ind, body, cls) => `<div class="q-ln${cls ? ' ' + cls : ''}"><span class="q-ind">${ind}</span><span>${body}</span></div>`;
+    const qKw = (s) => `<span class="q-k">${s}</span>`;
+    const qCm = (s) => `<span class="q-cm">${s}</span>`;
+    /* OR 로 이어지는 블록: 1 · 2 · … · last (가운데는 한 줄로 줄임) */
+    function qOrBlock(item, midText, last) {
+        let rows = qLn('', item(1), 'q-in');
+        if (last >= 2) rows += qLn(qKw('OR'), item(2), 'q-in');
+        if (last >= 4) rows += qLn(qKw('OR'), qCm(midText), 'q-in');
+        if (last >= 3) rows += qLn(qKw('OR'), item(last), 'q-in');
+        return rows;
+    }
+    function qPidGroup(pgOp, pgVals) {
+        if (!pgVals.length) return '';
+        const conn = pgOp.trim().startsWith('NOT') ? 'AND' : 'OR';
+        const grp = pgVals.map(v => sqlCond('PID', pgOp.trim(), v)).join(` ${qKw(conn)} `);
+        return qLn('', `${qKw('AND')} ( ${grp} )`);
+    }
+
+    function buildPairSql(f1, o1, v1, f2, o2, v2, pgOp, pgVals) {
+        const op1 = o1 === 'LIKE' ? 'LIKE' : 'EQUAL';
+        const last = Math.min(slotCount(f1), slotCount(f2));
+        const pair = (i) => `( ${sqlCond(f1 + i, op1, v1)} ${qKw('AND')} ${sqlCond(f2 + i, o2, v2)} )`;
+
+        let rows = qLn('', qCm(`-- 같은 번호 짝 ${last}쌍 중 하나라도 두 조건을 모두 만족하는 행 (각 PID 최신 버전 · 한 행 기준)`));
+        rows += qLn('', `${qKw('WHERE')} (`);
+        rows += qOrBlock(pair, `… ${f1}3↔${f2}3 ~ ${f1}${last - 1}↔${f2}${last - 1} 도 같은 방식`, last);
+        rows += qLn('', ')');
+        rows += qPidGroup(pgOp, pgVals);
+        return `<div class="q-sql">${rows}</div>`;
+    }
+
+    /* ── AND 검색식 → 쿼리 형태 (서버 PIDCommonUtil.makeConnectQueryV2 와 같은 규칙) ──
+       조건01 칸 전체(OR) AND 조건02 칸 전체(OR) — 번호는 서로 상관없고, 항목별 칸 수를 따로 쓴다 */
+    function buildAndSql(f1, o1, v1, f2, o2, v2, pgOp, pgVals) {
+        const op1 = o1 === 'LIKE' ? 'LIKE' : 'EQUAL';
+        const n1 = slotCount(f1), n2 = slotCount(f2);
+        const c1 = (i) => sqlCond(f1 + i, op1, v1);
+        const c2 = (i) => sqlCond(f2 + i, o2, v2);
+
+        let rows = qLn('', qCm(`-- 한 행 안에서 조건 01 이 ${f1}1~${n1} 중 어디든 맞고, 조건 02 가 ${f2}1~${n2} 중 어디든 맞으면 조회 (번호 무관 · 각 PID 최신 버전)`));
+        rows += qLn('', `${qKw('WHERE')} (  ${qCm('-- 조건 01')}`);
+        rows += qOrBlock(c1, `… ${f1}3 ~ ${f1}${n1 - 1} 도 같은 방식`, n1);
+        rows += qLn('', ')');
+        rows += qLn('', `${qKw('AND')} (  ${qCm('-- 조건 02')}`);
+        rows += qOrBlock(c2, `… ${f2}3 ~ ${f2}${n2 - 1} 도 같은 방식`, n2);
+        rows += qLn('', ')');
+        rows += qPidGroup(pgOp, pgVals);
+        return `<div class="q-sql">${rows}</div>`;
     }
 
     function syncAll() {

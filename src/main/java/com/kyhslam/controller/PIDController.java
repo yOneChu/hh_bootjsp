@@ -59,6 +59,12 @@ public class PIDController {
         return "thymeleaf/logic/searchLogicPIDv4";
     }
 
+    @Description("PID 검색 결과 요약 화면 (사용 맵 · 매트릭스 · 요약표) — 검색 조건은 쿼리스트링으로 전달")
+    @GetMapping("/pid/searchPIDSummary")
+    public String searchPIDSummary() {
+        return "thymeleaf/logic/searchLogicPIDSummary";
+    }
+
     @Description("최초등록 PID — PID 조건 없이 전체를 대상으로 조회 - VAL")
     @PostMapping("/pid/findFirstPID")
     @ResponseBody

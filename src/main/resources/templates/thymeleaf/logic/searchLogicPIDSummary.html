@@ -1,0 +1,1817 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>PID 사용 요약 · 로직 PID Analytics</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+
+    <script>
+        // 렌더 전 다크모드 적용 (깜빡임 방지) — 기본값: 다크 (검색 화면과 동일한 localStorage 키 사용)
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { apple: { blue: '#0066D6', blueD: '#3B8EFF', gray1: 'var(--muted)', darkCard: '#16171A' } },
+                    fontFamily: { sans: ['Pretendard Variable', '-apple-system', 'BlinkMacSystemFont', 'Helvetica Neue', 'Arial', 'sans-serif'] },
+                    boxShadow: {
+                        card: '0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06)',
+                        cardD: '0 1px 2px rgba(0,0,0,.5)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* ══════════ Design tokens — searchLogicPIDv4.html 과 동일 + 요약 화면 전용 ══════════ */
+        :root {
+            --bg: #F3F5F8;        --surface: #FFFFFF;   --surface-2: #F8FAFC;  --surface-3: #EEF2F6;
+            --line: #E2E7EE;      --line-strong: #CBD3DD;
+            --text: #111827;      --text-2: #374151;    --muted: #5B6675;
+            --primary: #0066D6;   --primary-hover: #0057B8;
+            --primary-soft: rgba(0,102,214,.09);        --ring: rgba(0,102,214,.38);
+            --row-hover: #EAF3FF;
+
+            /* 조건 01 값 / 조건 02 값 / PID / 연결선 / 찾기 강조 */
+            --c1: #0066D6;  --c1-soft: #EAF2FD;  --c1-line: #9CC2F0;  --on-c1: #FFFFFF;
+            --c2: #5856D6;  --c2-soft: #EFEFFC;  --c2-line: #B5B4EE;  --on-c2: #FFFFFF;
+            --pid: #0F9488; --pid-soft: #DDF3F0; --pid-text: #0B6F66;
+            --f-key: #B45309; --f-rem: #7C8696;
+            --link: #B9C4D2; --hit: #F59E0B;
+        }
+        .dark {
+            --bg: #0B0C0E;        --surface: #16171A;   --surface-2: #1C1E22;  --surface-3: #24272C;
+            --line: #2A2D33;      --line-strong: #3A3F47;
+            --text: #F3F4F6;      --text-2: #D1D5DB;    --muted: #9AA3AF;
+            --primary: #3B8EFF;   --primary-hover: #62A4FF;
+            --primary-soft: rgba(59,142,255,.15);       --ring: rgba(59,142,255,.5);
+            --row-hover: #1C2A40;
+
+            --c1: #3B8EFF;  --c1-soft: #15243A;  --c1-line: #2C5A99;  --on-c1: #08111F;
+            --c2: #8B89F0;  --c2-soft: #23223C;  --c2-line: #55539C;  --on-c2: #0E0D22;
+            --pid: #2DD4BF; --pid-soft: #12302D; --pid-text: #5EEAD4;
+            --f-key: #FBBF24; --f-rem: #8A94A3;
+            --link: #3F4651; --hit: #FBBF24;
+        }
+
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg); color: var(--text);
+        }
+        ::selection { background: var(--primary-soft); }
+        [hidden] { display: none !important; }
+
+        :where(button, a, summary, label, input[type=checkbox], th[tabindex], tr[tabindex], td[tabindex]):focus-visible {
+            outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px;
+        }
+
+        /* ── 공통 카드 / 헤더 ── */
+        .sx-card {
+            background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+            box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+        }
+        .dark .sx-card { box-shadow: 0 1px 2px rgba(0,0,0,.5); }
+        .sx-ico {
+            width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        .sx-title { font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; }
+        .sx-sub   { font-size: 12.5px; color: var(--muted); }
+
+        kbd {
+            display: inline-flex; align-items: center; height: 20px; padding: 0 6px;
+            border-radius: 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px;
+            background: var(--surface); color: var(--text-2);
+            font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+
+        /* ── Buttons ── */
+        .sx-btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+            height: 34px; padding: 0 12px; border-radius: 9px; white-space: nowrap;
+            font-size: 13px; font-weight: 600; cursor: pointer;
+            background: var(--surface); color: var(--text-2); border: 1px solid var(--line);
+            transition: background .15s, border-color .15s, color .15s;
+        }
+        .sx-btn:hover { background: var(--surface-2); border-color: var(--line-strong); color: var(--text); }
+        .dark .sx-btn { background: var(--surface-2); }
+        .dark .sx-btn:hover { background: var(--surface-3); }
+        .sx-btn svg { flex-shrink: 0; opacity: .85; }
+        .sx-btn-sq { width: 34px; padding: 0; }
+        .sx-btn-primary {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            height: 40px; padding: 0 18px; border-radius: 10px; border: none; cursor: pointer;
+            background: var(--primary); color: #fff; font-size: 14px; font-weight: 700;
+            transition: background .15s;
+        }
+        .dark .sx-btn-primary { background: #2F7FF0; }
+        .sx-btn-primary:hover { background: var(--primary-hover); }
+
+        .sx-icon-btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 36px; height: 36px; border-radius: 9px; border: none; cursor: pointer;
+            background: transparent; color: var(--text-2);
+        }
+        .sx-icon-btn:hover { background: var(--surface-3); color: var(--text); }
+
+        .sx-input {
+            height: 34px; padding: 0 12px 0 34px; font-size: 13px; color: var(--text);
+            background: var(--surface); border: 1px solid var(--line-strong); border-radius: 9px; outline: none;
+            transition: border-color .15s, box-shadow .15s;
+        }
+        .dark .sx-input { background: var(--surface-2); }
+        .sx-input::placeholder { color: #8A94A3; }
+        .sx-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--ring); }
+        .sx-select {
+            height: 34px; padding: 0 30px 0 11px; font-size: 13px; color: var(--text); cursor: pointer;
+            background: var(--surface); border: 1px solid var(--line-strong); border-radius: 9px; outline: none;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' fill='none'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236B7380' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: right 11px center;
+        }
+        .dark .sx-select { background-color: var(--surface-2); }
+        .dark .sx-select option { background: #1C1E22; }
+        .sx-select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--ring); }
+
+        /* ── Segmented control ── */
+        .sx-seg {
+            display: inline-flex; background: var(--surface-3); border-radius: 10px; padding: 3px;
+            border: 1px solid var(--line);
+        }
+        .sx-seg button {
+            height: 28px; padding: 0 12px; border-radius: 7px; border: none; white-space: nowrap;
+            font-size: 12.5px; font-weight: 700; color: var(--muted); cursor: pointer;
+            background: transparent; transition: background .15s, color .15s;
+        }
+        .sx-seg button:hover:not(.on) { color: var(--text); }
+        .sx-seg button.on {
+            background: var(--surface); color: var(--primary);
+            box-shadow: 0 1px 3px rgba(16,24,40,.12), 0 0 0 1px var(--line);
+        }
+        .dark .sx-seg button.on { background: #33373E; color: #fff; box-shadow: none; }
+
+        /* ── Tabs ── */
+        .sx-tabs { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+        .sx-tabs::-webkit-scrollbar { display: none; }
+        .sx-tab {
+            position: relative; display: inline-flex; align-items: center; gap: 8px;
+            height: 46px; padding: 0 14px; border: none; background: transparent; cursor: pointer;
+            font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap;
+            transition: color .15s;
+        }
+        .sx-tab:hover { color: var(--text); }
+        .sx-tab[aria-selected="true"] { color: var(--text); }
+        .sx-tab[aria-selected="true"]::after {
+            content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2.5px;
+            border-radius: 2px; background: var(--primary);
+        }
+        .sx-tab .n {
+            display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px;
+            font-size: 11.5px; font-weight: 700; background: var(--surface-3); color: var(--text-2);
+            font-variant-numeric: tabular-nums;
+        }
+        .sx-tab[aria-selected="true"] .n { background: var(--primary-soft); color: var(--primary); }
+
+        /* ── 조건 칩 ── */
+        .sx-cond {
+            display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 12px 4px 4px;
+            border-radius: 999px; background: var(--surface); border: 1px solid var(--line);
+            font-size: 13px; color: var(--text-2); max-width: 100%;
+        }
+        .sx-cond b.tag {
+            display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px;
+            font-size: 11px; font-weight: 700; letter-spacing: .02em; color: #fff; white-space: nowrap;
+        }
+        .sx-cond code { font-family: inherit; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+
+        /* ── KPI ── */
+        .sx-top { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0,1fr)); }
+        .sx-top .sx-dist { grid-column: 1 / -1; }
+        @media (min-width: 1180px) {
+            .sx-top { grid-template-columns: repeat(4, minmax(0,1fr)) minmax(0,1.9fr); }
+            .sx-top .sx-dist { grid-column: auto; }
+        }
+        .sx-kpi { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+        .sx-kpi .k { font-size: 12px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+        .sx-kpi .v { font-size: 26px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+        .sx-kpi .v small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+        .sx-kpi .s { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sx-kpi .v.txt { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        .sx-stack { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--surface-3); gap: 2px; }
+        .sx-stack i { display: block; height: 100%; min-width: 3px; }
+        .sx-leg { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+        .sx-leg span { display: inline-flex; align-items: center; gap: 6px; }
+        .sx-leg i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+        .sx-pos { display: flex; flex-wrap: wrap; gap: 6px; }
+
+        /* ── 칩 ── */
+        .sx-chip {
+            display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px;
+            font-size: 12px; font-weight: 600; white-space: nowrap; max-width: 260px;
+            background: var(--surface-3); color: var(--text-2); font-variant-numeric: tabular-nums;
+        }
+        .sx-chip > span.t { overflow: hidden; text-overflow: ellipsis; }
+        .sx-chip em { font-style: normal; color: var(--muted); font-weight: 600; }
+        .sx-chip.c1  { background: var(--c1-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--c1-line); }
+        .sx-chip.c2  { background: var(--c2-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--c2-line); }
+        .sx-chip.pid { background: var(--pid-soft); color: var(--pid-text); }
+        .sx-chip.more { background: transparent; color: var(--primary); box-shadow: inset 0 0 0 1px var(--line-strong); }
+        .sx-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+
+        /* ── 사용 맵 (SVG 마인드맵) ── */
+        .sx-map {
+            position: relative; height: max(540px, 70vh); overflow: hidden;
+            background-color: var(--surface-2);
+            background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px);
+            background-size: 22px 22px;
+            touch-action: none; user-select: none; cursor: grab;
+        }
+        .sx-map.panning { cursor: grabbing; }
+        .sx-map svg { display: block; width: 100%; height: 100%; }
+        .mm-node { cursor: pointer; outline: none; }
+        .mm-node .mm-body { transition: stroke-width .12s; }
+        .mm-node:hover .mm-body { stroke-width: 2; }
+        .mm-node:focus-visible .mm-body { stroke: var(--primary); stroke-width: 2.5; }
+        .mm-node.is-hit .mm-body { stroke: var(--hit); stroke-width: 3; }
+        .mm-tog { cursor: pointer; outline: none; }
+        .mm-tog:hover .mm-tc { stroke-width: 2; }
+        .mm-tog:focus-visible .mm-tc { stroke: var(--primary); stroke-width: 2.5; }
+        .sx-map-legend {
+            position: absolute; left: 14px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+            padding: 8px 12px; border-radius: 10px; font-size: 12px; color: var(--text-2);
+            background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line);
+            backdrop-filter: blur(6px); pointer-events: none;
+        }
+        .sx-map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .sx-map-legend i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
+        .sx-zoom {
+            position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 4px;
+            padding: 4px; border-radius: 11px; background: var(--surface); border: 1px solid var(--line);
+            box-shadow: 0 2px 8px rgba(16,24,40,.08);
+        }
+        .sx-zoom button {
+            width: 32px; height: 32px; border-radius: 8px; border: none; background: transparent; cursor: pointer;
+            color: var(--text-2); display: inline-flex; align-items: center; justify-content: center;
+        }
+        .sx-zoom button:hover { background: var(--surface-3); color: var(--text); }
+        .sx-zoom .pct { font-size: 10.5px; font-weight: 700; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; padding: 2px 0; }
+
+        /* ── 매트릭스 ── */
+        .sx-mtx-wrap { overflow: auto; max-height: 72vh; }
+        .sx-mtx { border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .sx-mtx th, .sx-mtx td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); }
+        .sx-mtx thead th {
+            position: sticky; top: 0; z-index: 3; background: var(--surface-2);
+            vertical-align: bottom; padding: 8px 0; font-weight: 600; color: var(--text-2);
+        }
+        .sx-mtx thead th.col { cursor: pointer; }
+        .sx-mtx thead th.col:hover { color: var(--primary); }
+        .sx-mtx thead th.col > span {
+            writing-mode: vertical-rl; transform: rotate(180deg); display: inline-block;
+            max-height: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 0 2px;
+        }
+        .sx-mtx thead th.corner { left: 0; z-index: 5; text-align: left; padding: 10px 12px; font-size: 12px; color: var(--muted); min-width: 240px; }
+        .sx-mtx tbody th {
+            position: sticky; left: 0; z-index: 2; background: var(--surface); text-align: left;
+            padding: 0 12px; height: 34px; font-weight: 600; max-width: 320px; cursor: pointer;
+        }
+        .sx-mtx tbody th:hover { color: var(--primary); }
+        .sx-mtx tbody th .lb { display: flex; align-items: center; gap: 7px; min-width: 0; }
+        .sx-mtx tbody th .lb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sx-mtx td.cell { width: 34px; min-width: 34px; height: 34px; text-align: center; font-weight: 700; font-size: 12px; }
+        .sx-mtx td.cell.on { cursor: pointer; }
+        .sx-mtx td.cell.on:hover { outline: 2px solid var(--text); outline-offset: -2px; }
+        .sx-mtx td.tot, .sx-mtx th.tot { padding: 0 12px; white-space: nowrap; color: var(--text-2); font-weight: 600; background: var(--surface-2); }
+        .sx-mtx thead th.tot { padding: 10px 12px; vertical-align: bottom; }
+        .sx-mtx tfoot td { position: sticky; bottom: 0; background: var(--surface-2); height: 30px; text-align: center; font-size: 11.5px; font-weight: 700; color: var(--muted); z-index: 2; }
+        .sx-mtx tfoot td.lbl { position: sticky; left: 0; z-index: 4; text-align: left; padding: 0 12px; }
+        .sx-scale { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .sx-scale i { width: 90px; height: 10px; border-radius: 3px; display: inline-block; }
+
+        /* ── 요약표 ── */
+        .sx-tbl-wrap { overflow: auto; max-height: 72vh; }
+        .sx-tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+        .sx-tbl thead th {
+            position: sticky; top: 0; z-index: 2; background: var(--surface-2); text-align: left;
+            padding: 10px 14px; font-size: 12px; font-weight: 700; color: var(--text-2); white-space: nowrap;
+            border-bottom: 1px solid var(--line-strong); cursor: pointer; user-select: none;
+        }
+        .sx-tbl thead th:hover { color: var(--primary); }
+        .sx-tbl thead th .ar { opacity: .35; margin-left: 4px; font-size: 10px; }
+        .sx-tbl thead th[aria-sort="ascending"] .ar, .sx-tbl thead th[aria-sort="descending"] .ar { opacity: 1; color: var(--primary); }
+        .sx-tbl tbody td { padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+        .sx-tbl tbody tr { cursor: pointer; transition: background .1s; }
+        .sx-tbl tbody tr:hover td { background: var(--row-hover); }
+        .sx-tbl .num { text-align: right; white-space: nowrap; }
+        .sx-bar { display: flex; align-items: center; gap: 8px; min-width: 130px; }
+        .sx-bar .tr { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+        .sx-bar .tr i { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+        .sx-bar b { min-width: 34px; text-align: right; font-weight: 700; }
+        .sx-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+
+        /* ── 상세 드로어 ── */
+        .sx-back {
+            position: fixed; inset: 0; z-index: 60; background: rgba(10,12,16,.38); backdrop-filter: blur(2px);
+            opacity: 0; pointer-events: none; transition: opacity .2s;
+        }
+        .sx-back.show { opacity: 1; pointer-events: auto; }
+        .sx-drawer {
+            position: fixed; top: 0; right: 0; bottom: 0; z-index: 61; width: min(980px, 100vw);
+            display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line);
+            box-shadow: -12px 0 40px rgba(0,0,0,.18);
+            transform: translateX(100%); transition: transform .26s cubic-bezier(.2,.8,.2,1);
+            visibility: hidden;
+        }
+        .sx-drawer.show { transform: translateX(0); visibility: visible; }
+        .sx-drawer-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); }
+        .sx-drawer-body { flex: 1; overflow: auto; }
+        .sx-drawer-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--surface-2); }
+        .sx-dtbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .sx-dtbl thead th { position: sticky; top: 0; background: var(--surface-2); text-align: left; padding: 9px 12px; font-size: 11.5px; font-weight: 700; color: var(--text-2); border-bottom: 1px solid var(--line-strong); white-space: nowrap; z-index: 1; }
+        .sx-dtbl td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+        .sx-dtbl tr.grp td { border-top: 2px solid var(--line-strong); }
+        mark.sx-hl { background: #FDE047; color: #111827; border-radius: 3px; padding: 0 1px; }
+
+        /* ── 상태 ── */
+        .sx-state { padding: 64px 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+        .sx-skel { border-radius: 10px; background: linear-gradient(90deg, var(--surface-3), var(--surface-2), var(--surface-3)); background-size: 200% 100%; animation: shimmer 1.2s infinite linear; }
+        @keyframes shimmer { to { background-position: -200% 0; } }
+
+        #toast {
+            position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%) translateY(16px);
+            z-index: 120; max-width: calc(100vw - 32px); padding: 12px 22px; border-radius: 12px;
+            background: rgba(17,19,24,.95); color: #fff; font-size: 14px; font-weight: 500;
+            border: 1px solid rgba(255,255,255,.08); box-shadow: 0 10px 30px rgba(0,0,0,.28);
+            opacity: 0; pointer-events: none; transition: opacity .22s, transform .22s;
+        }
+        #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+        .ios-switch { position: relative; width: 44px; height: 26px; cursor: pointer; flex-shrink: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #CBD3DD; transition: background .2s; }
+        .dark .ios-switch .track { background: #3A3F47; }
+        .ios-switch input:checked + .track { background: var(--primary); }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--primary); outline-offset: 2px; }
+        .ios-switch .knob { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+        .ios-switch input:checked ~ .knob { transform: translateX(18px); }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+<!-- ═══════════ Top Bar ═══════════ -->
+<header class="sticky top-0 z-40 backdrop-blur-xl bg-white/80 dark:bg-[#0B0C0E]/80 border-b border-[color:var(--line)]">
+    <div class="w-full px-4 sm:px-5 xl:px-8 h-[60px] flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+            <a href="/pid/searchPIDDetail" class="sx-icon-btn -ml-2" title="PID 상세 분석 화면으로" aria-label="PID 상세 분석 화면으로">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+            </a>
+            <div class="w-8 h-8 rounded-[9px] bg-gradient-to-br from-[#0066D6] to-indigo-500 flex items-center justify-center shrink-0" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.3 11l9.4-4.8M7.3 13l9.4 4.8"/></svg>
+            </div>
+            <div class="min-w-0">
+                <h1 class="text-[16px] font-bold tracking-tight leading-none truncate">로직 PID Analytics</h1>
+                <p class="text-[11.5px] text-apple-gray1 leading-none mt-[4px] truncate">검색 결과 요약 · PID 사용 맵</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3 shrink-0">
+            <button type="button" class="sx-btn" id="btnReload" title="같은 조건으로 다시 조회">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+                <span class="hidden sm:inline">다시 조회</span>
+            </button>
+            <label class="flex items-center gap-2.5 cursor-pointer select-none">
+                <span class="text-[13px] font-medium text-apple-gray1 hidden sm:inline" id="themeLabel">다크모드</span>
+                <span class="ios-switch">
+                    <input type="checkbox" id="darkModeToggle" aria-label="다크모드 전환">
+                    <span class="track"></span><span class="knob"></span>
+                </span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main class="w-full px-4 sm:px-5 xl:px-8 py-7 space-y-5">
+
+    <!-- ═══════════ Hero + 검색 조건 ═══════════ -->
+    <section class="pt-1 space-y-3">
+        <div>
+            <p class="text-[12px] font-semibold text-apple-blue dark:text-apple-blueD tracking-wide mb-1">로직 설계 · PID · 결과 요약</p>
+            <h2 class="text-[26px] sm:text-[28px] font-bold tracking-tight leading-tight">PID 사용 요약</h2>
+            <p class="text-[14px] text-apple-gray1 mt-1.5">검색된 값이 <b class="text-[color:var(--text-2)]">어떤 PID 에서 · 어느 위치(SPEC/CON/KEY/VAL)에 · 몇 행</b> 쓰이는지 한눈에 봅니다.</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+            <div id="condChips" class="flex items-center gap-2 flex-wrap"></div>
+            <span id="elapsed" class="text-[12.5px] text-apple-gray1 tabular-nums ml-1"></span>
+        </div>
+    </section>
+
+    <!-- ═══════════ 상태 (조건 없음 / 결과 없음 / 오류 / 로딩) ═══════════ -->
+    <section id="stateCard" class="sx-card" hidden>
+        <div class="sx-state" id="stateBody"></div>
+    </section>
+
+    <section id="skeleton" class="space-y-4" aria-hidden="true" hidden>
+        <div class="sx-top">
+            <div class="sx-skel h-[104px]"></div><div class="sx-skel h-[104px]"></div>
+            <div class="sx-skel h-[104px]"></div><div class="sx-skel h-[104px]"></div>
+            <div class="sx-skel h-[104px] sx-dist"></div>
+        </div>
+        <div class="sx-skel h-[520px]"></div>
+    </section>
+
+    <div id="content" class="space-y-5" hidden>
+
+        <!-- ═══════════ KPI + 위치 분포 ═══════════ -->
+        <section class="sx-top" aria-label="요약 지표">
+            <div class="sx-card sx-kpi">
+                <span class="k"><span class="sx-dot" style="background:var(--pid)"></span>사용 PID</span>
+                <span class="v" id="kpiPid">0</span>
+                <span class="s" id="kpiPidSub">—</span>
+            </div>
+            <div class="sx-card sx-kpi">
+                <span class="k"><span class="sx-dot" style="background:var(--muted)"></span>결과 행</span>
+                <span class="v" id="kpiRow">0</span>
+                <span class="s" id="kpiRowSub">—</span>
+            </div>
+            <div class="sx-card sx-kpi">
+                <span class="k"><span class="sx-dot" style="background:var(--c1)"></span>매칭 값 종류</span>
+                <span class="v" id="kpiVal">0</span>
+                <span class="s" id="kpiValSub">—</span>
+            </div>
+            <div class="sx-card sx-kpi">
+                <span class="k"><span class="sx-dot" style="background:var(--hit)"></span>가장 많이 쓰는 PID</span>
+                <span class="v txt" id="kpiTop">—</span>
+                <span class="s" id="kpiTopSub">—</span>
+            </div>
+            <div class="sx-card sx-kpi sx-dist">
+                <span class="k">매칭 위치 분포 <span class="font-normal" id="distTotal"></span></span>
+                <div class="sx-stack mt-1" id="distBar" role="img" aria-label="매칭 위치 분포"></div>
+                <div class="sx-leg mt-1" id="distLeg"></div>
+                <div class="sx-pos mt-1.5" id="distPos"></div>
+            </div>
+        </section>
+
+        <!-- ═══════════ 메인 카드 (탭) ═══════════ -->
+        <section class="sx-card overflow-hidden">
+            <div class="px-3 sm:px-4 border-b border-[color:var(--line)] flex items-center justify-between gap-3 flex-wrap">
+                <div class="sx-tabs" role="tablist" aria-label="요약 보기 방식">
+                    <button type="button" class="sx-tab" role="tab" id="tab-map" aria-controls="panel-map" aria-selected="true" data-tab="map">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.3 11l9.4-4.8M7.3 13l9.4 4.8"/></svg>
+                        사용 맵
+                    </button>
+                    <button type="button" class="sx-tab" role="tab" id="tab-matrix" aria-controls="panel-matrix" aria-selected="false" data-tab="matrix" tabindex="-1">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                        매트릭스
+                    </button>
+                    <button type="button" class="sx-tab" role="tab" id="tab-table" aria-controls="panel-table" aria-selected="false" data-tab="table" tabindex="-1">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+                        요약표
+                        <span class="n" id="tabTableN">0</span>
+                    </button>
+                </div>
+                <span class="text-[12px] text-apple-gray1 hidden lg:inline pr-2">노드 · 셀 · 행을 클릭하면 해당 행 상세가 열립니다</span>
+            </div>
+
+            <!-- ── 1) 사용 맵 ── -->
+            <div id="panel-map" role="tabpanel" aria-labelledby="tab-map">
+                <div class="px-4 sm:px-5 py-3 flex items-center gap-2 flex-wrap border-b border-[color:var(--line)]">
+                    <div class="sx-seg" id="mapModeSeg" role="group" aria-label="맵 기준">
+                        <button type="button" data-val="vp" class="on" aria-pressed="true">값 → PID</button>
+                        <button type="button" data-val="pv" aria-pressed="false">PID → 값</button>
+                    </div>
+                    <span class="hidden sm:block w-px h-5 bg-[color:var(--line-strong)] mx-1" aria-hidden="true"></span>
+                    <button type="button" class="sx-btn" id="mmExpand">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>모두 펼치기
+                    </button>
+                    <button type="button" class="sx-btn" id="mmCollapse">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>모두 접기
+                    </button>
+                    <div class="relative">
+                        <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-apple-gray1 pointer-events-none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                        <input type="search" id="mmFind" class="sx-input w-[210px]" placeholder="PID · 값 찾기 (Enter)" aria-label="맵에서 PID 또는 값 찾기" autocomplete="off">
+                    </div>
+                    <span class="text-[12px] text-apple-gray1 tabular-nums" id="mmFindStat" aria-live="polite"></span>
+                    <div class="ml-auto flex items-center gap-2">
+                        <button type="button" class="sx-btn" id="mmSvg" title="현재 펼친 상태 그대로 SVG 로 저장">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>SVG
+                        </button>
+                        <button type="button" class="sx-btn" id="mmPng" title="현재 펼친 상태 그대로 PNG 로 저장">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>PNG
+                        </button>
+                    </div>
+                </div>
+                <div class="sx-map" id="mmBox">
+                    <svg id="mmSvgEl" role="group" aria-label="검색 값과 PID 의 사용 관계 맵"><g id="mmVp"></g></svg>
+                    <div class="sx-map-legend" id="mmLegend"></div>
+                    <div class="sx-zoom" role="group" aria-label="확대/축소">
+                        <button type="button" id="mmZoomIn" title="확대" aria-label="확대"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+                        <div class="pct" id="mmPct">100%</div>
+                        <button type="button" id="mmZoomOut" title="축소" aria-label="축소"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+                        <button type="button" id="mmFit" title="화면에 맞춤" aria-label="화면에 맞춤"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+                    </div>
+                </div>
+                <div class="px-4 sm:px-5 py-2.5 text-[12px] text-apple-gray1 flex flex-wrap gap-x-5 gap-y-1 border-t border-[color:var(--line)] bg-[color:var(--surface-2)]">
+                    <span>노드 클릭 → 행 상세</span>
+                    <span>⊕ / ⊖ 클릭 → 펼치기 · 접기 (<kbd>→</kbd> <kbd>←</kbd>)</span>
+                    <span>드래그 → 이동 · 휠 → 확대/축소</span>
+                    <span>선 굵기 = 행 수</span>
+                </div>
+            </div>
+
+            <!-- ── 2) 매트릭스 ── -->
+            <div id="panel-matrix" role="tabpanel" aria-labelledby="tab-matrix" hidden>
+                <div class="px-4 sm:px-5 py-3 flex items-center gap-2 flex-wrap border-b border-[color:var(--line)]">
+                    <button type="button" class="sx-btn" id="mtxSwap" title="행과 열 바꾸기">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>
+                        행 · 열 바꾸기
+                    </button>
+                    <select id="mtxN" class="sx-select" aria-label="표시 개수">
+                        <option value="30">상위 30개</option>
+                        <option value="60" selected>상위 60개</option>
+                        <option value="150">상위 150개</option>
+                        <option value="0">전체</option>
+                    </select>
+                    <span class="text-[12px] text-apple-gray1 tabular-nums" id="mtxNote"></span>
+                    <span class="sx-scale ml-auto" id="mtxScale"></span>
+                </div>
+                <div class="sx-mtx-wrap" id="mtxWrap"></div>
+            </div>
+
+            <!-- ── 3) 요약표 ── -->
+            <div id="panel-table" role="tabpanel" aria-labelledby="tab-table" hidden>
+                <div class="px-4 sm:px-5 py-3 flex items-center gap-2 flex-wrap border-b border-[color:var(--line)]">
+                    <div class="sx-seg" id="tblModeSeg" role="group" aria-label="요약표 기준">
+                        <button type="button" data-val="pid" class="on" aria-pressed="true">PID 기준</button>
+                        <button type="button" data-val="val" aria-pressed="false">값 기준</button>
+                    </div>
+                    <div class="relative">
+                        <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-apple-gray1 pointer-events-none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                        <input type="search" id="tblFind" class="sx-input w-[220px]" placeholder="표 안에서 찾기" aria-label="요약표 안에서 찾기" autocomplete="off">
+                    </div>
+                    <span class="text-[12px] text-apple-gray1 tabular-nums" id="tblStat" aria-live="polite"></span>
+                    <div class="ml-auto flex items-center gap-2">
+                        <button type="button" class="sx-btn" id="tblCsv">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/></svg>CSV
+                        </button>
+                        <button type="button" class="sx-btn" id="tblCopy">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>Copy
+                        </button>
+                    </div>
+                </div>
+                <div class="sx-tbl-wrap">
+                    <table class="sx-tbl" id="sumTbl">
+                        <thead><tr id="sumHead"></tr></thead>
+                        <tbody id="sumBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <footer class="pt-3 pb-8 text-center">
+        <p class="text-[12px] text-apple-gray1">Copyright © 2027 <b>설계DX팀 · 김영환 M</b>. All rights reserved. · Version 1.0.0</p>
+    </footer>
+</main>
+
+<!-- ═══════════ 상세 드로어 ═══════════ -->
+<div class="sx-back" id="drBack"></div>
+<aside class="sx-drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drTitle" aria-hidden="true">
+    <div class="sx-drawer-head">
+        <span class="sx-ico !w-9 !h-9 !rounded-[10px] bg-[color:var(--primary-soft)] text-[color:var(--primary)]" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h12"/></svg>
+        </span>
+        <div class="min-w-0 flex-1">
+            <h3 class="text-[16px] font-bold leading-snug break-all" id="drTitle">—</h3>
+            <div class="flex flex-wrap gap-1.5 mt-2" id="drMeta"></div>
+        </div>
+        <button type="button" class="sx-icon-btn shrink-0" id="drClose" title="닫기 (ESC)" aria-label="닫기">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+    </div>
+    <div class="sx-drawer-body" id="drBody"></div>
+    <div class="sx-drawer-foot">
+        <span class="text-[12.5px] text-apple-gray1 tabular-nums" id="drFoot"></span>
+        <div class="flex items-center gap-2">
+            <button type="button" class="sx-btn" id="drCopy">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                행 복사
+            </button>
+            <button type="button" class="sx-btn" id="drClose2">닫기</button>
+        </div>
+    </div>
+</aside>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<!-- 맵 노드 글자 폭 측정용 (화면 밖) -->
+<svg aria-hidden="true" focusable="false" style="position:absolute;left:-10000px;top:0;width:10px;height:10px;overflow:hidden"><text id="mmMeasureText" x="0" y="10"></text></svg>
+
+<!-- 데이터 접근: 검색 화면과 같은 logicApi.js (PIDApi.searchPID) 를 그대로 사용 -->
+<script src="/resources/javascript/logic/logicApi.js"></script>
+
+<!--
+  ※ Thymeleaf 주의: 이 스크립트 안에는 이중 대괄호 / 대괄호+괄호 조합을 쓰지 않는다 (인라인 표현식으로 해석됨).
+-->
+<script>
+(function () {
+    'use strict';
+
+    const $ = (id) => document.getElementById(id);
+    const api = window.PIDApi;
+    const nf = new Intl.NumberFormat('ko-KR');
+    const fmt = (n) => nf.format(n);
+    const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const cmpName = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+
+    /* ── 컬럼 정의 (logicApp.js 와 동일: SPEC/CON 1..30, KEY/VAL 1..20, REMARKS) ── */
+    const SPEC_MAX = 30, KEY_MAX = 20;
+    const MATCH_COLS = ['REMARKS'];
+    for (let i = 1; i <= SPEC_MAX; i++) MATCH_COLS.push('SPEC' + i, 'CON' + i);
+    for (let i = 1; i <= KEY_MAX; i++) MATCH_COLS.push('KEY' + i, 'VAL' + i);
+
+    const FIELD_DESC = { SPEC: '사양', CON: '조건', KEY: '키', VAL: '값', REMARKS: '비고' };
+    const FIELD_ORDER = ['SPEC', 'CON', 'KEY', 'VAL', 'REMARKS'];
+    const FIELD_VAR = { SPEC: '--c1', CON: '--c2', KEY: '--f-key', VAL: '--pid', REMARKS: '--f-rem' };
+    const OP_LABEL = { 'LIKE': 'LIKE', 'EQUAL': 'EQUAL', 'NOT LIKE': 'NOT LIKE', 'NOT_EQUAL': 'NOT EQUAL', 'NOT EQUAL': 'NOT EQUAL' };
+    const NONE_LABEL = '매칭 셀 없음';
+
+    /* ══════════ 테마 ══════════ */
+    function syncThemeLabel(dark) { $('themeLabel').textContent = dark ? '다크모드' : '라이트모드'; }
+    (function initTheme() {
+        const dark = document.documentElement.classList.contains('dark');
+        $('darkModeToggle').checked = dark;
+        syncThemeLabel(dark);
+    })();
+    $('darkModeToggle').addEventListener('change', function () {
+        document.documentElement.classList.toggle('dark', this.checked);
+        localStorage.setItem('theme', this.checked ? 'dark' : 'light');
+        syncThemeLabel(this.checked);
+        if (M) { renderMap(); if (mtxRendered) renderMatrix(); }
+    });
+
+    /* ══════════ 유틸 ══════════ */
+    let toastTimer = null;
+    function toast(msg) {
+        const t = $('toast');
+        t.textContent = msg;
+        t.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+    }
+    function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+    function download(blob, filename) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    async function copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch (e) {
+            const ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            document.execCommand('copy');
+            ta.remove();
+        }
+    }
+    const stamp = () => {
+        const d = new Date(), p = (n) => String(n).padStart(2, '0');
+        return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+    };
+    const isEmpty = (v) => v === null || v === undefined || String(v).trim() === '' || String(v).trim() === '-';
+    function reEsc(s) {
+        return String(s).replace(/[-\/\\^$*+?.()|{}]/g, '\\$&').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+    }
+
+    /* ══════════ 검색 조건 (쿼리스트링 → 검색 화면과 같은 파라미터) ══════════ */
+    const qs = new URLSearchParams(location.search);
+    const g = (k, d) => (qs.get(k) ?? d ?? '');
+    const P = {
+        pid: g('pid'), FIELD: g('FIELD', 'SPEC'), GUBUN: g('GUBUN', 'LIKE'),
+        SPEC02: g('SPEC02', 'SPEC'), GUBUN02: g('GUBUN02', 'LIKE'), PID02: g('PID02'),
+        CON05: g('CON05', 'LIKE'), PID03: g('PID03'), PID04: g('PID04'), PID05: g('PID05'),
+        join: g('join', 'F')
+    };
+
+    /* 매칭 규칙: 검색 화면의 하이라이트 규칙과 같은 방식 — NOT 조건은 "없는 값"이므로 매칭 값으로 보지 않는다.
+       LIKE 의 % 는 구분자로 취급(모든 조각을 포함하면 매칭), EQUAL 은 전체 일치 (대소문자 무시) */
+    function makeRule(cond, field, op, value) {
+        const v = String(value || '').trim();
+        const o = String(op || '').trim();
+        if (!v || o.startsWith('NOT')) return null;
+        return {
+            cond, field, op: o, raw: v, isEq: o === 'EQUAL', eq: v.toLowerCase(),
+            terms: v.split('%').map(t => t.trim().toLowerCase()).filter(Boolean),
+            colRe: field === 'REMARKS' ? /^REMARKS$/ : new RegExp('^' + field + '\\d+$')
+        };
+    }
+    const RULES = [
+        makeRule('c1', P.FIELD, P.GUBUN, P.pid),
+        P.FIELD !== 'REMARKS' ? makeRule('c2', P.SPEC02, P.GUBUN02, P.PID02) : null
+    ].filter(Boolean);
+    const RULE_BY_COND = {};
+    RULES.forEach(r => { RULE_BY_COND[r.cond] = r; });
+
+    function cellHit(rule, v) {
+        const s = v.toLowerCase();
+        return rule.isEq ? s === rule.eq : (rule.terms.length > 0 && rule.terms.every(t => s.includes(t)));
+    }
+    const PAIR = { SPEC: 'CON', CON: 'SPEC', KEY: 'VAL', VAL: 'KEY' };
+    function pairOf(col) {
+        const m = /^(SPEC|CON|KEY|VAL)(\d+)$/.exec(col);
+        if (!m) return '';
+        const f = m[1];
+        return PAIR[f] + m[2];
+    }
+    const fieldOf = (col) => col.replace(/\d+$/, '');
+
+    function hlText(s, rule) {
+        s = String(s ?? '');
+        if (!rule || !s) return esc(s);
+        if (rule.isEq) return s.toLowerCase() === rule.eq ? '<mark class="sx-hl">' + esc(s) + '</mark>' : esc(s);
+        if (!rule.terms.length) return esc(s);
+        const re = new RegExp(rule.terms.map(reEsc).join('|'), 'gi');
+        let out = '', pos = 0, m;
+        while ((m = re.exec(s)) !== null) {
+            if (m[0] === '') { re.lastIndex++; continue; }
+            out += esc(s.slice(pos, m.index)) + '<mark class="sx-hl">' + esc(m[0]) + '</mark>';
+            pos = m.index + m[0].length;
+        }
+        return out + esc(s.slice(pos));
+    }
+
+    function renderCondChips() {
+        const chips = [];
+        const chip = (tag, color, body) =>
+            `<span class="sx-cond"><b class="tag" style="background:${color}">${tag}</b><span>${body}</span></span>`;
+        if (P.pid.trim()) {
+            chips.push(chip('조건 01', '#0066D6',
+                `${esc(P.FIELD)} <span class="text-apple-gray1">${esc(OP_LABEL[P.GUBUN] || P.GUBUN)}</span> <code>${esc(P.pid)}</code>`));
+        }
+        if (P.FIELD !== 'REMARKS' && P.PID02.trim()) {
+            chips.push(chip('조건 02', '#5856D6',
+                `${esc(P.SPEC02)} <span class="text-apple-gray1">${esc(OP_LABEL[P.GUBUN02] || P.GUBUN02)}</span> <code>${esc(P.PID02)}</code>`));
+            chips.push(chip('결합', '#64748B', P.join === 'AND' ? 'AND' : '단독'));
+        }
+        const pg = [P.PID03, P.PID04, P.PID05].map(s => s.trim()).filter(Boolean);
+        if (pg.length) {
+            chips.push(chip('PID GROUP', '#0D9488',
+                `<span class="text-apple-gray1">${esc(OP_LABEL[P.CON05] || P.CON05)}</span> <code>${pg.map(esc).join(' → ')}</code>`));
+        }
+        $('condChips').innerHTML = chips.join('');
+    }
+
+    /* ══════════ 데이터 모델 ══════════
+       rows ─┬─ hits (행 안에서 조건에 걸린 셀들: 위치 + 값 + 짝 항목)
+             ├─ pids   : Map(pid → { rows, values: Map(valueKey → Set(row)), cols })
+             └─ values : Map(valueKey → { label, cond, pids: Map(pid → Set(row)), rows:Set, cols, hits }) */
+    let M = null;
+
+    function buildModel(data) {
+        const pids = new Map(), values = new Map(), colStats = new Map();
+        const fieldStats = { SPEC: 0, CON: 0, KEY: 0, VAL: 0, REMARKS: 0 };
+        let hitTotal = 0, noneRows = 0;
+        const bump = (map, k) => map.set(k, (map.get(k) || 0) + 1);
+
+        data.forEach((row) => {
+            const pid = String(row.PID ?? '').trim() || '(PID 없음)';
+            let p = pids.get(pid);
+            if (!p) { p = { pid, rows: [], values: new Map(), cols: new Map() }; pids.set(pid, p); }
+            p.rows.push(row);
+
+            const hits = [];
+            RULES.forEach(rule => {
+                MATCH_COLS.forEach(col => {
+                    if (!rule.colRe.test(col)) return;
+                    const raw = row[col];
+                    if (isEmpty(raw)) return;
+                    const v = String(raw).trim();
+                    if (!cellHit(rule, v)) return;
+                    const pc = pairOf(col);
+                    const pv = pc ? row[pc] : '';
+                    hits.push({ row, pid, cond: rule.cond, col, value: v, pairCol: pc, pairVal: isEmpty(pv) ? '' : String(pv).trim() });
+                });
+            });
+            if (!hits.length) {
+                noneRows++;
+                hits.push({ row, pid, cond: 'none', col: '', value: '', pairCol: '', pairVal: '' });
+            }
+            row.__hits = hits;
+
+            hits.forEach(h => {
+                const key = h.cond + '\u0001' + h.value;
+                h.key = key;
+                let val = values.get(key);
+                if (!val) {
+                    val = { key, cond: h.cond, value: h.value, label: h.cond === 'none' ? NONE_LABEL : h.value,
+                            cols: new Map(), pids: new Map(), rows: new Set(), hits: [] };
+                    values.set(key, val);
+                }
+                val.hits.push(h);
+                val.rows.add(row);
+                if (!val.pids.has(pid)) val.pids.set(pid, new Set());
+                val.pids.get(pid).add(row);
+                if (!p.values.has(key)) p.values.set(key, new Set());
+                p.values.get(key).add(row);
+                if (h.col) {
+                    bump(val.cols, h.col);
+                    bump(p.cols, h.col);
+                    bump(colStats, h.col);
+                    fieldStats[fieldOf(h.col)] = (fieldStats[fieldOf(h.col)] || 0) + 1;
+                    hitTotal++;
+                }
+            });
+        });
+
+        const pidList = Array.from(pids.values()).sort((a, b) => b.rows.length - a.rows.length || cmpName(a.pid, b.pid));
+        const valList = Array.from(values.values()).sort((a, b) =>
+            (a.cond === 'none') - (b.cond === 'none') || b.pids.size - a.pids.size || b.rows.size - a.rows.size || cmpName(a.label, b.label));
+        return { data, pids, values, pidList, valList, colStats, fieldStats, hitTotal, noneRows };
+    }
+
+    const topCols = (map, n) => Array.from(map.entries()).sort((a, b) => b[1] - a[1] || cmpName(a[0], b[0])).slice(0, n);
+    const valCls = (cond) => cond === 'c1' ? 'c1' : cond === 'c2' ? 'c2' : '';
+
+    /* ══════════ KPI / 위치 분포 ══════════ */
+    function renderKpis() {
+        const multi = M.pidList.filter(p => p.values.size > 1).length;
+        $('kpiPid').innerHTML = fmt(M.pidList.length) + '<small>개</small>';
+        $('kpiPidSub').textContent = multi ? `그중 ${fmt(multi)}개 PID 는 2종 이상의 값을 사용` : '모든 PID 가 1종의 값만 사용';
+
+        $('kpiRow').innerHTML = fmt(M.data.length) + '<small>행</small>';
+        $('kpiRowSub').textContent = M.noneRows
+            ? `매칭 셀이 없는 행 ${fmt(M.noneRows)} (NOT/PID 조건 결과)`
+            : `PID 당 평균 ${(M.data.length / Math.max(1, M.pidList.length)).toFixed(1)}행`;
+
+        const realVals = M.valList.filter(v => v.cond !== 'none');
+        $('kpiVal').innerHTML = fmt(realVals.length) + '<small>종</small>';
+        const topV = realVals[0];
+        $('kpiValSub').textContent = topV ? `최다: ${topV.label} (PID ${fmt(topV.pids.size)})` : '조건에 직접 걸린 값 없음';
+        $('kpiValSub').title = topV ? topV.label : '';
+
+        const top = M.pidList[0];
+        $('kpiTop').textContent = top ? top.pid : '—';
+        $('kpiTop').title = top ? top.pid : '';
+        $('kpiTopSub').textContent = top
+            ? `${fmt(top.rows.length)}행 · 값 ${fmt(top.values.size)}종 · 전체의 ${Math.round(top.rows.length / M.data.length * 100)}%`
+            : '—';
+
+        // 위치 분포
+        const total = M.hitTotal;
+        $('distTotal').textContent = total ? `· 매칭 셀 ${fmt(total)}개` : '';
+        const segs = FIELD_ORDER.filter(f => M.fieldStats[f] > 0);
+        $('distBar').innerHTML = total
+            ? segs.map(f => `<i style="flex:${M.fieldStats[f]};background:var(${FIELD_VAR[f]})" title="${f} ${fmt(M.fieldStats[f])}"></i>`).join('')
+            : '';
+        $('distBar').setAttribute('aria-label', '매칭 위치 분포: ' + (segs.map(f => `${f} ${M.fieldStats[f]}개`).join(', ') || '없음'));
+        $('distLeg').innerHTML = total
+            ? segs.map(f => `<span><i style="background:var(${FIELD_VAR[f]})"></i>${f} <span class="text-apple-gray1">${FIELD_DESC[f]}</span> <b>${fmt(M.fieldStats[f])}</b> <span class="text-apple-gray1">${Math.round(M.fieldStats[f] / total * 100)}%</span></span>`).join('')
+            : '<span class="text-apple-gray1">조건에 직접 걸린 셀이 없습니다 (NOT 조건 또는 PID GROUP 만으로 검색)</span>';
+        $('distPos').innerHTML = topCols(M.colStats, 8)
+            .map(e => `<span class="sx-chip" title="${e[0]} 위치에서 ${e[1]}회 매칭"><span class="sx-dot" style="background:var(${FIELD_VAR[fieldOf(e[0])]})"></span>${e[0]} <em>×${fmt(e[1])}</em></span>`).join('');
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       1) 사용 맵 — 순수 SVG 가로형 트리 (외부 라이브러리 없음: 사내망 CDN 차단 대비)
+          root(검색어) → 값 → PID  또는  root → PID → 값
+       ═══════════════════════════════════════════════════════════════ */
+    const mm = {
+        mode: localStorage.getItem('pidSummaryMapMode') === 'pv' ? 'pv' : 'vp',
+        tree: null, idx: new Map(), seq: 0,
+        k: 1, tx: 40, ty: 40,
+        layout: null, focusId: null, hitId: null,
+        find: { q: '', list: [], i: -1 },
+        svgInner: '',
+    };
+    const CHILD_LIMIT = 25;          // 한 노드에서 처음 보여줄 자식 수 (나머지는 "더 보기")
+    const ROW_H = 34, GROUP_GAP = 10, COL_GAP = 92;
+    // style="..." 속성 안에 들어가므로 폰트명은 작은따옴표로 감싼다
+    const FONT_LABEL = "600 12.5px 'Pretendard Variable', -apple-system, 'Malgun Gothic', sans-serif";
+    const FONT_ROOT = "700 14px 'Pretendard Variable', -apple-system, 'Malgun Gothic', sans-serif";
+    const FONT_SUB = "700 11px 'Pretendard Variable', -apple-system, 'Malgun Gothic', sans-serif";
+    /* 글자 폭은 실제 SVG 텍스트로 잰다 (Pretendard dynamic-subset 은 글자가 쓰일 때 늦게 받아지므로
+       캔버스 측정은 대체 폰트 기준이 되어 겹침이 생김). 폰트가 더 받아지면 캐시를 비우고 다시 배치한다. */
+    const measureEl = $('mmMeasureText');
+    const measureCache = new Map();
+    function textW(s, font) {
+        const key = font + '\u0001' + s;
+        let w = measureCache.get(key);
+        if (w === undefined) {
+            measureEl.style.font = font;
+            measureEl.textContent = s;
+            w = measureEl.getComputedTextLength() * 1.03 + 1;
+            measureCache.set(key, w);
+        }
+        return w;
+    }
+    if (document.fonts && document.fonts.addEventListener) {
+        let fontTimer = null;
+        document.fonts.addEventListener('loadingdone', () => {
+            clearTimeout(fontTimer);
+            fontTimer = setTimeout(() => {
+                measureCache.clear();
+                if (M && mm.tree && curTab === 'map') renderMap();
+            }, 120);
+        });
+    }
+    const trunc = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+
+    function mkNode(kind, label, extra) {
+        const n = Object.assign({ id: 'n' + (mm.seq++), kind, label, sub: '', children: [], collapsed: false, limit: CHILD_LIMIT, parent: null, weight: 0 }, extra || {});
+        mm.idx.set(n.id, n);
+        return n;
+    }
+
+    function rootLabel() {
+        const parts = RULES.map(r => r.raw);
+        if (parts.length) return parts.join(' + ');
+        const pg = [P.PID03, P.PID04, P.PID05].map(s => s.trim()).filter(Boolean);
+        return pg.length ? 'PID ' + pg.join(' / ') : P.pid;
+    }
+
+    function buildTree() {
+        mm.idx.clear(); mm.seq = 0;
+        const root = mkNode('root', rootLabel(), { sub: `PID ${fmt(M.pidList.length)} · ${fmt(M.data.length)}행`, limit: 60 });
+        if (mm.mode === 'vp') {
+            M.valList.forEach(v => {
+                const vn = mkNode('value', v.label, { cond: v.cond, val: v, sub: `PID ${fmt(v.pids.size)}`, weight: v.rows.size, parent: root });
+                Array.from(v.pids.entries())
+                    .sort((a, b) => b[1].size - a[1].size || cmpName(a[0], b[0]))
+                    .forEach(e => {
+                        vn.children.push(mkNode('pid', e[0], { pidKey: e[0], val: v, sub: `${fmt(e[1].size)}행`, weight: e[1].size, parent: vn }));
+                    });
+                root.children.push(vn);
+            });
+        } else {
+            M.pidList.forEach(p => {
+                const pn = mkNode('pid', p.pid, { pidKey: p.pid, sub: `${fmt(p.rows.length)}행`, weight: p.rows.length, parent: root });
+                Array.from(p.values.entries())
+                    .map(e => ({ v: M.values.get(e[0]), n: e[1].size }))
+                    .sort((a, b) => (a.v.cond === 'none') - (b.v.cond === 'none') || b.n - a.n || cmpName(a.v.label, b.v.label))
+                    .forEach(o => {
+                        pn.children.push(mkNode('value', o.v.label, { cond: o.v.cond, val: o.v, pidKey: p.pid, sub: `${fmt(o.n)}행`, weight: o.n, parent: pn }));
+                    });
+                root.children.push(pn);
+            });
+        }
+        // 처음엔 상위 몇 개만 펼친다 (잎이 적으면 전부)
+        const leaves = root.children.reduce((s, c) => s + c.children.length, 0);
+        root.children.forEach((c, i) => { c.collapsed = !(leaves <= 60 || i < 5); });
+        mm.tree = root;
+        mm.hitId = null;
+        mm.find = { q: '', list: [], i: -1 };
+        $('mmFindStat').textContent = '';
+    }
+
+    function visKids(n) {
+        if (n.collapsed || !n.children.length) return [];
+        const list = n.children.slice(0, n.limit);
+        if (n.children.length > n.limit) {
+            if (!n.moreNode) n.moreNode = mkNode('more', '', { parent: n });
+            n.moreNode.label = `+${fmt(n.children.length - n.limit)}개 더 보기`;
+            list.push(n.moreNode);
+        }
+        return list;
+    }
+
+    function sizeNode(n) {
+        const isRoot = n.kind === 'root';
+        n.disp = trunc(n.label, isRoot ? 40 : 34);
+        n.tw = textW(n.disp, isRoot ? FONT_ROOT : FONT_LABEL);
+        n.sw = n.sub ? textW(n.sub, FONT_SUB) + 12 : 0;
+        n.h = isRoot ? 40 : 26;
+        n.w = Math.ceil((isRoot ? 16 : 12) + (n.kind === 'pid' ? 12 : 0) + n.tw + (n.sw ? 8 + n.sw : 0) + (isRoot ? 12 : 8));
+    }
+
+    function layoutTree() {
+        const nodes = [], links = [];
+        let y = 0, lastParent = null;
+        (function visit(n, depth) {
+            n.depth = depth;
+            sizeNode(n);
+            nodes.push(n);
+            const kids = visKids(n);
+            if (!kids.length) {
+                if (lastParent && n.parent !== lastParent) y += GROUP_GAP;
+                n.y = y; y += ROW_H; lastParent = n.parent;
+                return;
+            }
+            kids.forEach(k => { visit(k, depth + 1); links.push({ s: n, t: k }); });
+            n.y = (kids[0].y + kids[kids.length - 1].y) / 2;
+        })(mm.tree, 0);
+
+        const colW = [];
+        nodes.forEach(n => { colW[n.depth] = Math.max(colW[n.depth] || 0, n.w); });
+        const colX = [];
+        let x = 0;
+        colW.forEach((w, i) => { colX.push(x); x += w + COL_GAP; });
+        nodes.forEach(n => { n.x = colX[n.depth]; });
+        const maxX = nodes.reduce((m, n) => Math.max(m, n.x + n.w + (n.children.length ? 40 : 0)), 0);
+        return { nodes, links, minY: -30, maxY: Math.max(y, 40) + 10, maxX };
+    }
+
+    function palette() {
+        return {
+            bg: cssVar('--surface-2'), surface: cssVar('--surface'), surface3: cssVar('--surface-3'),
+            line: cssVar('--line'), lineStrong: cssVar('--line-strong'), text: cssVar('--text'), muted: cssVar('--muted'),
+            primary: cssVar('--primary'), link: cssVar('--link'),
+            c1: cssVar('--c1'), c1Soft: cssVar('--c1-soft'), c1Line: cssVar('--c1-line'), onC1: cssVar('--on-c1'),
+            c2: cssVar('--c2'), c2Soft: cssVar('--c2-soft'), c2Line: cssVar('--c2-line'), onC2: cssVar('--on-c2'),
+            pid: cssVar('--pid'), pidSoft: cssVar('--pid-soft'), pidText: cssVar('--pid-text'),
+        };
+    }
+
+    function nodeStyle(n, C) {
+        if (n.kind === 'root') return { fill: C.primary, stroke: C.primary, text: '#FFFFFF', subFill: 'rgba(255,255,255,.22)', subText: '#FFFFFF', dash: '' };
+        if (n.kind === 'more') return { fill: C.surface, stroke: C.lineStrong, text: C.primary, dash: '4 3' };
+        if (n.kind === 'pid') return { fill: C.surface, stroke: C.lineStrong, text: C.text, subFill: C.pidSoft, subText: C.pidText, dot: C.pid, dash: '' };
+        if (n.cond === 'c1') return { fill: C.c1Soft, stroke: C.c1Line, text: C.text, subFill: C.c1, subText: C.onC1, dash: '' };
+        if (n.cond === 'c2') return { fill: C.c2Soft, stroke: C.c2Line, text: C.text, subFill: C.c2, subText: C.onC2, dash: '' };
+        return { fill: C.surface3, stroke: C.lineStrong, text: C.muted, subFill: C.line, subText: C.muted, dash: '4 3' };
+    }
+
+    function nodeAria(n) {
+        if (n.kind === 'root') return `검색어 ${n.label}, ${n.sub}. 클릭하면 화면에 맞춥니다`;
+        if (n.kind === 'more') return n.label;
+        const kind = n.kind === 'pid' ? 'PID' : '값';
+        const state = n.children.length ? (n.collapsed ? `, 접힘, 하위 ${n.children.length}개` : ', 펼침') : '';
+        return `${kind} ${n.label}, ${n.sub}${state}. Enter 로 행 상세 보기`;
+    }
+
+    function renderMap(anchorId) {
+        if (!M || !mm.tree) return;
+        const C = palette();
+        // 펼치기/접기 후에도 누른 노드가 화면에서 같은 자리에 머물도록 이전 화면 좌표를 기억
+        let anchor = null;
+        if (anchorId && mm.idx.has(anchorId)) {
+            const a = mm.idx.get(anchorId);
+            if (a.x !== undefined) anchor = { n: a, sx: a.x * mm.k + mm.tx, sy: a.y * mm.k + mm.ty };
+        }
+        const L = layoutTree();
+        mm.layout = L;
+        if (anchor) {
+            mm.tx = anchor.sx - anchor.n.x * mm.k;
+            mm.ty = anchor.sy - anchor.n.y * mm.k;
+        }
+
+        // 선 굵기 = 행 수 (깊이별 최대값 기준)
+        const maxW = {};
+        L.links.forEach(l => { maxW[l.t.depth] = Math.max(maxW[l.t.depth] || 1, l.t.weight || 1); });
+
+        let links = '', nodes = '';
+        L.links.forEach(l => {
+            const s = l.s, t = l.t;
+            const x1 = s.x + s.w + (s.kind === 'root' ? 0 : 22), y1 = s.y;
+            const x2 = t.x, y2 = t.y;
+            const mx = (x1 + x2) / 2;
+            const sw = t.kind === 'more' ? 1.2 : (1.2 + 3.4 * Math.sqrt((t.weight || 1) / maxW[t.depth]));
+            const col = t.kind === 'value' && t.cond === 'c1' ? C.c1Line : t.kind === 'value' && t.cond === 'c2' ? C.c2Line : C.link;
+            links += `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${col}" stroke-width="${sw.toFixed(2)}" stroke-linecap="round"${t.kind === 'more' ? ' stroke-dasharray="4 4"' : ''}/>`;
+        });
+
+        L.nodes.forEach(n => {
+            const st = nodeStyle(n, C);
+            const isRoot = n.kind === 'root';
+            const top = n.y - n.h / 2;
+            const font = isRoot ? FONT_ROOT : FONT_LABEL;
+            let inner = `<title>${esc(n.label)}${n.sub ? ' · ' + esc(n.sub) : ''}</title>`;
+            inner += `<rect class="mm-body" width="${n.w}" height="${n.h}" rx="${isRoot ? 12 : 8}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="1.2"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}/>`;
+            let tx = isRoot ? 16 : 12;
+            if (n.kind === 'pid') { inner += `<circle cx="${tx + 3}" cy="${n.h / 2}" r="4" fill="${st.dot}"/>`; tx += 12; }
+            inner += `<text x="${tx}" y="${n.h / 2}" dominant-baseline="central" fill="${st.text}" style="font:${font}">${esc(n.disp)}</text>`;
+            if (n.sub) {
+                const sx = n.w - (isRoot ? 12 : 8) - n.sw;
+                inner += `<rect x="${sx}" y="${(n.h - 18) / 2}" width="${n.sw}" height="18" rx="9" fill="${st.subFill}"/>`;
+                inner += `<text x="${sx + n.sw / 2}" y="${n.h / 2}" dominant-baseline="central" text-anchor="middle" fill="${st.subText}" style="font:${FONT_SUB}">${esc(n.sub)}</text>`;
+            }
+            const cls = 'mm-node' + (mm.hitId === n.id ? ' is-hit' : '');
+            nodes += `<g class="${cls}" data-id="${n.id}" transform="translate(${n.x},${top})" tabindex="0" role="button" aria-label="${esc(nodeAria(n))}">${inner}</g>`;
+
+            // 펼치기/접기 토글 (자식이 있는 값/PID 노드)
+            if (!isRoot && n.kind !== 'more' && n.children.length) {
+                const cx = n.x + n.w + 12;
+                const open = !n.collapsed;
+                let tg = `<circle r="13" fill="transparent"/>`;
+                tg += `<circle class="mm-tc" r="8" fill="${open ? C.surface : C.primary}" stroke="${C.primary}" stroke-width="1.4"/>`;
+                tg += `<path d="M-3.5,0 H3.5${open ? '' : ' M0,-3.5 V3.5'}" stroke="${open ? C.primary : '#FFFFFF'}" stroke-width="1.8" stroke-linecap="round"/>`;
+                if (!open) tg += `<text x="13" y="0" dominant-baseline="central" fill="${C.muted}" style="font:${FONT_SUB}">${fmt(n.children.length)}</text>`;
+                nodes += `<g class="mm-tog" data-tog="${n.id}" transform="translate(${cx},${n.y})" tabindex="-1" role="button" aria-label="${open ? '접기' : '펼치기'}: ${esc(n.label)}" aria-expanded="${open}">${tg}</g>`;
+            }
+        });
+
+        mm.svgInner = `<g>${links}</g><g>${nodes}</g>`;
+        $('mmVp').innerHTML = mm.svgInner;
+        applyTransform();
+        renderLegend();
+        if (mm.focusId) {
+            const el = $('mmVp').querySelector(`[data-id="${mm.focusId}"]`);
+            if (el) el.focus({ preventScroll: true });
+        }
+    }
+
+    function renderLegend() {
+        const items = [];
+        if (RULE_BY_COND.c1) items.push(`<span><i style="background:var(--c1-soft);box-shadow:inset 0 0 0 1px var(--c1-line)"></i>조건 01 값</span>`);
+        if (RULE_BY_COND.c2) items.push(`<span><i style="background:var(--c2-soft);box-shadow:inset 0 0 0 1px var(--c2-line)"></i>조건 02 값</span>`);
+        if (M.noneRows) items.push(`<span><i style="background:var(--surface-3);box-shadow:inset 0 0 0 1px var(--line-strong)"></i>${NONE_LABEL}</span>`);
+        items.push(`<span><i style="background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong)"></i><span class="sx-dot" style="background:var(--pid)"></span>PID</span>`);
+        $('mmLegend').innerHTML = items.join('');
+    }
+
+    function applyTransform() {
+        $('mmVp').setAttribute('transform', `translate(${mm.tx.toFixed(1)},${mm.ty.toFixed(1)}) scale(${mm.k.toFixed(4)})`);
+        $('mmPct').textContent = Math.round(mm.k * 100) + '%';
+    }
+
+    function fitMap() {
+        if (!mm.layout) return;
+        const box = $('mmBox').getBoundingClientRect();
+        const L = mm.layout, pad = 36;
+        const w = L.maxX, h = L.maxY - L.minY;
+        mm.k = Math.max(0.15, Math.min(1.1, (box.width - pad * 2) / w, (box.height - pad * 2 - 40) / h));
+        mm.tx = Math.max(pad, (box.width - w * mm.k) / 2);
+        mm.ty = (box.height - 40 - h * mm.k) / 2 - L.minY * mm.k;
+        applyTransform();
+    }
+
+    function zoomAt(f, px, py) {
+        const k2 = Math.max(0.15, Math.min(3, mm.k * f));
+        f = k2 / mm.k;
+        mm.tx = px - (px - mm.tx) * f;
+        mm.ty = py - (py - mm.ty) * f;
+        mm.k = k2;
+        applyTransform();
+    }
+    function zoomCenter(f) {
+        const b = $('mmBox').getBoundingClientRect();
+        zoomAt(f, b.width / 2, b.height / 2);
+    }
+
+    function toggleNode(n, force) {
+        if (!n || !n.children.length) return;
+        n.collapsed = force === undefined ? !n.collapsed : !force;
+        renderMap(n.id);
+    }
+
+    function activateNode(n) {
+        if (!n) return;
+        if (n.kind === 'root') { fitMap(); return; }
+        if (n.kind === 'more') {
+            const p = n.parent;
+            p.limit += CHILD_LIMIT;
+            mm.focusId = null;
+            renderMap(p.id);
+            return;
+        }
+        if (n.kind === 'pid') openDrawer({ pid: n.pidKey, valKey: n.depth === 2 && n.val ? n.val.key : null });
+        else openDrawer({ valKey: n.val.key, pid: n.depth === 2 ? n.pidKey : null });
+    }
+
+    /* 팬 · 줌 · 클릭 */
+    (function bindMap() {
+        const box = $('mmBox'), svg = $('mmSvgEl');
+        let drag = null;
+        svg.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            const tog = e.target.closest('[data-tog]');
+            const nd = e.target.closest('[data-id]');
+            drag = { x: e.clientX, y: e.clientY, tx: mm.tx, ty: mm.ty, moved: false,
+                     tog: tog ? tog.dataset.tog : null, node: nd ? nd.dataset.id : null, pid: e.pointerId };
+        });
+        svg.addEventListener('pointermove', (e) => {
+            if (!drag) return;
+            const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+            if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+            if (!drag.moved) { drag.moved = true; svg.setPointerCapture(drag.pid); box.classList.add('panning'); }
+            mm.tx = drag.tx + dx; mm.ty = drag.ty + dy;
+            applyTransform();
+        });
+        const end = () => {
+            if (!drag) return;
+            const d = drag; drag = null;
+            box.classList.remove('panning');
+            if (d.moved) return;
+            if (d.tog) { mm.focusId = d.tog; toggleNode(mm.idx.get(d.tog)); }
+            else if (d.node) { mm.focusId = d.node; activateNode(mm.idx.get(d.node)); }
+        };
+        svg.addEventListener('pointerup', end);
+        svg.addEventListener('pointercancel', () => { drag = null; box.classList.remove('panning'); });
+        box.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const b = box.getBoundingClientRect();
+            zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - b.left, e.clientY - b.top);
+        }, { passive: false });
+
+        svg.addEventListener('focusin', (e) => {
+            const nd = e.target.closest('[data-id]');
+            if (nd) mm.focusId = nd.dataset.id;
+        });
+        svg.addEventListener('keydown', (e) => {
+            const nd = e.target.closest('[data-id]');
+            if (!nd) return;
+            const n = mm.idx.get(nd.dataset.id);
+            if (e.key === 'Enter') { e.preventDefault(); activateNode(n); }
+            else if (e.key === ' ') { e.preventDefault(); n.children.length ? toggleNode(n) : activateNode(n); }
+            else if (e.key === 'ArrowRight') { e.preventDefault(); if (n.children.length && n.collapsed) toggleNode(n, true); }
+            else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                if (n.children.length && !n.collapsed) toggleNode(n, false);
+                else if (n.parent && n.parent.kind !== 'root') { mm.focusId = n.parent.id; renderMap(); }
+            }
+            else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const list = Array.from($('mmVp').querySelectorAll('.mm-node'));
+                const i = list.indexOf(nd) + (e.key === 'ArrowDown' ? 1 : -1);
+                if (list[i]) list[i].focus();
+            }
+        });
+    })();
+
+    $('mapModeSeg').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-val]');
+        if (!b || b.dataset.val === mm.mode) return;
+        mm.mode = b.dataset.val;
+        localStorage.setItem('pidSummaryMapMode', mm.mode);
+        syncSeg('mapModeSeg', mm.mode);
+        mm.focusId = null;
+        buildTree(); renderMap(); fitMap();
+    });
+    $('mmExpand').addEventListener('click', () => {
+        if (!mm.tree) return;
+        const leaves = mm.tree.children.reduce((s, c) => s + Math.min(c.children.length, c.limit), 0);
+        if (leaves > 1500 && !confirm(`펼칠 노드가 ${fmt(leaves)}개입니다. 계속할까요?`)) return;
+        mm.tree.limit = Math.max(mm.tree.limit, mm.tree.children.length);
+        mm.tree.children.forEach(c => { c.collapsed = false; });
+        renderMap(); fitMap();
+    });
+    $('mmCollapse').addEventListener('click', () => {
+        if (!mm.tree) return;
+        mm.tree.children.forEach(c => { c.collapsed = true; });
+        renderMap(); fitMap();
+    });
+    $('mmZoomIn').addEventListener('click', () => zoomCenter(1.25));
+    $('mmZoomOut').addEventListener('click', () => zoomCenter(0.8));
+    $('mmFit').addEventListener('click', fitMap);
+
+    /* 찾기: Enter 를 누를 때마다 다음 일치 노드로 이동 (접힌 곳은 자동으로 펼침) */
+    $('mmFind').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !mm.tree) return;
+        e.preventDefault();
+        const q = e.target.value.trim().toLowerCase();
+        if (!q) { mm.hitId = null; $('mmFindStat').textContent = ''; renderMap(); return; }
+        if (q !== mm.find.q) {
+            const list = [];
+            (function walk(n) {
+                if (n.kind !== 'root' && n.kind !== 'more' && String(n.label).toLowerCase().includes(q)) list.push(n);
+                n.children.forEach(walk);
+            })(mm.tree);
+            mm.find = { q, list, i: -1 };
+        }
+        const F = mm.find;
+        if (!F.list.length) { mm.hitId = null; $('mmFindStat').textContent = '일치 없음'; renderMap(); return; }
+        F.i = (F.i + 1) % F.list.length;
+        const n = F.list[F.i];
+        for (let c = n, p = n.parent; p; c = p, p = p.parent) {
+            p.collapsed = false;
+            const at = p.children.indexOf(c);
+            if (at >= p.limit) p.limit = at + 1;
+        }
+        mm.hitId = n.id;
+        renderMap();
+        const b = $('mmBox').getBoundingClientRect();
+        if (mm.k < 0.7) mm.k = 0.9;
+        mm.tx = b.width / 2 - (n.x + n.w / 2) * mm.k;
+        mm.ty = b.height / 2 - n.y * mm.k;
+        applyTransform();
+        $('mmFindStat').textContent = `${F.i + 1} / ${F.list.length}`;
+    });
+
+    /* 내보내기 — 현재 펼친 상태 그대로 (색은 속성으로 박혀 있어 단독 파일에서도 유지) */
+    function exportSvgString() {
+        const L = mm.layout, pad = 24;
+        const w = Math.ceil(L.maxX + pad * 2), h = Math.ceil(L.maxY - L.minY + pad * 2);
+        const bg = cssVar('--surface');
+        return {
+            w, h,
+            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${-pad} ${L.minY - pad} ${w} ${h}" font-family="Pretendard Variable, Malgun Gothic, sans-serif">` +
+                 `<rect x="${-pad}" y="${L.minY - pad}" width="${w}" height="${h}" fill="${bg}"/>${mm.svgInner}</svg>`
+        };
+    }
+    $('mmSvg').addEventListener('click', () => {
+        if (!mm.layout) return;
+        download(new Blob([exportSvgString().svg], { type: 'image/svg+xml;charset=utf-8' }), `PID사용맵_${stamp()}.svg`);
+    });
+    $('mmPng').addEventListener('click', () => {
+        if (!mm.layout) return;
+        const o = exportSvgString();
+        const scale = Math.min(2, 16000 / Math.max(o.w, o.h));
+        const img = new Image();
+        img.onload = () => {
+            const cv = document.createElement('canvas');
+            cv.width = Math.round(o.w * scale); cv.height = Math.round(o.h * scale);
+            const cx = cv.getContext('2d');
+            cx.scale(scale, scale);
+            cx.drawImage(img, 0, 0);
+            cv.toBlob(b => b ? download(b, `PID사용맵_${stamp()}.png`) : toast('PNG 생성에 실패했습니다. SVG 로 저장해 주세요.'), 'image/png');
+        };
+        img.onerror = () => toast('PNG 생성에 실패했습니다. SVG 로 저장해 주세요.');
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(o.svg);
+    });
+
+    /* ═══════════════════════════════════════════════════════════════
+       2) 매트릭스 — 행: 값 / 열: PID (바꾸기 가능), 셀 = 행 수 (색이 진할수록 많음)
+       ═══════════════════════════════════════════════════════════════ */
+    let mtxSwap = false, mtxRendered = false;
+
+    function hexToRgb(hex) {
+        const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+        return m ? { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) } : { r: 0, g: 102, b: 214 };
+    }
+
+    function renderMatrix() {
+        mtxRendered = true;
+        const n = +$('mtxN').value;
+        let rowsAll = M.valList, colsAll = M.pidList;
+        if (mtxSwap) { rowsAll = M.pidList; colsAll = M.valList; }
+        const rows = n ? rowsAll.slice(0, n) : rowsAll;
+        const cols = n ? colsAll.slice(0, n) : colsAll;
+        const isVal = (o) => o.key !== undefined;
+        const lab = (o) => isVal(o) ? o.label : o.pid;
+        const count = (r, c) => {
+            const v = isVal(r) ? r : c, p = isVal(r) ? c : r;
+            const s = v.pids.get(p.pid);
+            return s ? s.size : 0;
+        };
+        const attrs = (o) => isVal(o) ? `data-v="${esc(o.key)}"` : `data-p="${esc(o.pid)}"`;
+
+        const grid = rows.map(r => cols.map(c => count(r, c)));
+        let max = 1;
+        grid.forEach(line => line.forEach(v => { if (v > max) max = v; }));
+        const rgb = hexToRgb(cssVar('--primary'));
+        const heat = (v) => {
+            if (!v) return '';
+            const a = 0.14 + 0.8 * Math.pow(v / max, 0.6);
+            return `background:rgba(${rgb.r},${rgb.g},${rgb.b},${a.toFixed(3)});color:${a > 0.55 ? '#FFFFFF' : 'var(--text)'}`;
+        };
+        const rowName = mtxSwap ? 'PID' : '값', colName = mtxSwap ? '값' : 'PID';
+
+        let h = '<table class="sx-mtx"><thead><tr>';
+        h += `<th class="corner" scope="col">${rowName} ↓ · ${colName} →</th>`;
+        cols.forEach(c => {
+            const dot = isVal(c) ? `<span class="sx-dot" style="background:var(--${c.cond === 'c2' ? 'c2' : c.cond === 'c1' ? 'c1' : 'line-strong'});margin-bottom:4px"></span>` : '';
+            h += `<th class="col" scope="col" ${attrs(c)} title="${esc(lab(c))}" tabindex="0">${dot}<span>${esc(trunc(lab(c), 26))}</span></th>`;
+        });
+        h += `<th class="tot" scope="col">${mtxSwap ? '값 · 행' : 'PID · 행'}</th></tr></thead><tbody>`;
+        rows.forEach((r, i) => {
+            const dot = isVal(r)
+                ? `<span class="sx-dot" style="background:var(--${r.cond === 'c2' ? 'c2' : r.cond === 'c1' ? 'c1' : 'line-strong'})"></span>`
+                : `<span class="sx-dot" style="background:var(--pid)"></span>`;
+            h += `<tr><th scope="row" ${attrs(r)} title="${esc(lab(r))}" tabindex="0"><div class="lb">${dot}<span>${esc(lab(r))}</span></div></th>`;
+            grid[i].forEach((v, j) => {
+                const c = cols[j];
+                h += v
+                    ? `<td class="cell on" style="${heat(v)}" ${attrs(r)} ${attrs(c)} title="${esc(lab(r))} × ${esc(lab(c))} : ${v}행">${v}</td>`
+                    : `<td class="cell"></td>`;
+            });
+            const tot = isVal(r) ? `PID ${fmt(r.pids.size)} · ${fmt(r.rows.size)}행` : `값 ${fmt(r.values.size)} · ${fmt(r.rows.length)}행`;
+            h += `<td class="tot">${tot}</td></tr>`;
+        });
+        h += '</tbody><tfoot><tr><td class="lbl">합계(행)</td>';
+        cols.forEach(c => { h += `<td>${fmt(isVal(c) ? c.rows.size : c.rows.length)}</td>`; });
+        h += '<td></td></tr></tfoot></table>';
+        $('mtxWrap').innerHTML = h;
+
+        const cut = [];
+        if (rows.length < rowsAll.length) cut.push(`${rowName} ${fmt(rows.length)}/${fmt(rowsAll.length)}`);
+        if (cols.length < colsAll.length) cut.push(`${colName} ${fmt(cols.length)}/${fmt(colsAll.length)}`);
+        $('mtxNote').textContent = cut.length ? `상위만 표시 중 · ${cut.join(' · ')}` : `${rowName} ${fmt(rows.length)} × ${colName} ${fmt(cols.length)}`;
+        $('mtxScale').innerHTML = `1<i style="background:linear-gradient(90deg, rgba(${rgb.r},${rgb.g},${rgb.b},.14), rgba(${rgb.r},${rgb.g},${rgb.b},.94))"></i>${fmt(max)}행`;
+    }
+
+    $('mtxSwap').addEventListener('click', () => { mtxSwap = !mtxSwap; renderMatrix(); });
+    $('mtxN').addEventListener('change', renderMatrix);
+    function mtxOpen(el) {
+        const v = el.getAttribute('data-v'), p = el.getAttribute('data-p');
+        if (v === null && p === null) return;
+        openDrawer({ valKey: v, pid: p });
+    }
+    $('mtxWrap').addEventListener('click', (e) => {
+        const el = e.target.closest('td.cell.on, th[data-v], th[data-p]');
+        if (el) mtxOpen(el);
+    });
+    $('mtxWrap').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const el = e.target.closest('th[data-v], th[data-p]');
+        if (el) { e.preventDefault(); mtxOpen(el); }
+    });
+
+    /* ═══════════════════════════════════════════════════════════════
+       3) 요약표 — PID 기준 / 값 기준
+       ═══════════════════════════════════════════════════════════════ */
+    const tbl = { mode: 'pid', sort: { pid: { col: 'rows', dir: -1 }, val: { col: 'pids', dir: -1 } }, list: [] };
+
+    const posChips = (map, n) => {
+        const all = topCols(map, 99);
+        const shown = all.slice(0, n).map(e =>
+            `<span class="sx-chip"><span class="sx-dot" style="background:var(${FIELD_VAR[fieldOf(e[0])]})"></span>${e[0]}<em>×${e[1]}</em></span>`).join('');
+        return shown + (all.length > n ? `<span class="sx-chip more">+${all.length - n}</span>` : '');
+    };
+    const posText = (map) => topCols(map, 999).map(e => `${e[0]}×${e[1]}`).join(', ');
+
+    const TBL_COLS = {
+        pid: [
+            { k: 'idx', t: '#', num: true, sortable: false },
+            { k: 'pid', t: 'PID' },
+            { k: 'rows', t: '행 수', num: true },
+            { k: 'vals', t: '값 종류', num: true },
+            { k: 'pos', t: '매칭 위치', sortable: false },
+            { k: 'top', t: '사용 값', sortable: false },
+            { k: 'nos', t: 'NO', sortable: false },
+        ],
+        val: [
+            { k: 'idx', t: '#', num: true, sortable: false },
+            { k: 'label', t: '값' },
+            { k: 'cond', t: '조건' },
+            { k: 'pids', t: '사용 PID 수', num: true },
+            { k: 'rows', t: '행 수', num: true },
+            { k: 'pos', t: '매칭 위치', sortable: false },
+            { k: 'plist', t: '사용 PID', sortable: false },
+        ]
+    };
+    const condName = (c) => c === 'c1' ? '조건 01' : c === 'c2' ? '조건 02' : '—';
+
+    function nosText(rows) {
+        const nos = rows.map(r => String(r.NO ?? '').trim()).filter(Boolean).sort(cmpName);
+        if (!nos.length) return '';
+        return nos.length <= 4 ? nos.join(', ') : `${nos[0]} … ${nos[nos.length - 1]} (${nos.length})`;
+    }
+
+    function tblList() {
+        const q = $('tblFind').value.trim().toLowerCase();
+        const s = tbl.sort[tbl.mode];
+        let list;
+        if (tbl.mode === 'pid') {
+            list = M.pidList.slice();
+            if (q) list = list.filter(p => p.pid.toLowerCase().includes(q) ||
+                Array.from(p.values.keys()).some(k => M.values.get(k).label.toLowerCase().includes(q)));
+            const key = { pid: p => p.pid, rows: p => p.rows.length, vals: p => p.values.size }[s.col];
+            list.sort((a, b) => {
+                const x = key(a), y = key(b);
+                return (typeof x === 'number' ? x - y : cmpName(x, y)) * s.dir || cmpName(a.pid, b.pid);
+            });
+        } else {
+            list = M.valList.slice();
+            if (q) list = list.filter(v => v.label.toLowerCase().includes(q) ||
+                Array.from(v.pids.keys()).some(p => p.toLowerCase().includes(q)));
+            const key = { label: v => v.label, cond: v => v.cond, pids: v => v.pids.size, rows: v => v.rows.size }[s.col];
+            list.sort((a, b) => {
+                const x = key(a), y = key(b);
+                return (typeof x === 'number' ? x - y : cmpName(x, y)) * s.dir || cmpName(a.label, b.label);
+            });
+        }
+        tbl.list = list;
+        return list;
+    }
+
+    function renderTable() {
+        const cols = TBL_COLS[tbl.mode];
+        const s = tbl.sort[tbl.mode];
+        $('sumHead').innerHTML = cols.map(c => {
+            const sortable = c.sortable !== false;
+            const aria = sortable ? ` aria-sort="${s.col === c.k ? (s.dir > 0 ? 'ascending' : 'descending') : 'none'}"` : '';
+            const ar = sortable ? `<span class="ar">${s.col === c.k ? (s.dir > 0 ? '▲' : '▼') : '↕'}</span>` : '';
+            return `<th scope="col" class="${c.num ? 'num' : ''}"${sortable ? ` data-sort="${c.k}" tabindex="0"` : ' style="cursor:default"'}${aria}>${c.t}${ar}</th>`;
+        }).join('');
+
+        const list = tblList();
+        const total = tbl.mode === 'pid' ? M.pidList.length : M.valList.length;
+        // 막대 기준: PID 기준 = 행 수, 값 기준 = 사용 PID 수
+        const barMax = list.reduce((m, o) => Math.max(m, tbl.mode === 'pid' ? o.rows.length : o.pids.size), 1);
+        const bar = (n) => `<div class="sx-bar"><div class="tr"><i style="width:${Math.max(3, n / barMax * 100).toFixed(1)}%"></i></div><b>${fmt(n)}</b></div>`;
+
+        let h = '';
+        list.forEach((o, i) => {
+            if (tbl.mode === 'pid') {
+                const vals = Array.from(o.values.entries())
+                    .map(e => ({ v: M.values.get(e[0]), n: e[1].size }))
+                    .sort((a, b) => b.n - a.n || cmpName(a.v.label, b.v.label));
+                const chips = vals.slice(0, 4).map(x =>
+                    `<span class="sx-chip ${valCls(x.v.cond)}" title="${esc(x.v.label)} · ${x.n}행"><span class="t">${esc(trunc(x.v.label, 30))}</span><em>${x.n}</em></span>`).join('')
+                    + (vals.length > 4 ? `<span class="sx-chip more">+${vals.length - 4}</span>` : '');
+                h += `<tr data-p="${esc(o.pid)}" tabindex="0">
+                    <td class="num text-apple-gray1">${i + 1}</td>
+                    <td class="font-bold whitespace-nowrap"><span class="sx-dot" style="background:var(--pid);margin-right:7px"></span>${esc(o.pid)}</td>
+                    <td>${bar(o.rows.length)}</td>
+                    <td class="num">${fmt(o.values.size)}</td>
+                    <td><div class="sx-chips">${posChips(o.cols, 3)}</div></td>
+                    <td><div class="sx-chips">${chips}</div></td>
+                    <td class="text-apple-gray1 whitespace-nowrap">${esc(nosText(o.rows))}</td>
+                </tr>`;
+            } else {
+                const pl = Array.from(o.pids.entries()).sort((a, b) => b[1].size - a[1].size || cmpName(a[0], b[0]));
+                const chips = pl.slice(0, 6).map(e => `<span class="sx-chip pid" title="${esc(e[0])} · ${e[1].size}행"><span class="t">${esc(e[0])}</span><em>${e[1].size}</em></span>`).join('')
+                    + (pl.length > 6 ? `<span class="sx-chip more">+${pl.length - 6}</span>` : '');
+                h += `<tr data-v="${esc(o.key)}" tabindex="0">
+                    <td class="num text-apple-gray1">${i + 1}</td>
+                    <td class="font-bold" style="max-width:360px;overflow-wrap:anywhere">${o.cond === 'none' ? `<span class="text-apple-gray1">${NONE_LABEL}</span>` : hlText(o.label, RULE_BY_COND[o.cond])}</td>
+                    <td class="whitespace-nowrap">${o.cond === 'none' ? '—' : `<span class="sx-chip ${valCls(o.cond)}">${condName(o.cond)}</span>`}</td>
+                    <td>${bar(o.pids.size)}</td>
+                    <td class="num">${fmt(o.rows.size)}</td>
+                    <td><div class="sx-chips">${posChips(o.cols, 3)}</div></td>
+                    <td><div class="sx-chips">${chips}</div></td>
+                </tr>`;
+            }
+        });
+        if (!list.length) h = `<tr><td colspan="${cols.length}" class="text-center text-apple-gray1" style="padding:40px 14px;cursor:default">찾는 항목이 없습니다.</td></tr>`;
+        $('sumBody').innerHTML = h;
+        $('tblStat').textContent = list.length === total ? `${fmt(total)}건` : `${fmt(list.length)} / ${fmt(total)}건`;
+    }
+
+    $('tblModeSeg').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-val]');
+        if (!b || b.dataset.val === tbl.mode) return;
+        tbl.mode = b.dataset.val;
+        syncSeg('tblModeSeg', tbl.mode);
+        renderTable();
+    });
+    let findTimer = null;
+    $('tblFind').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(renderTable, 160); });
+    function sortBy(th) {
+        const k = th.dataset.sort, s = tbl.sort[tbl.mode];
+        if (s.col === k) s.dir = -s.dir;
+        else { s.col = k; s.dir = (k === 'pid' || k === 'label' || k === 'cond') ? 1 : -1; }
+        renderTable();
+        const again = $('sumHead').querySelector(`[data-sort="${k}"]`);
+        if (again) again.focus();
+    }
+    $('sumHead').addEventListener('click', (e) => { const th = e.target.closest('th[data-sort]'); if (th) sortBy(th); });
+    $('sumHead').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const th = e.target.closest('th[data-sort]');
+        if (th) { e.preventDefault(); sortBy(th); }
+    });
+    function tblOpen(tr) {
+        if (tr.dataset.p !== undefined) openDrawer({ pid: tr.dataset.p });
+        else if (tr.dataset.v !== undefined) openDrawer({ valKey: tr.dataset.v });
+    }
+    $('sumBody').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-p], tr[data-v]'); if (tr) tblOpen(tr); });
+    $('sumBody').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        const tr = e.target.closest('tr[data-p], tr[data-v]');
+        if (tr) { e.preventDefault(); tblOpen(tr); }
+    });
+
+    function tblMatrixRows() {
+        if (tbl.mode === 'pid') {
+            const head = ['PID', '행 수', '값 종류', '매칭 위치', '사용 값(행 수)', 'NO'];
+            const rows = tbl.list.map(p => [
+                p.pid, p.rows.length, p.values.size, posText(p.cols),
+                Array.from(p.values.entries()).map(e => `${M.values.get(e[0]).label}(${e[1].size})`).join(', '),
+                p.rows.map(r => String(r.NO ?? '').trim()).filter(Boolean).sort(cmpName).join(', ')
+            ]);
+            return { head, rows };
+        }
+        const head = ['값', '조건', '사용 PID 수', '행 수', '매칭 위치', '사용 PID(행 수)'];
+        const rows = tbl.list.map(v => [
+            v.label, condName(v.cond), v.pids.size, v.rows.size, posText(v.cols),
+            Array.from(v.pids.entries()).map(e => `${e[0]}(${e[1].size})`).join(', ')
+        ]);
+        return { head, rows };
+    }
+    $('tblCsv').addEventListener('click', () => {
+        const { head, rows } = tblMatrixRows();
+        const cell = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+        const csv = '﻿' + [head].concat(rows).map(r => r.map(cell).join(',')).join('\r\n');
+        download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `PID요약_${tbl.mode === 'pid' ? 'PID기준' : '값기준'}_${stamp()}.csv`);
+        toast('CSV 다운로드가 시작되었습니다.');
+    });
+    $('tblCopy').addEventListener('click', async () => {
+        const { head, rows } = tblMatrixRows();
+        const clean = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+        await copyText([head].concat(rows).map(r => r.map(clean).join('\t')).join('\n'));
+        toast(`${fmt(rows.length)}건을 복사했습니다. 엑셀에 붙여넣을 수 있습니다.`);
+    });
+
+    /* ══════════ 상세 드로어 ══════════ */
+    const dr = { lines: [], lastFocus: null };
+    const DR_MAX = 1500;
+
+    function openDrawer(opt) {
+        const v = opt.valKey ? M.values.get(opt.valKey) : null;
+        const p = opt.pid ? M.pids.get(opt.pid) : null;
+        if (!v && !p) return;
+        let hits;
+        if (v && p) hits = v.hits.filter(h => h.pid === p.pid);
+        else if (v) hits = v.hits.slice();
+        else hits = p.rows.flatMap(r => r.__hits);
+        hits.sort((a, b) => cmpName(a.pid, b.pid) || cmpName(a.row.NO ?? '', b.row.NO ?? '') || cmpName(a.col, b.col));
+        dr.lines = hits;
+
+        const rowSet = new Set(hits.map(h => h.row));
+        const pidSet = new Set(hits.map(h => h.pid));
+        const posMap = new Map();
+        hits.forEach(h => { if (h.col) posMap.set(h.col, (posMap.get(h.col) || 0) + 1); });
+
+        // 제목 · 메타
+        const vLabel = v ? (v.cond === 'none' ? NONE_LABEL : v.label) : '';
+        $('drTitle').textContent = v && p ? `${vLabel}  ×  ${p.pid}` : v ? vLabel : p.pid;
+        const meta = [];
+        if (v) meta.push(v.cond === 'none' ? `<span class="sx-chip">${NONE_LABEL}</span>` : `<span class="sx-chip ${valCls(v.cond)}">${condName(v.cond)} 값</span>`);
+        if (p) meta.push(`<span class="sx-chip pid">PID ${esc(p.pid)}</span>`);
+        meta.push(`<span class="sx-chip">${fmt(rowSet.size)}행</span>`);
+        if (!p) meta.push(`<span class="sx-chip">PID ${fmt(pidSet.size)}개</span>`);
+        if (!v && p) meta.push(`<span class="sx-chip">값 ${fmt(p.values.size)}종</span>`);
+        meta.push(posChips(posMap, 6));
+        $('drMeta').innerHTML = meta.join('');
+
+        // 표
+        let h = `<table class="sx-dtbl"><thead><tr>
+            <th>PID</th><th>NO</th><th>ADDR</th><th>매칭 위치</th><th style="min-width:200px">매칭 값</th><th style="min-width:140px">짝 항목</th><th>REMARKS</th>
+        </tr></thead><tbody>`;
+        let prevRow = null, prevPid = null;
+        hits.slice(0, DR_MAX).forEach(x => {
+            const r = x.row, sameRow = r === prevRow;
+            const grp = prevPid !== null && x.pid !== prevPid ? ' class="grp"' : '';
+            const rule = RULE_BY_COND[x.cond];
+            const remarks = String(r.REMARKS ?? '');
+            h += `<tr${grp}>
+                <td class="font-semibold whitespace-nowrap">${sameRow ? '' : esc(x.pid)}</td>
+                <td class="whitespace-nowrap">${sameRow ? '' : esc(r.NO ?? '')}</td>
+                <td class="whitespace-nowrap">${sameRow ? '' : esc(r.ADDR ?? '')}</td>
+                <td class="whitespace-nowrap">${x.col ? `<span class="sx-chip"><span class="sx-dot" style="background:var(${FIELD_VAR[fieldOf(x.col)]})"></span>${x.col}</span>` : '<span class="text-apple-gray1">—</span>'}</td>
+                <td class="font-semibold">${x.col ? hlText(x.value, rule) : '<span class="text-apple-gray1">—</span>'}</td>
+                <td>${x.pairCol ? `<span class="text-apple-gray1">${x.pairCol}</span> ${esc(x.pairVal) || '<span class="text-apple-gray1">—</span>'}` : ''}</td>
+                <td class="text-[color:var(--text-2)]">${sameRow ? '' : (x.col === 'REMARKS' ? '<span class="text-apple-gray1">(매칭 값과 동일)</span>' : esc(trunc(remarks, 120)))}</td>
+            </tr>`;
+            prevRow = r; prevPid = x.pid;
+        });
+        h += '</tbody></table>';
+        $('drBody').innerHTML = h;
+        $('drBody').scrollTop = 0;
+        $('drFoot').textContent = hits.length > DR_MAX
+            ? `매칭 ${fmt(hits.length)}건 중 ${fmt(DR_MAX)}건 표시 · 행 복사는 전체 포함`
+            : `매칭 ${fmt(hits.length)}건 · ${fmt(rowSet.size)}행`;
+
+        dr.lastFocus = document.activeElement;
+        $('drBack').classList.add('show');
+        $('drawer').classList.add('show');
+        $('drawer').setAttribute('aria-hidden', 'false');
+        setTimeout(() => $('drClose').focus(), 30);
+    }
+    function closeDrawer() {
+        if (!$('drawer').classList.contains('show')) return;
+        $('drBack').classList.remove('show');
+        $('drawer').classList.remove('show');
+        $('drawer').setAttribute('aria-hidden', 'true');
+        if (dr.lastFocus && document.contains(dr.lastFocus)) dr.lastFocus.focus({ preventScroll: true });
+    }
+    $('drClose').addEventListener('click', closeDrawer);
+    $('drClose2').addEventListener('click', closeDrawer);
+    $('drBack').addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeDrawer();
+        // 드로어 안에서 Tab 순환
+        if (e.key === 'Tab' && $('drawer').classList.contains('show')) {
+            const f = Array.from($('drawer').querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])'));
+            if (!f.length) return;
+            const first = f[0], last = f[f.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+    });
+    $('drCopy').addEventListener('click', async () => {
+        const head = ['PID', 'NO', 'ADDR', '매칭 위치', '매칭 값', '짝 항목', '짝 값', 'REMARKS'];
+        const clean = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+        const lines = dr.lines.map(x => [x.pid, x.row.NO, x.row.ADDR, x.col, x.value, x.pairCol, x.pairVal, x.row.REMARKS].map(clean).join('\t'));
+        await copyText([head.join('\t')].concat(lines).join('\n'));
+        toast(`${fmt(lines.length)}건을 복사했습니다.`);
+    });
+
+    /* ══════════ 탭 ══════════ */
+    let curTab = 'map';
+    function syncSeg(id, val) {
+        document.querySelectorAll(`#${id} button`).forEach(b => {
+            const on = b.dataset.val === val;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+    }
+    const TABS = ['map', 'matrix', 'table'];
+    function showTab(name, focus) {
+        if (!TABS.includes(name)) name = 'map';
+        curTab = name;
+        localStorage.setItem('pidSummaryTab', name);
+        history.replaceState(null, '', '#' + name);
+        document.querySelectorAll('.sx-tab').forEach(t => {
+            const on = t.dataset.tab === name;
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+            t.tabIndex = on ? 0 : -1;
+            if (on && focus) t.focus();
+        });
+        ['map', 'matrix', 'table'].forEach(n => { $('panel-' + n).hidden = n !== name; });
+        if (!M) return;
+        if (name === 'map') { renderMap(); if (!mm.fitted) { fitMap(); mm.fitted = true; } }
+        if (name === 'matrix') renderMatrix();
+        if (name === 'table') renderTable();
+    }
+    document.querySelector('.sx-tabs').addEventListener('click', (e) => {
+        const t = e.target.closest('.sx-tab');
+        if (t) showTab(t.dataset.tab);
+    });
+    document.querySelector('.sx-tabs').addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        const order = ['map', 'matrix', 'table'];
+        const i = (order.indexOf(curTab) + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length;
+        showTab(order[i], true);
+    });
+
+    /* ══════════ 상태 화면 ══════════ */
+    function showState(kind, msg) {
+        $('content').hidden = true;
+        $('skeleton').hidden = true;
+        $('stateCard').hidden = false;
+        const icon = (path) => `<div class="w-14 h-14 rounded-2xl bg-[color:var(--surface-3)] text-apple-gray1 flex items-center justify-center" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${path}</svg></div>`;
+        const back = `<a href="/pid/searchPIDDetail" class="sx-btn-primary">PID 상세 분석으로 이동</a>`;
+        let h = '';
+        if (kind === 'nocond') {
+            h = icon('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>') +
+                `<div><p class="text-[15px] font-semibold">검색 조건이 없습니다</p>
+                 <p class="text-[13.5px] text-apple-gray1 mt-1">PID 상세 분석 화면에서 조건을 입력한 뒤 <b class="text-[color:var(--text-2)]">결과 요약</b> 버튼을 눌러주세요.</p></div>` + back;
+        } else if (kind === 'empty') {
+            h = icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>') +
+                `<div><p class="text-[15px] font-semibold">${esc(msg || '검색결과가 없습니다.')}</p>
+                 <p class="text-[13.5px] text-apple-gray1 mt-1">조건을 바꿔 다시 검색해 보세요.</p></div>` + back;
+        } else {
+            h = icon('<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>') +
+                `<div><p class="text-[15px] font-semibold">조회 중 오류가 발생했습니다</p>
+                 <p class="text-[13.5px] text-apple-gray1 mt-1">${esc(msg || '잠시 후 다시 시도해 주세요.')}</p></div>
+                 <button type="button" class="sx-btn-primary" id="btnRetry">다시 시도</button>`;
+        }
+        $('stateBody').innerHTML = h;
+        const r = $('btnRetry');
+        if (r) r.addEventListener('click', load);
+    }
+
+    /* ══════════ 로드 ══════════ */
+    let loading = false;
+    async function load() {
+        renderCondChips();
+        if (!P.pid.trim()) { showState('nocond'); return; }
+        if (loading) return;
+        loading = true;
+        $('stateCard').hidden = true;
+        $('content').hidden = true;
+        $('skeleton').hidden = false;
+        $('elapsed').textContent = '조회 중…';
+        const t0 = performance.now();
+        try {
+            const data = await api.searchPID(P);
+            if (data && data[0] && data[0].msg) { showState('empty', data[0].msg); return; }
+            if (!data || !data.length) { showState('empty'); return; }
+
+            M = buildModel(data);
+            $('elapsed').textContent = `${((performance.now() - t0) / 1000).toFixed(2)}초 소요 · ${new Date().toLocaleTimeString('ko-KR')} 기준`;
+            $('skeleton').hidden = true;
+            $('content').hidden = false;
+            $('tabTableN').textContent = fmt(M.pidList.length);
+            renderKpis();
+            buildTree();
+            mm.fitted = false; mtxRendered = false;
+            const hashTab = location.hash.slice(1);
+            showTab(TABS.includes(hashTab) ? hashTab : (localStorage.getItem('pidSummaryTab') || 'map'));
+        } catch (err) {
+            console.error(err);
+            showState('error', err && err.status ? `서버 응답 오류 (HTTP ${err.status})` : '');
+        } finally {
+            loading = false;
+            if ($('elapsed').textContent === '조회 중…') $('elapsed').textContent = '';
+        }
+    }
+    $('btnReload').addEventListener('click', load);
+
+    syncSeg('mapModeSeg', mm.mode);
+    // 웹폰트가 늦게 오면 글자 폭 측정이 틀어지므로 폰트 준비 후 시작
+    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(load, load);
+})();
+</script>
+</body>
+</html>
