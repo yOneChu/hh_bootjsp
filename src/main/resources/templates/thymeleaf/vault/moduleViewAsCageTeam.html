@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" type="image/png" href="/resources/favicon.ico" />
+
+    <title>케이지 3D 조회</title>
+
+    <!-- 사내망에서 CDN 이 차단되므로 /resources 아래 로컬 파일만 사용한다 -->
+    <link rel="stylesheet" href="/resources/dist/plugins/fontawesome-free/css/all.min.css">
+    <link rel="stylesheet" href="/resources/dist/plugins/datatables-bs4/css/dataTables.bootstrap4.min.css">
+    <link rel="stylesheet" href="/resources/dist/css/adminlte.min.css">
+    <link rel="stylesheet" href="/resources/css/dark-mode.css">
+
+    <style>
+        :root {
+            --mv-surface: #ffffff;
+            --mv-surface-2: #f6f8fa;
+            --mv-line: #dfe5ec;
+            --mv-line-strong: #c3ccd8;
+            --mv-text: #1f2937;
+            --mv-muted: #5b6675;
+            --mv-primary: #00803f;        /* 현대엘리베이터 그린 계열 (흰 글씨 대비 확보용으로 한 단계 어둡게) */
+            --mv-primary-hover: #006632;
+            --mv-primary-soft: #e8f6ee;
+            --mv-accent: #00803f;         /* 강조 글씨 */
+            --mv-hover: #f2f7f4;
+            --mv-iam-bg: #e0e7ff;  --mv-iam-fg: #3730a3;
+            --mv-ipt-bg: #fef3c7;  --mv-ipt-fg: #92400e;
+            --mv-etc-bg: #e5e7eb;  --mv-etc-fg: #374151;
+            --mv-danger: #b42318;
+            --mv-shadow: 0 1px 2px rgba(16, 24, 40, .05);
+        }
+        body.dark-mode {
+            --mv-surface: #0b1220;        /* dark-mode.css 의 카드 색과 맞춤 */
+            --mv-surface-2: #0f172a;
+            --mv-line: #25314a;
+            --mv-line-strong: #3a4a6b;
+            --mv-text: #e5e7eb;
+            --mv-muted: #a8b3c4;
+            --mv-primary: #0b7d43;
+            --mv-primary-hover: #0e9450;
+            --mv-primary-soft: #143524;
+            --mv-accent: #4ade80;
+            --mv-hover: #122038;
+            --mv-iam-bg: #312e81;  --mv-iam-fg: #c7d2fe;
+            --mv-ipt-bg: #5a3a0b;  --mv-ipt-fg: #fde68a;
+            --mv-etc-bg: #374151;  --mv-etc-fg: #d1d5db;
+            --mv-danger: #fca5a5;
+            --mv-shadow: none;
+        }
+
+        .mv-page { padding: 16px 16px 24px; color: var(--mv-text); font-size: 14px; }
+        .mv-page :focus-visible { outline: 2px solid var(--mv-accent); outline-offset: 2px; }
+
+        /* 제목 줄 */
+        .mv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
+        .mv-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.3; display: flex; align-items: center; gap: 10px; }
+        .mv-title i { color: var(--mv-accent); font-size: 18px; }
+        .mv-sub { margin: 2px 0 0; font-size: 13px; color: var(--mv-muted); }
+        .mv-head-right { margin-left: auto; }
+
+        /* 카드 */
+        .mv-card {
+            background: var(--mv-surface); border: 1px solid var(--mv-line); border-radius: 10px;
+            box-shadow: var(--mv-shadow); margin-bottom: 14px;
+        }
+
+        /* 조회 조건 */
+        .mv-search { padding: 16px; }
+        .mv-fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+        .mv-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .mv-field-name { flex: 2 1 280px; }
+        .mv-field-folder { flex: 1 1 200px; }
+        .mv-field label { margin: 0; font-size: 12px; font-weight: 600; color: var(--mv-muted); }
+        .mv-input, .mv-select {
+            height: 38px; width: 100%; padding: 0 12px; font-size: 14px; color: var(--mv-text);
+            background: var(--mv-surface); border: 1px solid var(--mv-line-strong); border-radius: 6px;
+        }
+        .mv-input:focus, .mv-select:focus { border-color: var(--mv-accent); box-shadow: 0 0 0 3px var(--mv-primary-soft); outline: none; }
+        .mv-select:disabled { background: var(--mv-surface-2); color: var(--mv-muted); cursor: not-allowed; }
+        .mv-input-wrap { position: relative; }
+        .mv-input-wrap > i { position: absolute; left: 12px; top: 12px; color: var(--mv-muted); pointer-events: none; }
+        .mv-input-wrap .mv-input { padding-left: 34px; }
+        .mv-hint { font-size: 12px; color: var(--mv-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 24px; }
+        .mv-eg {
+            border: 1px solid var(--mv-line-strong); background: var(--mv-surface-2); color: var(--mv-text);
+            border-radius: 4px; padding: 1px 7px; font-family: Consolas, "D2Coding", monospace; font-size: 12px; cursor: pointer;
+        }
+        .mv-eg:hover { border-color: var(--mv-accent); color: var(--mv-accent); }
+        .mv-actions { display: flex; gap: 8px; padding-top: 20px; }
+
+        .mv-btn {
+            height: 38px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--mv-line-strong);
+            background: var(--mv-surface); color: var(--mv-text); font-size: 14px; font-weight: 600; white-space: nowrap;
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+            transition: background-color .15s, border-color .15s;
+        }
+        .mv-btn:hover { background: var(--mv-hover); }
+        .mv-btn:disabled { opacity: .5; cursor: not-allowed; }
+        .mv-btn-primary { background: var(--mv-primary); border-color: var(--mv-primary); color: #fff; }
+        .mv-btn-primary:hover { background: var(--mv-primary-hover); border-color: var(--mv-primary-hover); }
+        .mv-btn-sm { height: 32px; padding: 0 12px; font-size: 13px; }
+
+        /* 이용 안내 (접기) */
+        .mv-guide { margin-top: 12px; border-top: 1px dashed var(--mv-line); padding-top: 10px; font-size: 13px; }
+        .mv-guide summary { cursor: pointer; color: var(--mv-muted); font-weight: 600; width: max-content; max-width: 100%; }
+        .mv-guide summary:hover { color: var(--mv-text); }
+        .mv-guide summary i { margin-right: 4px; }
+        .mv-guide-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px 24px; margin-top: 10px; }
+        .mv-guide h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700; }
+        .mv-guide ul { margin: 0; padding-left: 18px; color: var(--mv-muted); line-height: 1.7; }
+        .mv-guide code { color: var(--mv-accent); background: var(--mv-primary-soft); padding: 0 4px; border-radius: 3px; font-size: 12px; }
+
+        /* 결과 */
+        .mv-result { position: relative; overflow: hidden; }
+        .mv-result-head {
+            display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+            padding: 12px 16px; border-bottom: 1px solid var(--mv-line);
+        }
+        .mv-count { margin: 0; font-size: 15px; font-weight: 700; }
+        .mv-count b { color: var(--mv-accent); font-variant-numeric: tabular-nums; }
+        .mv-count-sub { font-size: 12px; font-weight: 400; color: var(--mv-muted); margin-left: 6px; }
+        .mv-tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .mv-tools .mv-input, .mv-tools .mv-select { height: 32px; font-size: 13px; }
+        .mv-tools .mv-input-wrap { width: 220px; }
+        .mv-tools .mv-input-wrap > i { top: 9px; }
+        .mv-tools .mv-select { width: auto; padding-right: 8px; }
+
+        .mv-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        #modDrawingTable { width: 100% !important; margin: 0 !important; border-collapse: collapse !important; color: var(--mv-text); }
+        #modDrawingTable thead th {
+            background: var(--mv-surface-2); color: var(--mv-muted); font-size: 12px; font-weight: 700;
+            padding: 9px 30px 9px 16px; border: 0; border-bottom: 1px solid var(--mv-line); white-space: nowrap;
+        }
+        #modDrawingTable tbody td {
+            padding: 8px 16px; font-size: 13.5px; vertical-align: middle; background: transparent;
+            border: 0; border-bottom: 1px solid var(--mv-line); color: var(--mv-text);
+        }
+        #modDrawingTable tbody tr { background: transparent; }
+        #modDrawingTable tbody tr:hover td { background: var(--mv-hover); }
+        #modDrawingTable td.dataTables_empty { padding: 48px 16px; text-align: center; color: var(--mv-muted); font-size: 14px; }
+
+        .mv-file { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .mv-ext {
+            flex: none; min-width: 34px; text-align: center; padding: 1px 5px; border-radius: 4px;
+            font-size: 11px; font-weight: 700; background: var(--mv-etc-bg); color: var(--mv-etc-fg);
+        }
+        .mv-ext-iam { background: var(--mv-iam-bg); color: var(--mv-iam-fg); }
+        .mv-ext-ipt { background: var(--mv-ipt-bg); color: var(--mv-ipt-fg); }
+        .mv-name { font-weight: 600; overflow-wrap: anywhere; }
+        .mv-icon-btn {
+            flex: none; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent;
+            color: var(--mv-muted); cursor: pointer; opacity: 0; transition: opacity .15s, background-color .15s;
+        }
+        #modDrawingTable tr:hover .mv-icon-btn, .mv-icon-btn:focus-visible, .mv-icon-btn.is-done { opacity: 1; }
+        .mv-icon-btn:hover { background: var(--mv-line); color: var(--mv-text); }
+        .mv-icon-btn.is-done { color: var(--mv-accent); }
+
+        .mv-view {
+            height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--mv-accent);
+            background: transparent; color: var(--mv-accent); font-size: 13px; font-weight: 600; white-space: nowrap;
+            display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+            transition: background-color .15s, color .15s;
+        }
+        .mv-view:hover { background: var(--mv-primary); border-color: var(--mv-primary); color: #fff; }
+
+        .mv-path {
+            border: 0; background: transparent; padding: 2px 4px; margin-left: -4px; border-radius: 4px;
+            color: var(--mv-muted); font-size: 13px; text-align: left; cursor: pointer; overflow-wrap: anywhere;
+        }
+        .mv-path:hover { color: var(--mv-accent); background: var(--mv-primary-soft); }
+        .mv-path i { font-size: 9px; margin: 0 5px; opacity: .6; }
+        .mv-creator { color: var(--mv-muted); white-space: nowrap; }
+
+        /* dark-mode.css 가 표 색을 !important 로 지정하므로 같은 강도로 이 화면 토큰을 적용 */
+        body.dark-mode #modDrawingTable thead th {
+            background-color: var(--mv-surface-2) !important; color: var(--mv-muted) !important; border-color: var(--mv-line) !important;
+        }
+        body.dark-mode #modDrawingTable tbody tr,
+        body.dark-mode #modDrawingTable tbody td {
+            background-color: transparent !important; color: var(--mv-text) !important; border-color: var(--mv-line) !important;
+        }
+        body.dark-mode #modDrawingTable tbody tr:hover td { background-color: var(--mv-hover) !important; }
+        body.dark-mode #modDrawingTable td.dataTables_empty,
+        body.dark-mode #modDrawingTable td.mv-creator { color: var(--mv-muted) !important; }
+
+        /* DataTables 하단 (정보 / 페이지) */
+        .mv-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; }
+        .mv-foot .dataTables_info { padding: 0 !important; font-size: 13px; color: var(--mv-muted); }
+        .mv-foot .dataTables_paginate { margin: 0 !important; }
+        .mv-foot .pagination { margin: 0; flex-wrap: wrap; }
+        .mv-foot .page-link { color: var(--mv-text); background: var(--mv-surface); border-color: var(--mv-line); font-size: 13px; }
+        .mv-foot .page-item.active .page-link { background: var(--mv-primary); border-color: var(--mv-primary); color: #fff; }
+        .mv-foot .page-item.disabled .page-link { color: var(--mv-muted); background: var(--mv-surface); border-color: var(--mv-line); opacity: .6; }
+
+        /* 로딩 / 오류 */
+        .mv-loading {
+            display: none; position: absolute; inset: 0; z-index: 5; align-items: flex-start; justify-content: center;
+            padding-top: 110px; background: color-mix(in srgb, var(--mv-surface) 72%, transparent);
+        }
+        .mv-result.is-loading .mv-loading { display: flex; }
+        .mv-spinner {
+            display: inline-flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 8px;
+            background: var(--mv-surface); border: 1px solid var(--mv-line); font-size: 13px; font-weight: 600;
+        }
+        .mv-spinner::before {
+            content: ""; width: 16px; height: 16px; border-radius: 50%;
+            border: 2px solid var(--mv-line-strong); border-top-color: var(--mv-accent); animation: mv-spin .8s linear infinite;
+        }
+        @keyframes mv-spin { to { transform: rotate(360deg); } }
+        .mv-error { display: none; padding: 48px 16px; text-align: center; }
+        .mv-result.is-error .mv-error { display: block; }
+        .mv-result.is-error .mv-table-area { display: none; }
+        .mv-error-title { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: var(--mv-danger); }
+        .mv-error-desc { margin: 0 0 14px; font-size: 13px; color: var(--mv-muted); }
+        .mv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+        /* ── 케이지 화면 추가 기능 ── */
+        /* 구분 필터 (전체 / 조립품 / 부품 / 기타) */
+        .mv-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 8px; background: var(--mv-surface-2); border: 1px solid var(--mv-line); }
+        .mv-seg button {
+            height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+            font-size: 12.5px; font-weight: 600; color: var(--mv-muted); white-space: nowrap;
+            transition: background-color .15s, color .15s;
+        }
+        .mv-seg button:hover { color: var(--mv-text); }
+        .mv-seg button[aria-pressed="true"] { background: var(--mv-surface); color: var(--mv-accent); box-shadow: 0 0 0 1px var(--mv-line-strong); }
+        .mv-seg .n { font-variant-numeric: tabular-nums; font-weight: 700; margin-left: 3px; }
+        .mv-seg button:disabled { opacity: .45; cursor: default; }
+
+        /* 버전 / 상태 */
+        .mv-ver { font-variant-numeric: tabular-nums; color: var(--mv-muted); white-space: nowrap; }
+        .mv-state {
+            display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+            background: var(--mv-etc-bg); color: var(--mv-etc-fg);
+        }
+        .mv-state-ok  { background: var(--mv-primary-soft); color: var(--mv-accent); }
+        .mv-state-wip { background: var(--mv-ipt-bg); color: var(--mv-ipt-fg); }
+
+        /* 검색어 하이라이트 (도면번호 조건 · 결과 내 검색) */
+        mark.mv-hl { padding: 0 1px; border-radius: 3px; background: #fde047; color: #1a1300; }
+        body.dark-mode mark.mv-hl { background: #facc15; color: #1a1300; }
+
+        /* 최근 연 도면 */
+        .mv-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--mv-muted); }
+        .mv-recent[hidden] { display: none; }
+        .mv-recent .mv-eg i { margin-right: 4px; font-size: 10px; opacity: .7; }
+        .mv-link { border: 0; background: transparent; padding: 0 4px; font-size: 12px; color: var(--mv-muted); text-decoration: underline; cursor: pointer; }
+        .mv-link:hover { color: var(--mv-danger); }
+        .mv-kbd {
+            display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--mv-line-strong); border-bottom-width: 2px;
+            border-radius: 4px; font: 600 11px/16px Consolas, monospace; text-align: center; color: var(--mv-text); background: var(--mv-surface);
+        }
+
+        /* 하위폴더 검색 콤보박스 */
+        .mv-field-child { flex: 1.4 1 260px; }
+        .mv-combo { position: relative; }
+        .mv-combo .mv-input { padding-left: 34px; padding-right: 64px; text-overflow: ellipsis; }
+        .mv-combo .mv-input:disabled { background: var(--mv-surface-2); color: var(--mv-muted); cursor: not-allowed; }
+        .mv-combo-icon { position: absolute; left: 12px; top: 12px; color: var(--mv-muted); pointer-events: none; }
+        .mv-combo-btn {
+            position: absolute; top: 5px; width: 28px; height: 28px; border: 0; border-radius: 5px;
+            background: transparent; color: var(--mv-muted); cursor: pointer; font-size: 12px;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        .mv-combo-btn:hover { background: var(--mv-hover); color: var(--mv-text); }
+        .mv-combo-btn:disabled { cursor: not-allowed; opacity: .5; background: transparent; }
+        #folderChildToggle { right: 5px; }
+        #folderChildClear { right: 33px; }
+        #folderChildClear[hidden] { display: none; }
+        .mv-combo.is-open #folderChildToggle i { transform: rotate(180deg); }
+        .mv-combo-pop {
+            position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 100%; width: max-content; max-width: min(560px, 92vw);
+            background: var(--mv-surface); border: 1px solid var(--mv-line-strong); border-radius: 8px;
+            box-shadow: 0 8px 24px rgba(16, 24, 40, .14); overflow: hidden;
+        }
+        .mv-combo-pop[hidden] { display: none; }
+        .mv-combo-list { list-style: none; margin: 0; padding: 4px; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+        .mv-combo-list li {
+            display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 10px; border-radius: 5px;
+            font-size: 13px; color: var(--mv-text); cursor: pointer; overflow-wrap: anywhere;
+        }
+        .mv-combo-list li .ck { flex: none; width: 14px; font-size: 11px; color: var(--mv-accent); visibility: hidden; }
+        .mv-combo-list li[aria-selected="true"] { font-weight: 700; }
+        .mv-combo-list li[aria-selected="true"] .ck { visibility: visible; }
+        .mv-combo-list li.is-active { background: var(--mv-primary-soft); }
+        .mv-combo-list li.is-all { color: var(--mv-muted); border-bottom: 1px dashed var(--mv-line); border-radius: 5px 5px 0 0; margin-bottom: 2px; }
+        .mv-combo-list li .sep { color: var(--mv-muted); margin: 0 2px; }
+        .mv-combo-list li.is-empty { color: var(--mv-muted); cursor: default; justify-content: center; padding: 16px 10px; }
+        .mv-combo-foot { padding: 6px 12px; font-size: 11.5px; color: var(--mv-muted); border-top: 1px solid var(--mv-line); background: var(--mv-surface-2); }
+        .mv-combo-foot:empty { display: none; }
+        body.dark-mode .mv-combo-pop { box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+
+        /* 하단 정보 — 눈에 띄지 않게 작고 조용하게 */
+        .main-footer.mv-footer {
+            display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px;
+            padding: 8px 20px 10px; border-top: 0; background: transparent;
+            font-size: 11.5px; line-height: 1.4; color: var(--mv-muted); letter-spacing: .01em;
+        }
+        .mv-footer-dot {
+            width: 5px; height: 5px; border-radius: 50%; background: var(--mv-accent); opacity: .55;
+        }
+        .mv-footer-sep { opacity: .5; }
+        .mv-footer-ver {
+            font-variant-numeric: tabular-nums; padding: 0 6px; border: 1px solid var(--mv-line); border-radius: 999px;
+            font-size: 10.5px; line-height: 16px;
+        }
+        body.dark-mode .main-footer.mv-footer { background: transparent; color: var(--mv-muted); }
+
+        /* 좁은 화면: 덜 중요한 열부터 숨김 (1 파일명 · 2 3D 뷰어 · 3 버전 · 4 상태 · 5 폴더 · 6 작업자) */
+        @media (max-width: 991.98px) {
+            #modDrawingTable th:nth-child(6), #modDrawingTable td:nth-child(6),
+            #modDrawingTable th:nth-child(3), #modDrawingTable td:nth-child(3) { display: none; }
+        }
+        @media (max-width: 575.98px) {
+            .mv-page { padding: 12px 10px 20px; }
+            #modDrawingTable th:nth-child(4), #modDrawingTable td:nth-child(4),
+            #modDrawingTable th:nth-child(5), #modDrawingTable td:nth-child(5) { display: none; }
+            #modDrawingTable thead th, #modDrawingTable tbody td { padding-left: 10px; padding-right: 10px; }
+            .mv-actions { width: 100%; padding-top: 0; }
+            .mv-actions .mv-btn { flex: 1; height: 44px; }
+            .mv-input, .mv-select { height: 44px; font-size: 16px; }
+            .mv-combo-icon { top: 15px; }
+            .mv-combo-btn { top: 4px; width: 36px; height: 36px; }
+            #folderChildClear { right: 41px; }
+            .mv-combo .mv-input { padding-right: 82px; }
+            .mv-combo-list li { min-height: 44px; }
+            .mv-tools { margin-left: 0; width: 100%; }
+            .mv-tools .mv-input-wrap { flex: 1; width: auto; }
+            .mv-view { height: 36px; }
+            .mv-icon-btn { opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .mv-page * { transition: none !important; }
+            .mv-spinner::before { animation-duration: 2s; }
+        }
+    </style>
+</head>
+
+
+<body class="hold-transition sidebar-mini text-sm">
+
+<div class="wrapper">
+
+    <!-- Navbar -->
+    <nav class="main-header navbar navbar-expand">
+        <ul class="navbar-nav">
+            <li class="nav-item">
+                <a class="nav-link" data-widget="pushmenu" href="#" role="button" aria-label="메뉴 열기/닫기"><i class="fas fa-bars"></i></a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" data-widget="fullscreen" href="#" role="button" aria-label="전체 화면">
+                    <i class="fas fa-expand-arrows-alt"></i>
+                </a>
+            </li>
+        </ul>
+    </nav>
+
+    <div th:replace="thymeleaf/fragments/sidebar :: sidebarFragment"></div>
+
+    <div class="content-wrapper">
+        <main class="mv-page">
+
+            <!-- 제목 -->
+            <div class="mv-head">
+                <div>
+                    <h1 class="mv-title"><i class="fas fa-cubes" aria-hidden="true"></i>케이지개발팀 3D 조회</h1>
+                    <p class="mv-sub">케이지개발팀 Vault 도면을 도면번호나 폴더로 찾아서 웹 3D 뷰어로 바로 확인합니다.</p>
+                </div>
+                <div class="mv-head-right">
+                    <div class="custom-control custom-switch custom-switch-off-danger custom-switch-on-success">
+                        <input type="checkbox" class="custom-control-input" id="darkModeToggle">
+                        <label class="custom-control-label" for="darkModeToggle">다크모드</label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 조회 조건 -->
+            <section class="mv-card mv-search" aria-label="도면 조회 조건">
+                <form id="modSearchForm" autocomplete="off">
+                    <div class="mv-fields">
+                        <div class="mv-field mv-field-name">
+                            <label for="fileName">3D 도면번호</label>
+                            <div class="mv-input-wrap">
+                                <i class="fas fa-search" aria-hidden="true"></i>
+                                <input type="text" class="mv-input" id="fileName" name="fileName"
+                                       placeholder="도면번호 (예: 앞부분* · *포함단어*)" aria-describedby="fileNameHint" spellcheck="false">
+                            </div>
+                            <div class="mv-hint" id="fileNameHint">
+                                <span><code>*</code> 는 임의의 글자입니다. <code>ABC*</code> ABC로 시작 · <code>*ABC*</code> ABC 포함 · <code>*</code> 없으면 정확히 일치</span>
+                            </div>
+                        </div>
+
+                        <div class="mv-field mv-field-folder">
+                            <label for="folderList">상위폴더</label>
+                            <select class="mv-select" id="folderList" name="folderList">
+                                <option value="">전체</option>
+                            </select>
+                        </div>
+
+                        <div class="mv-field mv-field-folder mv-field-child">
+                            <label for="folderChildInput">하위폴더</label>
+                            <!-- 입력해서 거르는 콤보박스. 실제 값은 아래 숨긴 select(#folderChild)가 가진다 -->
+                            <div class="mv-combo is-disabled" id="folderChildCombo">
+                                <i class="fas fa-folder-open mv-combo-icon" aria-hidden="true"></i>
+                                <input type="text" class="mv-input" id="folderChildInput" role="combobox"
+                                       aria-autocomplete="list" aria-expanded="false" aria-controls="folderChildListbox"
+                                       aria-describedby="folderChildHint" placeholder="전체" autocomplete="off" spellcheck="false" disabled>
+                                <button type="button" class="mv-combo-btn" id="folderChildClear" aria-label="하위폴더 선택 해제 (전체)" title="선택 해제" hidden>
+                                    <i class="fas fa-times" aria-hidden="true"></i>
+                                </button>
+                                <button type="button" class="mv-combo-btn" id="folderChildToggle" tabindex="-1" aria-label="하위폴더 목록 열기" disabled>
+                                    <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                                </button>
+                                <div class="mv-combo-pop" id="folderChildPop" hidden>
+                                    <ul class="mv-combo-list" id="folderChildListbox" role="listbox" aria-label="하위폴더"></ul>
+                                    <div class="mv-combo-foot" id="folderChildFoot"></div>
+                                </div>
+                            </div>
+                            <select id="folderChild" name="folderChild" disabled hidden aria-hidden="true" tabindex="-1">
+                                <option value="">전체</option>
+                            </select>
+                            <div class="mv-hint" id="folderChildHint">상위폴더를 고르면 선택할 수 있습니다.</div>
+                        </div>
+
+                        <div class="mv-actions">
+                            <button type="submit" id="modBtnSearch" class="mv-btn mv-btn-primary">
+                                <i class="fas fa-search" aria-hidden="true"></i>조회
+                            </button>
+                            <button type="button" id="modBtnReset" class="mv-btn">
+                                <i class="fas fa-undo" aria-hidden="true"></i>초기화
+                            </button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- 최근 연 도면 (이 브라우저에만 저장) — 누르면 바로 3D 뷰어가 열린다 -->
+                <div class="mv-recent" id="mvRecent" hidden>
+                    <span><i class="fas fa-history" aria-hidden="true"></i> 최근 연 도면</span>
+                    <span id="mvRecentList" style="display: contents;"></span>
+                    <button type="button" class="mv-link" id="mvRecentClear">지우기</button>
+                </div>
+
+                <details class="mv-guide">
+                    <summary><i class="fas fa-info-circle" aria-hidden="true"></i>이용 안내 · 주의사항</summary>
+                    <div class="mv-guide-body">
+                        <div>
+                            <h3>조회 범위</h3>
+                            <ul>
+                                <li>사내망 또는 외부 VPN 접속 시에만 사용할 수 있습니다.</li>
+                                <li><code>dwg</code> · 엑셀(<code>xls</code> <code>xlsx</code>) · PPT(<code>ppt</code> <code>pptx</code>) 파일은 목록에서 제외됩니다.</li>
+                                <li>파일명에 특수문자가 있는 도면은 뷰어가 열리지 않아 목록에서 제외됩니다.</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <h3>도면 파일명 규칙</h3>
+                            <ul>
+                                <li><code>_</code>(언더바) 외의 한글 · 특수문자 · 띄어쓰기는 쓰지 않는 것이 좋습니다.</li>
+                                <li>iam, ipt 를 포함해 같은 파일명이 2개 있으면 중복 오류가 발생합니다.</li>
+                                <li>추후 I-Logic 등을 쓸 때도 특수문자 · 띄어쓰기가 없는 파일명이 안전합니다.</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <h3>편리한 기능</h3>
+                            <ul>
+                                <li>결과 위 <b>전체 / 조립품 / 부품 / 기타</b> 버튼으로 종류별로 바로 거를 수 있습니다.</li>
+                                <li>도면번호 조건과 결과 내 검색어는 파일명에 <b>노란색</b>으로 표시됩니다.</li>
+                                <li>3D 뷰어로 연 도면은 <b>최근 연 도면</b>에 남아 다음에 바로 열 수 있습니다.</li>
+                                <li><span class="mv-kbd">/</span> 키를 누르면 결과 내 검색으로 바로 이동합니다.</li>
+                                <li><b>하위폴더</b> 칸에 폴더 이름 일부를 입력하면 목록이 바로 줄어듭니다. 띄어쓰기로 여러 단어를 넣으면 모두 포함한 폴더만 보입니다. <code>↑</code> <code>↓</code> 로 고르고 <code>Enter</code> 로 선택합니다.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <!-- 결과 -->
+            <section class="mv-card mv-result" id="mvResult" aria-label="조회 결과" aria-busy="false">
+                <div class="mv-result-head">
+                    <h2 class="mv-count">조회 결과 <b id="mvCount">0</b>건<span class="mv-count-sub" id="mvCountSub"></span></h2>
+
+                    <div class="mv-seg" id="mvType" role="group" aria-label="파일 종류로 거르기">
+                        <button type="button" data-type="" aria-pressed="true">전체<span class="n" data-n="all">0</span></button>
+                        <button type="button" data-type="iam" aria-pressed="false" title="IAM 조립품">조립품<span class="n" data-n="iam">0</span></button>
+                        <button type="button" data-type="ipt" aria-pressed="false" title="IPT 부품">부품<span class="n" data-n="ipt">0</span></button>
+                        <button type="button" data-type="etc" aria-pressed="false" title="IAM · IPT 외 파일">기타<span class="n" data-n="etc">0</span></button>
+                    </div>
+
+                    <div class="mv-tools">
+                        <div class="mv-input-wrap">
+                            <i class="fas fa-filter" aria-hidden="true"></i>
+                            <input type="search" class="mv-input" id="mvFilter" placeholder="결과 내 검색  ( / )" aria-label="조회 결과 안에서 검색 (단축키 /)">
+                        </div>
+                        <select class="mv-select" id="mvLen" aria-label="한 페이지에 표시할 건수">
+                            <option value="25">25건씩</option>
+                            <option value="50" selected>50건씩</option>
+                            <option value="100">100건씩</option>
+                            <option value="-1">전체</option>
+                        </select>
+                        <button type="button" class="mv-btn mv-btn-sm" id="mvExcel" title="조회 결과를 엑셀 파일로 저장">
+                            <i class="fas fa-file-excel" aria-hidden="true"></i>Excel
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mv-table-area">
+                    <div class="mv-table-wrap">
+                        <table id="modDrawingTable" class="table">
+                            <thead>
+                            <tr>
+                                <th scope="col">파일명</th>
+                                <th scope="col" style="width: 120px;">3D 뷰어</th>
+                                <th scope="col" style="width: 70px;">버전</th>
+                                <th scope="col" style="width: 110px;">상태</th>
+                                <th scope="col">폴더</th>
+                                <th scope="col" style="width: 110px;">작업자</th>
+                            </tr>
+                            </thead>
+                            <tbody id="contentTable"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="mv-error" role="alert">
+                    <p class="mv-error-title"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> 도면 목록을 가져오지 못했습니다</p>
+                    <p class="mv-error-desc">사내망(VPN) 연결 상태를 확인한 뒤 다시 시도하세요.</p>
+                    <button type="button" class="mv-btn mv-btn-sm" id="mvRetry"><i class="fas fa-redo" aria-hidden="true"></i>다시 시도</button>
+                </div>
+
+                <div class="mv-loading"><span class="mv-spinner">도면 목록을 불러오는 중…</span></div>
+            </section>
+
+            <div class="mv-sr" id="mvLive" role="status" aria-live="polite"></div>
+        </main>
+
+        <footer class="main-footer mv-footer">
+            <span class="mv-footer-dot" aria-hidden="true"></span>
+            <span>&copy; 2027 설계DX팀 · 김영환 M</span>
+            <span class="mv-footer-sep" aria-hidden="true">·</span>
+            <span class="mv-footer-ver">v1.0.0</span>
+        </footer>
+
+        <aside class="control-sidebar control-sidebar-dark">
+        </aside>
+
+    </div>
+
+</div>
+
+<script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
+<!-- Bootstrap 4 + AdminLTE -->
+<script src="/resources/dist/plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="/resources/dist/js/adminlte.min.js"></script>
+<!-- DataTables + Excel 내보내기 -->
+<script src="/resources/dist/plugins/datatables/jquery.dataTables.min.js"></script>
+<script src="/resources/dist/plugins/datatables-bs4/js/dataTables.bootstrap4.min.js"></script>
+<script src="/resources/dist/plugins/datatables-buttons/js/dataTables.buttons.min.js"></script>
+<script src="/resources/dist/plugins/jszip/jszip.min.js"></script>
+<script src="/resources/dist/plugins/datatables-buttons/js/buttons.html5.min.js"></script>
+
+<script src="/resources/javascript/commonUtil.js"></script>
+<!-- 케이지개발팀 전용 (모듈러 화면의 moduleView.js 와 분리) -->
+<script src="/resources/javascript/cageView.js"></script>
+
+</body>
+</html>

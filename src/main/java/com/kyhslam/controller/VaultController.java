@@ -40,4 +40,17 @@ public class VaultController {
     public String moduleDesignView() {
         return "thymeleaf/moduleView";
     }
+
+    //케이지개발팀 폴더의 파일 조회
+    @PostMapping("/vault/findCageFolder")
+    @ResponseBody
+    public ArrayList<HashMap<String, String>> findCageFolder(String fileName, String filePath) {
+        return ModulerTeam.findFolderListAsCageTeam(filePath, fileName);
+    }
+
+    //케이지개발팀 3D 조회 화면
+    @GetMapping("/vault/cageDesignView")
+    public String cageDesignView() {
+        return "thymeleaf/vault/moduleViewAsCageTeam";
+    }
 }
