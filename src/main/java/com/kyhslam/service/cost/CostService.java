@@ -189,6 +189,82 @@ public class CostService {
         return result;
     }
 
+    /* ══════════════════════════════════════════════════════════════
+     * 최초 등록 조회 (원가) — 로직 PID 의 PIDCommonUtil.findFirstPID / findFirstPIDAsALLColumn 과 같은 동작.
+     * 문구가 처음 등록된 PID / 버전 / 행(NO) / 등록일 / 로직수정자를 COSTVARIANT_H/D 에서 찾는다.
+     * · 상세 검색과 달리 최신 버전만이 아니라 PID 의 "모든 버전"을 대상으로 한다 (테스트 버전 -1 제외).
+     * · 가장 먼저 등록된 버전(REG_DATE, VERSION 순 1위)의 걸린 행을 모두 돌려준다.
+     * ════════════════════════════════════════════════════════════ */
+
+    /** 전체 컬럼 대상 조회 시 훑는 항목 */
+    private static final String[] FIRST_ALL_FIELDS = { "SPEC", "CON", "KEY", "VAL" };
+
+    /**
+     * @param word      찾을 문구 (필수, LIKE '%word%')
+     * @param pid       PID (필수)
+     * @param allColumn false: VAL1~VAL20 / true: SPEC1~30 · CON1~30 · KEY1~20 · VAL1~20
+     * @return NO, PID, NAME, REG_DATE, VERSION, USERNAME, REMARKS 목록 (NO 오름차순). 없으면 빈 목록.
+     */
+    public List<Map<String, String>> findFirstCostPID(String word, String pid, boolean allColumn) {
+        List<Map<String, String>> result = new ArrayList<>();
+        String w = trim(word), p = trim(pid);
+        if (w.isEmpty() || p.isEmpty()) return result;
+
+        StringBuilder wordCond = new StringBuilder();
+        int bindCount = 0;
+        for (String field : allColumn ? FIRST_ALL_FIELDS : new String[]{ "VAL" }) {
+            for (int i = 1; i <= maxSlot(field); i++) {
+                if (bindCount++ > 0) wordCond.append(" OR ");
+                wordCond.append(" d.").append(field).append(i).append(" LIKE '%' || ? || '%' ");
+            }
+        }
+
+        String sql =
+              " WITH TARGET_DATA AS ( "
+            + "     SELECT d.NO, h.PID, h.NAME, "
+            + "            TO_CHAR(h.REG_DATE, 'YYYY-MM-DD HH24:MI:SS') AS REG_DATE, "
+            + "            h.VERSION, h.REMARKS, "
+            + "            ( SELECT F.MD$DESC FROM FUSER$SF F WHERE F.MD$NUMBER = h.USERID ) AS USERNAME, "
+            // VERSION 은 문자열이라 단독 정렬 시 '10' 이 '2' 보다 앞서므로 REG_DATE 를 먼저 본다
+            + "            RANK() OVER (ORDER BY h.REG_DATE ASC, h.VERSION ASC) AS rnk "
+            + "       FROM COSTVARIANT_D d, COSTVARIANT_H h "
+            + "      WHERE h.HOUID = d.HOUID "
+            + "        AND h.PID = ? "
+            + "        AND NVL(h.VERSION, '0') <> '-1' "
+            + "        AND ( " + wordCond + " ) "
+            + " ) "
+            + " SELECT NO, PID, NAME, REG_DATE, VERSION, USERNAME, REMARKS "
+            + "   FROM TARGET_DATA WHERE rnk = 1 ORDER BY NO ";
+
+        log.info("[CostService] findFirstCostPID word={}, pid={}, allColumn={}", w, p, allColumn);
+
+        Connection con = null;
+        PreparedStatement pstmt = null;
+        ResultSet rs = null;
+        try {
+            con = PLMDBConnection.getConnection();
+            pstmt = con.prepareStatement(sql);
+            int idx = 1;
+            pstmt.setString(idx++, p);
+            for (int i = 0; i < bindCount; i++) pstmt.setString(idx++, w);
+            rs = pstmt.executeQuery();
+
+            while (rs.next()) {
+                Map<String, String> row = new LinkedHashMap<>();
+                for (String col : new String[]{ "NO", "PID", "NAME", "REG_DATE", "VERSION", "USERNAME", "REMARKS" }) {
+                    row.put(col, rs.getString(col));
+                }
+                result.add(row);
+            }
+        } catch (Exception e) {
+            log.error("[CostService] findFirstCostPID error", e);
+            throw new IllegalStateException("원가 최초 등록 조회 중 오류가 발생했습니다.", e);
+        } finally {
+            PLMDBConnection.disconnect(con, pstmt, rs);
+        }
+        return result;
+    }
+
     /** field1..fieldN 중 하나라도 만족 */
     private static void appendAnySlot(StringBuilder sql, List<Object> binds, String field, Cmp cmp) {
         int last = maxSlot(field);

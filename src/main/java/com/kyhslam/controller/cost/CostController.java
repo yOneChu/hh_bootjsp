@@ -60,6 +60,30 @@ public class CostController {
         }
     }
 
+    @Description("원가 최초 등록 조회 - VAL1 ~ VAL20 컬럼 대상")
+    @PostMapping("/cost/findFirstCostPID")
+    @ResponseBody
+    public List<Map<String, String>> findFirstCostPID(String pid, String word) {
+        return firstCostPID(pid, word, false);
+    }
+
+    @Description("원가 최초 등록 조회 - SPEC1~30, CON1~30, KEY1~20, VAL1~20 전체 컬럼 대상")
+    @PostMapping("/cost/findFirstCostPIDAsALLColumn")
+    @ResponseBody
+    public List<Map<String, String>> findFirstCostPIDAsALLColumn(String pid, String word) {
+        return firstCostPID(pid, word, true);
+    }
+
+    private List<Map<String, String>> firstCostPID(String pid, String word, boolean allColumn) {
+        log.info("findFirstCostPID pid:{}, word:{}, allColumn:{}", pid, word, allColumn);
+        try {
+            return costService.findFirstCostPID(word, pid, allColumn);
+        } catch (Exception e) {
+            // 화면은 [ { msg } ] 형태면 안내 메시지로 보여준다
+            return List.of(Map.of("msg", "조회 중 오류가 발생했습니다. (" + e.getMessage() + ")"));
+        }
+    }
+
     @Description("원가 로직 PID 상세 조회 EXCEL 다운로드")
     @PostMapping("/cost/searchCostPIDExcel")
     public void searchCostPIDExcel(HttpServletResponse response, @ModelAttribute CostService.Criteria criteria) throws IOException {

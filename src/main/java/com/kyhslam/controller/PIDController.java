@@ -41,7 +41,8 @@ public class PIDController {
     public String searchPIDDetail() {
         //return "subaeLogic/searchPIDDetail";
 
-        return "thymeleaf/logic/searchLogicPIDv3"; //원래 사용하던거
+        //return "thymeleaf/logic/searchLogicPIDv3"; //원래 사용하던거
+        return "thymeleaf/logic/searchLogicPIDv4";
     }
 
     @Description("PID 상세 조회 화면 개선 v2")

@@ -223,12 +223,48 @@
         .pid-tbl td.key-col:nth-child(4),
         .pid-tbl thead th:nth-child(4) { border-right: 1px solid var(--line-strong); }
 
-        /* PID 컬럼 가로 스크롤 시 좌측 고정 */
+        /* PID · NO 컬럼 가로 스크롤 시 좌측 고정
+           --pid-w : PID 컬럼 실제 너비 (renderTable 후 logicApp.js 가 측정해서 넣는다) */
         .pid-tbl thead th:first-child { position: sticky; left: 0; z-index: 6; }
         .pid-tbl tbody td:first-child {
             position: sticky; left: 0; z-index: 2;
-            color: var(--primary); box-shadow: inset -1px 0 0 var(--line-strong);
+            color: var(--primary);
         }
+        .pid-tbl thead th:nth-child(2) { position: sticky; left: var(--pid-w, 0px); z-index: 6; }
+        .pid-tbl tbody td:nth-child(2) { position: sticky; left: var(--pid-w, 0px); z-index: 2; }
+        /* 고정 영역 끝(NO 오른쪽)에 구분선 */
+        .pid-tbl thead th:nth-child(2),
+        .pid-tbl tbody td:nth-child(2) { box-shadow: inset -1px 0 0 var(--line-strong); }
+
+        /* PID 클릭 복사 버튼 */
+        .pid-copy {
+            display: inline-flex; align-items: center; gap: 6px;
+            margin: -4px -6px; padding: 4px 6px; border-radius: 6px;
+            border: none; background: transparent; cursor: copy;
+            font: inherit; color: inherit; white-space: nowrap;
+            transition: background .12s, color .12s;
+        }
+        .pid-copy:hover { background: var(--primary-soft); }
+        .pid-copy:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+        .pid-copy .ic { opacity: 0; flex-shrink: 0; transition: opacity .12s; }
+        .pid-copy:hover .ic, .pid-copy:focus-visible .ic, .pid-copy.copied .ic { opacity: .75; }
+        .pid-copy.copied { color: #15803D; background: rgba(22,163,74,.10); }
+        .dark .pid-copy.copied { color: #4ADE80; background: rgba(74,222,128,.12); }
+
+        /* ── 검색어 하이라이트 ──
+           hl-q : 검색 조건 값 (노랑)  /  hl-f : 결과 내 검색어 (핑크)
+           배경(흰색·연파랑 hover·다크 #16171A)과 색상 계열이 겹치지 않고, 글자는 항상 진한 색으로 고정해 4.5:1 이상 확보 */
+        mark.hl {
+            padding: 1px 2px; margin: 0 -1px; border-radius: 3px;
+            font-weight: 700; color: #1A1300;
+            -webkit-box-decoration-break: clone; box-decoration-break: clone;
+        }
+        mark.hl-q { background: #FDE047; box-shadow: inset 0 -2px 0 #EAB308; }
+        mark.hl-f { background: #F9A8D4; box-shadow: inset 0 -2px 0 #EC4899; color: #3B0420; }
+        .dark mark.hl-q { background: #FACC15; box-shadow: none; color: #1A1300; }
+        .dark mark.hl-f { background: #F472B6; box-shadow: none; color: #2A0316; }
+        .hl-legend { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+        .hl-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 
         .pid-tbl td.dim { color: #B3BBC6; }
         .dark .pid-tbl td.dim { color: #4B515B; }
@@ -448,8 +484,84 @@
         .dark #pager button.bg-apple-blue { background: var(--primary); color: #fff; border-color: transparent; }
         .dark #pager button.bg-apple-blue { background: #2F7FF0; }
 
-        /* 결과 셀 더블클릭 → 최초 등록 조회 가능함을 암시 */
-        .pid-tbl tbody td:not(.key-col):not(.dim) { cursor: cell; }
+        /* ══════════ 행 클릭 표시 (연분홍) ══════════
+           좌우로 긴 표에서 지금 보던 행을 놓치지 않도록 클릭한 행을 표시한다.
+           · 결과 내 검색 하이라이트(#F9A8D4)보다 훨씬 옅게 해 mark 와 구분되게 함
+           · 고정 컬럼(PID·NO)·짝수행·hover 배경보다 우선하도록 같은 특이도로 뒤에 선언 */
+        :root { --row-sel: #FFE4EE; --row-sel-hover: #FFD3E2; --row-sel-bar: #EC4899; }
+        .dark { --row-sel: #3B1E2C; --row-sel-hover: #4A2537; --row-sel-bar: #F472B6; }
+
+        .pid-tbl tbody td { cursor: pointer; }
+        .pid-tbl tbody tr.row-sel td,
+        .pid-tbl tbody tr.row-sel:nth-child(even) td,
+        .pid-tbl tbody tr.row-sel td.key-col { background: var(--row-sel); }
+        .pid-tbl tbody tr.row-sel:hover td,
+        .pid-tbl tbody tr.row-sel:hover td.key-col { background: var(--row-sel-hover); }
+        /* 왼쪽 끝 분홍 막대 — 가로 스크롤해도 고정 PID 열에 남아 있어 위치가 보인다 */
+        .pid-tbl tbody tr.row-sel td:first-child { box-shadow: inset 3px 0 0 var(--row-sel-bar); }
+
+        .sel-chip {
+            display: inline-flex; align-items: center; gap: 6px;
+            height: 26px; padding: 0 10px; border-radius: 999px; cursor: pointer;
+            font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+            color: #BE185D; background: var(--row-sel); border: 1px solid rgba(236,72,153,.35);
+            transition: background .15s, border-color .15s;
+        }
+        .sel-chip:hover { background: var(--row-sel-hover); border-color: var(--row-sel-bar); }
+        .dark .sel-chip { color: #F9A8D4; }
+
+        /* ══════════ 결과 내 상세 필터 ══════════ */
+        .rf-bar { background: var(--surface); }
+        #rfToggle[aria-expanded="true"] { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+        #rfToggle .rf-chev { transition: transform .18s; }
+        #rfToggle[aria-expanded="true"] .rf-chev { transform: rotate(180deg); }
+        .rf-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+            font-size: 11px; font-weight: 800; color: #fff; background: var(--primary);
+        }
+        .rf-box { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+        .rf-rule {
+            display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+            padding: 8px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line);
+        }
+        .dark .rf-rule { background: var(--surface-3); }
+        .rf-rule.on { border-color: rgba(0,102,214,.45); }
+        .dark .rf-rule.on { border-color: rgba(59,142,255,.5); }
+        .rf-rule .form-select, .rf-rule .form-input { height: 32px; font-size: 13px; border-radius: 8px; }
+        .rf-rule .form-select { width: 88px; padding: 0 26px 0 10px; background-position: right 9px center; }
+        .rf-rule .rf-op { width: 82px; }
+        .rf-rule .form-input { width: auto; flex: 1 1 120px; min-width: 100px; padding: 0 10px; }
+        .rf-pair {
+            font-size: 11.5px; font-weight: 700; color: var(--muted); padding: 0 2px; white-space: nowrap;
+        }
+        .rf-del {
+            width: 30px; height: 30px; border-radius: 8px; border: none; background: transparent; cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center; color: var(--muted);
+            transition: background .15s, color .15s;
+        }
+        .rf-del:hover { color: #DC2626; background: rgba(220,38,38,.08); }
+        .dark .rf-del:hover { color: #F87171; background: rgba(248,113,113,.12); }
+        .rf-link {
+            height: 26px; padding: 0 8px; border-radius: 7px; border: none; background: transparent; cursor: pointer;
+            font-size: 12px; font-weight: 600; color: var(--primary);
+        }
+        .rf-link:hover { background: var(--primary-soft); }
+        .rf-pidlist {
+            max-height: 188px; overflow: auto; padding: 4px;
+            border-radius: 10px; background: var(--surface); border: 1px solid var(--line);
+        }
+        .dark .rf-pidlist { background: var(--surface-3); }
+        .rf-pid {
+            display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; cursor: pointer;
+            font-size: 13px; color: var(--text);
+        }
+        .rf-pid:hover { background: var(--primary-soft); }
+        .rf-pid input { width: 15px; height: 15px; accent-color: #0066D6; flex-shrink: 0; cursor: pointer; }
+        .rf-pid .n { margin-left: auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .rf-pid.off .t { color: var(--muted); text-decoration: line-through; }
+        /* display 를 지정한 요소도 JS 의 hidden 토글이 확실히 먹도록 */
+        .rf-badge.hidden, .sel-chip.hidden { display: none; }
 
         /* ══════════ 최초 등록 조회 (보라 계열) ══════════ */
         :root  { --violet: #5856D6; --violet-text: #4B49C8; --violet-soft: rgba(88,86,214,.09); }
@@ -815,10 +927,19 @@
                     <h3 class="sec-title">검색 결과</h3>
                     <span id="resultStat" class="stat-chip bg-apple-blue/10 dark:bg-apple-blueD/20 text-apple-blue dark:text-apple-blueD" aria-live="polite"></span>
                     <span id="elapsedStat" class="text-[12.5px] text-apple-gray1 tabular-nums"></span>
+                    <span class="hl-legend" aria-hidden="true">
+                        <span><i style="background:#FDE047"></i>검색 조건</span>
+                        <span><i style="background:#F9A8D4"></i>결과 내 검색</span>
+                    </span>
                     <span class="hidden lg:inline-flex items-center gap-1 text-[12px] text-apple-gray1">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/></svg>
-                        셀 더블클릭 → 최초 등록 조회
+                        행 클릭 → 표시 · 다시 클릭 → 해제 · <kbd>Esc</kbd> 전체 해제
                     </span>
+                    <!-- 표시한 행이 있을 때만 나타남 (JS 가 hidden 토글) -->
+                    <button type="button" id="selInfo" class="sel-chip hidden" title="표시한 행 모두 해제 (Esc)">
+                        <span id="selCount">0</span>행 표시됨
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
                 </div>
 
                 <div class="flex items-center gap-2 flex-wrap">
@@ -850,6 +971,52 @@
                         <option value="100">100행 보기</option>
                         <option value="200">200행 보기</option>
                     </select>
+                </div>
+            </div>
+
+            <!-- ═══════════ 결과 내 상세 필터 (서버 재조회 없이 받은 결과만 거름) ═══════════ -->
+            <div id="rfPanel" class="border-b border-[color:var(--line)]">
+                <div class="rf-bar px-5 sm:px-6 py-2.5 flex items-center gap-3 flex-wrap">
+                    <button type="button" class="btn-mini" id="rfToggle" aria-expanded="false" aria-controls="rfBody">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
+                        상세 필터
+                        <span class="rf-badge hidden" id="rfBadge">0</span>
+                        <svg class="rf-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                    </button>
+                    <span class="text-[12.5px] text-apple-gray1 tabular-nums" id="rfSummary" aria-live="polite">SPEC · CON · KEY · VAL 조합이나 PID 로 결과를 바로 거를 수 있습니다.</span>
+                    <button type="button" class="cond-clear hidden" id="rfClearAll">필터 모두 해제</button>
+                </div>
+
+                <div id="rfBody" class="hidden px-5 sm:px-6 pb-4">
+                    <div class="flex flex-col xl:flex-row gap-4">
+                        <!-- 항목 조건 -->
+                        <div class="rf-box flex-[3] min-w-0">
+                            <div class="flex items-center gap-2 mb-2.5 flex-wrap">
+                                <span class="text-[12.5px] font-bold text-[color:var(--text-2)]">항목 조건</span>
+                                <span class="text-[11.5px] text-apple-gray1">여러 조건은 모두 만족(AND) · 두 항목을 고르면 <b>같은 번호</b>끼리 비교 (예: SPEC3 ↔ CON3)</span>
+                            </div>
+                            <div id="rfRules" class="space-y-2"></div>
+                            <button type="button" class="btn-mini mt-2.5" id="rfAddRule">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                                조건 추가
+                            </button>
+                        </div>
+
+                        <!-- PID 표시 선택 -->
+                        <div class="rf-box flex-[2] min-w-0">
+                            <div class="flex items-center gap-2 mb-2.5 flex-wrap">
+                                <span class="text-[12.5px] font-bold text-[color:var(--text-2)]">PID 표시</span>
+                                <span class="text-[11.5px] text-apple-gray1 tabular-nums" id="rfPidStat"></span>
+                                <span class="ml-auto flex gap-1.5">
+                                    <button type="button" class="rf-link" id="rfPidAll" title="숨긴 PID 를 모두 다시 표시">모두 표시</button>
+                                    <button type="button" class="rf-link" id="rfPidOnly" title="아래 'PID 찾기'에 걸린 PID 만 표시하고 나머지는 숨김">찾은 것만 표시</button>
+                                    <button type="button" class="rf-link" id="rfPidHide" title="아래 'PID 찾기'에 걸린 PID 를 숨김">찾은 것 숨김</button>
+                                </span>
+                            </div>
+                            <input type="search" id="rfPidSearch" class="form-input !h-[34px] !text-[13px]" placeholder="PID 찾기" aria-label="PID 목록에서 찾기" autocomplete="off">
+                            <div id="rfPidList" class="rf-pidlist mt-2" role="group" aria-label="표시할 PID 선택"></div>
+                        </div>
+                    </div>
                 </div>
             </div>
 

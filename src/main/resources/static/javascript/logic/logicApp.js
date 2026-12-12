@@ -22,9 +22,15 @@
     /* ── 상태 ── */
     let rawData = [];        // 서버 원본
     let viewData = [];       // 필터/정렬 적용본
+    const selRows = new Set(); // 클릭해 표시한 행 (rawData 의 행 객체 그대로 → 정렬·필터·페이지 이동해도 유지)
     let visibleCols = [...COLUMNS];
     let curPage = 1;
     let sortCol = null, sortDir = 1;
+    /* 결과 내 상세 필터 상태 (아래 "결과 내 상세 필터" 블록 참조) */
+    let rfRules = [];              // [{ id, a:{f,op,v}, b:{f,op,v} }]  b.f === '' 이면 단일 조건
+    let rfCompiled = [];           // rfRules 중 값이 있는 것만, 비교용으로 정리한 것
+    const rfHiddenPids = new Set(); // 숨긴 PID
+    let rfPidCounts = [];          // [[pid, 행수], ...] — 검색 결과 기준
 
     /* ══════════ 다크모드 ══════════ */
     (function initTheme() {
@@ -62,6 +68,67 @@
 
     function escapeHtml(v) {
         return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /* ══════════ 검색어 하이라이트 ══════════
+       검색 실행 시점의 조건값을 기억해 두고, 그 조건이 걸린 컬럼에만 표시한다.
+       (NOT LIKE / NOT EQUAL 조건은 "없는 값"이므로 표시하지 않음, LIKE 의 % 는 구분자로 취급) */
+    let hlRules = [];        // [{ test: col => bool, terms: [...] }]
+
+    function buildHlRules(p) {
+        const isNot = (op) => String(op || '').trim().startsWith('NOT');
+        const terms = (v) => String(v || '').split('%').map(t => t.trim()).filter(Boolean);
+        const fieldTest = (f) => f === 'REMARKS'
+            ? (c) => c === 'REMARKS'
+            : ((re) => (c) => re.test(c))(new RegExp('^' + f + '\\d+$'));
+
+        const rules = [];
+        if (terms(p.pid).length) rules.push({ test: fieldTest(p.FIELD), terms: terms(p.pid) });
+        if (p.FIELD !== 'REMARKS' && !isNot(p.GUBUN02) && terms(p.PID02).length) {
+            rules.push({ test: fieldTest(p.SPEC02), terms: terms(p.PID02) });
+        }
+        const pg = [p.PID03, p.PID04, p.PID05].flatMap(terms);
+        if (!isNot(p.CON05) && pg.length) rules.push({ test: (c) => c === 'PID', terms: pg });
+        return rules;
+    }
+
+    function hl(v, col) {
+        const s = String(v ?? '');
+        const lower = s.toLowerCase();
+        const ranges = [];
+        const add = (list, cls) => list.forEach(t => {
+            const lt = t.toLowerCase();
+            for (let i = lower.indexOf(lt); i !== -1; i = lower.indexOf(lt, i + lt.length)) {
+                ranges.push({ s: i, e: i + lt.length, cls });
+            }
+        });
+        hlRules.forEach(r => { if (r.test(col)) add(r.terms, 'hl-q'); });
+        const f = $id('tblFilter').value.trim();
+        if (f) add([f], 'hl-f');
+        // 상세 필터의 포함/일치 값도 해당 항목 컬럼에 결과 내 검색 색으로 표시 (미포함은 "없는 값"이라 제외)
+        rfCompiled.forEach(r => r.terms.forEach(t => {
+            if (t.op !== 'not' && t.re.test(col)) add([t.v], 'hl-f');
+        }));
+        if (ranges.length === 0) return escapeHtml(s);
+
+        // 시작 위치 순 정렬 → 겹치는 구간 병합 (검색 조건 색 우선)
+        ranges.sort((a, b) => a.s - b.s || (a.cls === 'hl-q' ? -1 : 1));
+        const merged = [];
+        for (const r of ranges) {
+            const last = merged[merged.length - 1];
+            if (last && r.s <= last.e) {
+                last.e = Math.max(last.e, r.e);
+                if (r.cls === 'hl-q') last.cls = 'hl-q';
+            } else {
+                merged.push({ ...r });
+            }
+        }
+        let out = '', pos = 0;
+        for (const r of merged) {
+            out += escapeHtml(s.slice(pos, r.s)) + `<mark class="hl ${r.cls}">${escapeHtml(s.slice(r.s, r.e))}</mark>`;
+            pos = r.e;
+        }
+        return out + escapeHtml(s.slice(pos));
     }
 
     /* ═══════════════════════════════════════════════════════════════
@@ -373,6 +440,7 @@
     document.addEventListener('keyup', (e) => {
         if (e.key !== 'Enter') return;
         if (e.target.id === 'tblFilter') return;
+        if (e.target.closest && e.target.closest('#rfPanel')) return; // 상세 필터는 입력 즉시 적용 (재조회 X)
         if (e.target.tagName === 'BUTTON') return;          // 버튼은 자체 동작만 수행
         if (!$id('firstRegModal').classList.contains('hidden')) return; // 모달이 열려 있으면 무시
         // 최초 등록 조회 패널의 입력창에서는 그쪽 조회를 실행한다
@@ -412,7 +480,9 @@
 
     /* ══════════ 결과 초기화 (검색결과 없음/오류 시) ══════════ */
     function clearResult() {
+        clearRowSel();
         rawData = [];
+        rfReset();
         viewData = [];
         sortCol = null; sortDir = 1;
         $id('contentTable').innerHTML = '';
@@ -438,6 +508,9 @@
             if (!data || data.length === 0) { toast('검색결과가 없습니다.'); clearResult(); return; }
 
             rawData = data;
+            hlRules = buildHlRules(p);
+            clearRowSel();
+            rfReset();
             pushHist(p);
             sortCol = null; sortDir = 1;
             $id('tblFilter').value = '';
@@ -483,6 +556,16 @@
         viewData = !q ? [...rawData] : rawData.filter(row =>
             COLUMNS.some(c => String(row[c] ?? '').toLowerCase().includes(q))
         );
+
+        // 결과 내 상세 필터 (항목 조건 + PID 숨김)
+        rfCompiled = rfCompile();
+        const beforeRf = viewData.length;
+        if (rfCompiled.length || rfHiddenPids.size) {
+            viewData = viewData.filter(row =>
+                !rfHiddenPids.has(String(row.PID ?? '')) && rfCompiled.every(r => rfRowMatch(row, r))
+            );
+        }
+        rfUpdateSummary(beforeRf);
 
         if (sortCol) {
             const col = sortCol, dir = sortDir;
@@ -530,11 +613,16 @@
             const cells = visibleCols.map((c, ci) => {
                 const v = row[c] ?? '';
                 const cls = ci < 4 ? 'key-col' : (isEmptyVal(v) ? 'dim' : '');
-                return `<td class="${cls}" data-col="${c}" title="더블클릭 → 최초 등록 조회">${escapeHtml(v)}</td>`;
+                if (c === 'PID' && v !== '') {
+                    return `<td class="${cls}" data-col="${c}"><button type="button" class="pid-copy" data-copy="${escapeHtml(v)}" title="클릭하여 PID 복사" aria-label="PID ${escapeHtml(v)} 복사">${hl(v, c)}${COPY_ICON}</button></td>`;
+                }
+                return `<td class="${cls}" data-col="${c}">${isEmptyVal(v) ? escapeHtml(v) : hl(v, c)}</td>`;
             }).join('');
-            return `<tr data-idx="${start + i}">${cells}</tr>`;
+            const sel = selRows.has(row);
+            return `<tr data-idx="${start + i}"${sel ? ' class="row-sel" aria-selected="true"' : ''}>${cells}</tr>`;
         }).join('');
         $id('contentTable').innerHTML = html;
+        syncStickyCols();
 
         // stats
         $id('resultStat').textContent = viewData.length.toLocaleString() + '건';
@@ -543,6 +631,73 @@
 
         renderPager(totalPages);
     }
+
+    /* ══════════ 고정 컬럼(PID·NO) 위치 ══════════
+       NO 의 left = PID 컬럼 실제 너비. 값 길이·폰트에 따라 달라지므로 렌더 후 측정한다. */
+    function syncStickyCols() {
+        const th = $id('headerInfo').firstElementChild;
+        if (th) $id('infoTable').style.setProperty('--pid-w', th.getBoundingClientRect().width + 'px');
+    }
+    window.addEventListener('resize', syncStickyCols);
+
+    /* ══════════ PID 클릭 → 클립보드 복사 ══════════ */
+    const COPY_ICON = '<svg class="ic" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
+
+    $id('contentTable').addEventListener('click', async (e) => {
+        const btn = e.target.closest('.pid-copy');
+        if (!btn) return;
+        const pid = btn.dataset.copy;
+        await copyText(pid);
+        document.querySelectorAll('.pid-copy.copied').forEach(b => b.classList.remove('copied'));
+        btn.classList.add('copied');
+        clearTimeout(btn._copiedTimer);
+        btn._copiedTimer = setTimeout(() => btn.classList.remove('copied'), 1200);
+        toast(`PID "${pid}" 를 복사했습니다.`);
+    });
+
+    /* ══════════ 행 클릭 → 연분홍 표시 (다시 클릭하면 해제) ══════════
+       · 여러 행을 동시에 표시할 수 있다 (비교용)
+       · PID 복사 버튼 클릭, 글자 드래그 선택 중에는 표시를 바꾸지 않는다
+       · Esc 또는 상단 "N행 표시됨" 칩 → 전체 해제, 새로 검색하면 초기화 */
+    function updateSelInfo() {
+        $id('selCount').textContent = selRows.size.toLocaleString();
+        $id('selInfo').classList.toggle('hidden', selRows.size === 0);
+    }
+    function clearRowSel() {
+        selRows.clear();
+        document.querySelectorAll('#contentTable tr.row-sel').forEach(tr => {
+            tr.classList.remove('row-sel');
+            tr.removeAttribute('aria-selected');
+        });
+        updateSelInfo();
+    }
+
+    $id('contentTable').addEventListener('click', (e) => {
+        if (e.target.closest('.pid-copy')) return;                 // PID 복사는 그쪽 동작만
+        if (String(window.getSelection() || '').length > 0) return; // 드래그로 글자 선택 중
+        const tr = e.target.closest('tr[data-idx]');
+        if (!tr) return;
+        const row = viewData[parseInt(tr.dataset.idx, 10)];
+        if (!row) return;
+
+        const on = !selRows.has(row);
+        if (on) selRows.add(row); else selRows.delete(row);
+        tr.classList.toggle('row-sel', on);
+        if (on) tr.setAttribute('aria-selected', 'true'); else tr.removeAttribute('aria-selected');
+        updateSelInfo();
+    });
+
+    $id('selInfo').addEventListener('click', () => {
+        clearRowSel();
+        toast('표시한 행을 모두 해제했습니다.');
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || selRows.size === 0) return;
+        if (!$id('firstRegModal').classList.contains('hidden')) return; // 모달 닫기가 먼저
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; // 입력창 Esc(검색어 지우기)는 건드리지 않음
+        clearRowSel();
+    });
 
     function renderPager(totalPages) {
         const pager = $id('pager');
@@ -894,6 +1049,216 @@
 //         const row = tr ? viewData[parseInt(tr.dataset.idx, 10)] : null;
 //         runFirstRegistered({ word: text, pid: row ? String(row.PID ?? '').trim() : '' });
 //     });
+
+    /* ══════════════════════════════════════════════════════════════
+     * ★ 결과 내 상세 필터 — 서버 재조회 없이 받아 둔 결과(rawData)만 거른다
+     *   1) 항목 조건 : [항목][포함/일치/미포함][값]  (+ 선택: 같은 번호의 두 번째 항목)
+     *        · 하나만 : 그 항목 1..N 칸 중 하나라도 만족 (미포함은 "모든 칸에 없음")
+     *        · 두 항목: 같은 번호 i 에서 둘 다 만족하는 i 가 있으면 통과 (예: SPEC3 ↔ CON3)
+     *        · 조건이 여러 개면 모두 만족(AND)
+     *   2) PID 표시 : 체크 해제한 PID 의 행은 숨긴다
+     *   새로 검색하면 초기화된다. CSV / Copy 도 필터가 적용된 결과 기준.
+     * ════════════════════════════════════════════════════════════ */
+    const RF_FIELDS = ['SPEC', 'CON', 'KEY', 'VAL'];
+    const RF_OPS = [
+        { v: 'has', l: '포함' },
+        { v: 'eq',  l: '일치' },
+        { v: 'not', l: '미포함' },
+    ];
+    const rfMax = (f) => (f === 'SPEC' || f === 'CON') ? SPEC_MAX : KEY_MAX;
+    let rfSeq = 0;
+    let rfTimer = null;
+    const rfSchedule = () => { clearTimeout(rfTimer); rfTimer = setTimeout(rebuildView, 200); };
+
+    function rfNewRule() {
+        return { id: ++rfSeq, a: { f: 'SPEC', op: 'has', v: '' }, b: { f: '', op: 'has', v: '' } };
+    }
+
+    /* 값이 있는 조건만 골라 소문자·정규식으로 정리 */
+    function rfCompile() {
+        const out = [];
+        for (const r of rfRules) {
+            const terms = [r.a, r.b]
+                .filter(t => t.f && t.v.trim() !== '')
+                .map(t => ({ f: t.f, op: t.op, v: t.v.trim(), q: t.v.trim().toLowerCase(), re: new RegExp('^' + t.f + '\\d+$') }));
+            if (terms.length) out.push({ terms });
+        }
+        return out;
+    }
+
+    const rfCell = (row, c) => { const s = String(row[c] ?? ''); return s === '-' ? '' : s.toLowerCase(); };
+    const rfHit = (cell, t) => t.op === 'eq' ? cell === t.q
+                             : t.op === 'not' ? !cell.includes(t.q)
+                             : cell.includes(t.q);
+
+    function rfRowMatch(row, r) {
+        if (r.terms.length === 1) {
+            const t = r.terms[0], n = rfMax(t.f);
+            if (t.op === 'not') {
+                for (let i = 1; i <= n; i++) if (rfCell(row, t.f + i).includes(t.q)) return false;
+                return true;
+            }
+            for (let i = 1; i <= n; i++) if (rfHit(rfCell(row, t.f + i), t)) return true;
+            return false;
+        }
+        const [a, b] = r.terms, n = Math.min(rfMax(a.f), rfMax(b.f));
+        for (let i = 1; i <= n; i++) {
+            if (rfHit(rfCell(row, a.f + i), a) && rfHit(rfCell(row, b.f + i), b)) return true;
+        }
+        return false;
+    }
+
+    /* ── 항목 조건 렌더 ── */
+    function rfRuleHtml(r) {
+        const fieldOpts = (sel, withNone) =>
+            (withNone ? `<option value=""${sel === '' ? ' selected' : ''}>— 없음 —</option>` : '') +
+            RF_FIELDS.map(f => `<option value="${f}"${f === sel ? ' selected' : ''}>${f}</option>`).join('');
+        const opOpts = (sel) => RF_OPS.map(o => `<option value="${o.v}"${o.v === sel ? ' selected' : ''}>${o.l}</option>`).join('');
+        const offB = r.b.f === '' ? ' disabled' : '';
+        const on = (r.a.v.trim() || (r.b.f && r.b.v.trim())) ? ' on' : '';
+        return `
+            <div class="rf-rule${on}" data-rid="${r.id}">
+                <select class="form-select" data-k="a.f" aria-label="항목">${fieldOpts(r.a.f, false)}</select>
+                <select class="form-select rf-op" data-k="a.op" aria-label="비교 방식">${opOpts(r.a.op)}</select>
+                <input type="search" class="form-input" data-k="a.v" value="${escapeHtml(r.a.v)}" placeholder="값" aria-label="값" autocomplete="off">
+                <span class="rf-pair" title="두 번째 항목을 고르면 같은 번호끼리 비교합니다">같은 번호 ↔</span>
+                <select class="form-select" data-k="b.f" aria-label="같은 번호로 비교할 두 번째 항목">${fieldOpts(r.b.f, true)}</select>
+                <select class="form-select rf-op" data-k="b.op" aria-label="두 번째 비교 방식"${offB}>${opOpts(r.b.op)}</select>
+                <input type="search" class="form-input" data-k="b.v" value="${escapeHtml(r.b.v)}" placeholder="두 번째 값" aria-label="두 번째 값" autocomplete="off"${offB}>
+                <button type="button" class="rf-del" data-del="${r.id}" title="이 조건 삭제" aria-label="이 조건 삭제">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+            </div>`;
+    }
+    function rfRenderRules() {
+        $id('rfRules').innerHTML = rfRules.map(rfRuleHtml).join('');
+    }
+
+    // 입력 중 포커스가 튀지 않도록 다시 그리지 않고 모델만 고친다
+    function rfOnRuleInput(e) {
+        const el = e.target.closest('[data-k]');
+        if (!el) return;
+        const box = el.closest('.rf-rule');
+        const r = rfRules.find(x => x.id === +box.dataset.rid);
+        if (!r) return;
+        const [side, key] = el.dataset.k.split('.');
+        r[side][key] = el.value;
+
+        if (el.dataset.k === 'b.f') {   // 두 번째 항목 "없음" ↔ 선택 시 입력 잠금 전환
+            box.querySelectorAll('[data-k="b.op"], [data-k="b.v"]').forEach(x => { x.disabled = el.value === ''; });
+        }
+        box.classList.toggle('on', !!(r.a.v.trim() || (r.b.f && r.b.v.trim())));
+        rfSchedule();
+    }
+    $id('rfRules').addEventListener('input', rfOnRuleInput);
+    $id('rfRules').addEventListener('change', rfOnRuleInput);
+    $id('rfRules').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-del]');
+        if (!btn) return;
+        rfRules = rfRules.filter(x => x.id !== +btn.dataset.del);
+        if (rfRules.length === 0) rfRules.push(rfNewRule()); // 빈 줄 하나는 남겨 둔다
+        rfRenderRules();
+        rebuildView();
+    });
+    $id('rfAddRule').addEventListener('click', () => {
+        rfRules.push(rfNewRule());
+        rfRenderRules();
+        $id('rfRules').lastElementChild?.querySelector('[data-k="a.v"]')?.focus();
+    });
+
+    /* ── PID 표시 목록 ── */
+    function rfPidMatches() {
+        const q = $id('rfPidSearch').value.trim().toLowerCase();
+        return q ? rfPidCounts.filter(([pid]) => pid.toLowerCase().includes(q)) : rfPidCounts;
+    }
+    function rfRenderPidList() {
+        const list = rfPidMatches();
+        $id('rfPidList').innerHTML = list.length === 0
+            ? `<p class="px-2 py-2 text-[12.5px] text-apple-gray1">${rfPidCounts.length ? '찾는 PID 가 없습니다.' : '검색 결과가 없습니다.'}</p>`
+            : list.map(([pid, n]) => {
+                const off = rfHiddenPids.has(pid);
+                return `<label class="rf-pid${off ? ' off' : ''}">
+                            <input type="checkbox" data-pid="${escapeHtml(pid)}"${off ? '' : ' checked'}>
+                            <span class="t">${escapeHtml(pid || '(빈 PID)')}</span>
+                            <span class="n">${n.toLocaleString()}행</span>
+                        </label>`;
+            }).join('');
+        rfUpdatePidStat();
+    }
+    function rfUpdatePidStat() {
+        $id('rfPidStat').textContent = rfPidCounts.length
+            ? `총 ${rfPidCounts.length.toLocaleString()}개` + (rfHiddenPids.size ? ` · ${rfHiddenPids.size.toLocaleString()}개 숨김` : '')
+            : '';
+    }
+    $id('rfPidList').addEventListener('change', (e) => {
+        const cb = e.target.closest('input[data-pid]');
+        if (!cb) return;
+        const pid = cb.dataset.pid;
+        if (cb.checked) rfHiddenPids.delete(pid); else rfHiddenPids.add(pid);
+        cb.closest('.rf-pid').classList.toggle('off', !cb.checked);
+        rfUpdatePidStat();
+        rebuildView();
+    });
+    $id('rfPidSearch').addEventListener('input', rfRenderPidList);
+    $id('rfPidAll').addEventListener('click', () => {
+        rfHiddenPids.clear();
+        rfRenderPidList(); rebuildView();
+    });
+    $id('rfPidOnly').addEventListener('click', () => {
+        const keep = new Set(rfPidMatches().map(([pid]) => pid));
+        rfHiddenPids.clear();
+        rfPidCounts.forEach(([pid]) => { if (!keep.has(pid)) rfHiddenPids.add(pid); });
+        rfRenderPidList(); rebuildView();
+    });
+    $id('rfPidHide').addEventListener('click', () => {
+        rfPidMatches().forEach(([pid]) => rfHiddenPids.add(pid));
+        rfRenderPidList(); rebuildView();
+    });
+
+    /* ── 요약 / 배지 / 전체 해제 ── */
+    function rfUpdateSummary(beforeCount) {
+        const nRule = rfCompiled.length, nPid = rfHiddenPids.size;
+        const active = nRule > 0 || nPid > 0;
+        $id('rfBadge').textContent = String(nRule + (nPid ? 1 : 0));
+        $id('rfBadge').classList.toggle('hidden', !active);
+        $id('rfClearAll').classList.toggle('hidden', !active);
+        if (!active) {
+            $id('rfSummary').textContent = 'SPEC · CON · KEY · VAL 조합이나 PID 로 결과를 바로 거를 수 있습니다.';
+            return;
+        }
+        const parts = [];
+        if (nRule) parts.push(`항목 조건 ${nRule}개`);
+        if (nPid) parts.push(`PID ${nPid.toLocaleString()}개 숨김`);
+        $id('rfSummary').textContent = `${parts.join(' · ')} → ${beforeCount.toLocaleString()}건 중 ${viewData.length.toLocaleString()}건 표시`;
+    }
+
+    function rfReset() {
+        rfRules = [rfNewRule()];
+        rfCompiled = [];
+        rfHiddenPids.clear();
+        const counts = new Map();
+        rawData.forEach(row => { const p = String(row.PID ?? ''); counts.set(p, (counts.get(p) || 0) + 1); });
+        rfPidCounts = [...counts.entries()].sort((x, y) => x[0].localeCompare(y[0], undefined, { numeric: true }));
+        $id('rfPidSearch').value = '';
+        rfRenderRules();
+        rfRenderPidList();
+        rfUpdateSummary(rawData.length);
+    }
+
+    $id('rfClearAll').addEventListener('click', () => {
+        rfReset();
+        rebuildView();
+        toast('상세 필터를 모두 해제했습니다.');
+    });
+
+    $id('rfToggle').addEventListener('click', () => {
+        const open = $id('rfBody').classList.contains('hidden');
+        $id('rfBody').classList.toggle('hidden', !open);
+        $id('rfToggle').setAttribute('aria-expanded', String(open));
+        if (open) $id('rfRules').querySelector('[data-k="a.v"]')?.focus();
+    });
+
+    rfReset();
 
     /* ══════════ 버튼 바인딩 ══════════ */
     $id('btnSearch').addEventListener('click', searchPID);

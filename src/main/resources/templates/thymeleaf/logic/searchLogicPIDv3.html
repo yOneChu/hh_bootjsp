@@ -251,6 +251,21 @@
         .pid-copy.copied { color: #15803D; background: rgba(22,163,74,.10); }
         .dark .pid-copy.copied { color: #4ADE80; background: rgba(74,222,128,.12); }
 
+        /* ── 검색어 하이라이트 ──
+           hl-q : 검색 조건 값 (노랑)  /  hl-f : 결과 내 검색어 (핑크)
+           배경(흰색·연파랑 hover·다크 #16171A)과 색상 계열이 겹치지 않고, 글자는 항상 진한 색으로 고정해 4.5:1 이상 확보 */
+        mark.hl {
+            padding: 1px 2px; margin: 0 -1px; border-radius: 3px;
+            font-weight: 700; color: #1A1300;
+            -webkit-box-decoration-break: clone; box-decoration-break: clone;
+        }
+        mark.hl-q { background: #FDE047; box-shadow: inset 0 -2px 0 #EAB308; }
+        mark.hl-f { background: #F9A8D4; box-shadow: inset 0 -2px 0 #EC4899; color: #3B0420; }
+        .dark mark.hl-q { background: #FACC15; box-shadow: none; color: #1A1300; }
+        .dark mark.hl-f { background: #F472B6; box-shadow: none; color: #2A0316; }
+        .hl-legend { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+        .hl-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+
         .pid-tbl td.dim { color: #B3BBC6; }
         .dark .pid-tbl td.dim { color: #4B515B; }
 
@@ -598,6 +613,10 @@
                     <h3 class="sec-title">검색 결과</h3>
                     <span id="resultStat" class="stat-chip bg-apple-blue/10 dark:bg-apple-blueD/20 text-apple-blue dark:text-apple-blueD" aria-live="polite"></span>
                     <span id="elapsedStat" class="text-[12.5px] text-apple-gray1 tabular-nums"></span>
+                    <span class="hl-legend" aria-hidden="true">
+                        <span><i style="background:#FDE047"></i>검색 조건</span>
+                        <span><i style="background:#F9A8D4"></i>결과 내 검색</span>
+                    </span>
                 </div>
 
                 <div class="flex items-center gap-2 flex-wrap">
@@ -695,6 +714,7 @@
     let visibleCols = [...COLUMNS];
     let curPage = 1;
     let sortCol = null, sortDir = 1;
+    let hlRules = [];        // 검색 실행 시점의 하이라이트 대상 [{ test: col => bool, terms: [...] }]
 
     /* ══════════ 다크모드 ══════════ */
     (function initTheme() {
@@ -1110,6 +1130,7 @@
             if (!data || data.length === 0) { toast('검색결과가 없습니다.'); clearResult(); return; }
 
             rawData = data;
+            hlRules = buildHlRules(p);
             pushHist(p);
             sortCol = null; sortDir = 1;
             $id('tblFilter').value = '';
@@ -1215,9 +1236,9 @@
                 const v = row[c] ?? '';
                 const cls = ci < 4 ? 'key-col' : (isEmptyVal(v) ? 'dim' : '');
                 if (c === 'PID' && v !== '') {
-                    return `<td class="${cls}"><button type="button" class="pid-copy" data-copy="${escapeHtml(v)}" title="클릭하여 PID 복사" aria-label="PID ${escapeHtml(v)} 복사">${escapeHtml(v)}${COPY_ICON}</button></td>`;
+                    return `<td class="${cls}"><button type="button" class="pid-copy" data-copy="${escapeHtml(v)}" title="클릭하여 PID 복사" aria-label="PID ${escapeHtml(v)} 복사">${hl(v, c)}${COPY_ICON}</button></td>`;
                 }
-                return `<td class="${cls}">${escapeHtml(v)}</td>`;
+                return `<td class="${cls}">${isEmptyVal(v) ? escapeHtml(v) : hl(v, c)}</td>`;
             }).join('');
             return `<tr data-idx="${start + i}">${cells}</tr>`;
         }).join('');
@@ -1273,6 +1294,61 @@
 
     function escapeHtml(v) {
         return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /* ══════════ 검색어 하이라이트 ══════════
+       검색 실행 시점의 조건값을 기억해 두고, 그 조건이 걸린 컬럼에만 표시한다.
+       (NOT LIKE / NOT EQUAL 조건은 "없는 값"이므로 표시하지 않음, LIKE 의 % 는 구분자로 취급) */
+    function buildHlRules(p) {
+        const isNot = (op) => String(op || '').trim().startsWith('NOT');
+        const terms = (v) => String(v || '').split('%').map(t => t.trim()).filter(Boolean);
+        const fieldTest = (f) => f === 'REMARKS'
+            ? (c) => c === 'REMARKS'
+            : ((re) => (c) => re.test(c))(new RegExp('^' + f + '\\d+$'));
+
+        const rules = [];
+        if (terms(p.pid).length) rules.push({ test: fieldTest(p.FIELD), terms: terms(p.pid) });
+        if (p.FIELD !== 'REMARKS' && !isNot(p.GUBUN02) && terms(p.PID02).length) {
+            rules.push({ test: fieldTest(p.SPEC02), terms: terms(p.PID02) });
+        }
+        const pg = [p.PID03, p.PID04, p.PID05].flatMap(terms);
+        if (!isNot(p.CON05) && pg.length) rules.push({ test: (c) => c === 'PID', terms: pg });
+        return rules;
+    }
+
+    function hl(v, col) {
+        const s = String(v);
+        const lower = s.toLowerCase();
+        const ranges = [];
+        const add = (list, cls) => list.forEach(t => {
+            const lt = t.toLowerCase();
+            for (let i = lower.indexOf(lt); i !== -1; i = lower.indexOf(lt, i + lt.length)) {
+                ranges.push({ s: i, e: i + lt.length, cls });
+            }
+        });
+        hlRules.forEach(r => { if (r.test(col)) add(r.terms, 'hl-q'); });
+        const f = $id('tblFilter').value.trim();
+        if (f) add([f], 'hl-f');
+        if (ranges.length === 0) return escapeHtml(s);
+
+        // 시작 위치 순 정렬 → 겹치는 구간 병합 (검색 조건 색 우선)
+        ranges.sort((a, b) => a.s - b.s || (a.cls === 'hl-q' ? -1 : 1));
+        const merged = [];
+        for (const r of ranges) {
+            const last = merged[merged.length - 1];
+            if (last && r.s <= last.e) {
+                last.e = Math.max(last.e, r.e);
+                if (r.cls === 'hl-q') last.cls = 'hl-q';
+            } else {
+                merged.push({ ...r });
+            }
+        }
+        let out = '', pos = 0;
+        for (const r of merged) {
+            out += escapeHtml(s.slice(pos, r.s)) + `<mark class="hl ${r.cls}">${escapeHtml(s.slice(r.s, r.e))}</mark>`;
+            pos = r.e;
+        }
+        return out + escapeHtml(s.slice(pos));
     }
 
     function renderPager(totalPages) {
