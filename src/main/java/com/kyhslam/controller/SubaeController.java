@@ -78,6 +78,12 @@ public class SubaeController {
         return "subaeLogic/searchBlockStandardView";
     }
 
+    //Block 기준정보 조회화면 (Thymeleaf 신규 화면) - 조회/상세/메뉴얼은 기존 /subae/* API 를 그대로 사용
+    @GetMapping("/manage/searchBlockStandardView")
+    public String searchBlockStandThymeleaf() {
+        return "thymeleaf/manage/searchBlockStandardView";
+    }
+
     //Block 기준정보 조회 로직
     @PostMapping("/subae/searchBlockLogic")
     @ResponseBody

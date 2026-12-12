@@ -72,7 +72,12 @@
                         </li>
 
                         <li>
+                            <%-- 기존 JSP 화면 (2026-12-12 Thymeleaf 신규 화면으로 교체, 혹시 몰라 남겨둠)
                             <a href="/subae/searchBlockStandardView" class="nav-link">
+                                <p>Block No. 이력관리</p>
+                            </a>
+                            --%>
+                            <a href="/manage/searchBlockStandardView" class="nav-link">
                                 <p>Block No. 이력관리</p>
                             </a>
                         </li>
