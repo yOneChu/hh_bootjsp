@@ -377,14 +377,14 @@
 <header class="sticky top-0 z-40 backdrop-blur-xl bg-white/80 dark:bg-[#0B0C0E]/80 border-b border-[color:var(--line)]">
     <div class="w-full px-4 sm:px-5 xl:px-8 h-[60px] flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
-            <a href="/pid/searchPIDDetail" class="sx-icon-btn -ml-2" title="PID 상세 분석 화면으로" aria-label="PID 상세 분석 화면으로">
+            <a href="/pid/searchPIDDetail" id="sxBack" class="sx-icon-btn -ml-2" title="PID 상세 분석 화면으로" aria-label="PID 상세 분석 화면으로">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
             </a>
             <div class="w-8 h-8 rounded-[9px] bg-gradient-to-br from-[#0066D6] to-indigo-500 flex items-center justify-center shrink-0" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.3 11l9.4-4.8M7.3 13l9.4 4.8"/></svg>
             </div>
             <div class="min-w-0">
-                <h1 class="text-[16px] font-bold tracking-tight leading-none truncate">로직 PID Analytics</h1>
+                <h1 id="sxAppName" class="text-[16px] font-bold tracking-tight leading-none truncate">로직 PID Analytics</h1>
                 <p class="text-[11.5px] text-apple-gray1 leading-none mt-[4px] truncate">검색 결과 요약 · PID 사용 맵</p>
             </div>
         </div>
@@ -711,6 +711,31 @@
         CON05: g('CON05', 'LIKE'), PID03: g('PID03'), PID04: g('PID04'), PID05: g('PID05'),
         join: g('join', 'F')
     };
+
+    /* ══════════ 데이터 출처 — src=cost 이면 원가 로직 PID(/cost/searchCostPIDJson), 아니면 로직 PID(PIDApi) ══════════
+       두 API 는 파라미터 · 응답 컬럼(PID, NO, ADDR, REMARKS, SPEC/CON 1~30, KEY/VAL 1~20)이 같다. */
+    const SRC = qs.get('src') === 'cost'
+        ? {
+            name: '원가 로직 PID Analytics', back: '/cost/logicpid', backLabel: '원가 로직 PID 화면',
+            async search(p) {
+                const res = await fetch('/cost/searchCostPIDJson', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: new URLSearchParams(p)
+                });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const data = await res.json();
+                return Array.isArray(data) ? data : [];
+            }
+        }
+        : { name: '로직 PID Analytics', back: '/pid/searchPIDDetail', backLabel: 'PID 상세 분석 화면', search: (p) => api.searchPID(p) };
+    (function applySource() {
+        const a = document.getElementById('sxBack');
+        if (a) { a.href = SRC.back; a.title = SRC.backLabel + '으로'; a.setAttribute('aria-label', SRC.backLabel + '으로'); }
+        const h = document.getElementById('sxAppName');
+        if (h) h.textContent = SRC.name;
+        document.title = 'PID 사용 요약 · ' + SRC.name;
+    })();
 
     /* 매칭 규칙: 검색 화면의 하이라이트 규칙과 같은 방식 — NOT 조건은 "없는 값"이므로 매칭 값으로 보지 않는다.
        LIKE 의 % 는 구분자로 취급(모든 조각을 포함하면 매칭), EQUAL 은 전체 일치 (대소문자 무시) */
@@ -1750,12 +1775,12 @@
         $('skeleton').hidden = true;
         $('stateCard').hidden = false;
         const icon = (path) => `<div class="w-14 h-14 rounded-2xl bg-[color:var(--surface-3)] text-apple-gray1 flex items-center justify-center" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${path}</svg></div>`;
-        const back = `<a href="/pid/searchPIDDetail" class="sx-btn-primary">PID 상세 분석으로 이동</a>`;
+        const back = `<a href="${SRC.back}" class="sx-btn-primary">${SRC.backLabel}으로 이동</a>`;
         let h = '';
         if (kind === 'nocond') {
             h = icon('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>') +
                 `<div><p class="text-[15px] font-semibold">검색 조건이 없습니다</p>
-                 <p class="text-[13.5px] text-apple-gray1 mt-1">PID 상세 분석 화면에서 조건을 입력한 뒤 <b class="text-[color:var(--text-2)]">결과 요약</b> 버튼을 눌러주세요.</p></div>` + back;
+                 <p class="text-[13.5px] text-apple-gray1 mt-1">${SRC.backLabel}에서 조건을 입력한 뒤 <b class="text-[color:var(--text-2)]">결과 요약</b> 버튼을 눌러주세요.</p></div>` + back;
         } else if (kind === 'empty') {
             h = icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>') +
                 `<div><p class="text-[15px] font-semibold">${esc(msg || '검색결과가 없습니다.')}</p>
@@ -1784,7 +1809,7 @@
         $('elapsed').textContent = '조회 중…';
         const t0 = performance.now();
         try {
-            const data = await api.searchPID(P);
+            const data = await SRC.search(P);
             if (data && data[0] && data[0].msg) { showState('empty', data[0].msg); return; }
             if (!data || !data.length) { showState('empty'); return; }
 
