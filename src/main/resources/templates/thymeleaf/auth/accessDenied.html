@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>권한 없음 · 로직 분석시스템</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+    <script>
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+    </script>
+    <link rel="stylesheet" href="/resources/css/auth/authAdmin.css"/>
+</head>
+<body style="min-height:100vh; display:flex; align-items:center; justify-content:center;">
+<section class="panel" style="max-width:440px; width:100%; text-align:center; padding:34px 30px;">
+    <div style="width:56px; height:56px; margin:0 auto; border-radius:16px; display:flex; align-items:center; justify-content:center; background:rgba(255,149,0,.12); color:#C93400;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>
+        </svg>
+    </div>
+    <h2 style="margin-top:14px; font-size:19px;">사용 권한이 없습니다</h2>
+    <p class="hint" style="margin-top:10px;">
+        <b th:if="${!#strings.isEmpty(menu)}" th:text="${menu}">메뉴</b>
+        <span th:if="${!#strings.isEmpty(menu)}"> 메뉴는</span>
+        권한을 받은 사용자만 사용할 수 있습니다.<br>
+        수배로직설계팀 관리자에게 권한을 요청해 주세요.
+    </p>
+    <p class="hint" th:if="${session.loginUser != null}">
+        현재 로그인: <b th:text="${session.loginUser.userName}">이름</b> (<span th:text="${session.loginUser.userId}">ID</span>)
+    </p>
+    <div style="display:flex; gap:8px; justify-content:center; margin-top:8px;">
+        <button type="button" class="btn" onclick="history.length > 1 ? history.back() : (location.href='/')">돌아가기</button>
+        <form th:if="${session.loginUser != null}" action="/logout" method="post">
+            <button type="submit" class="btn-sm" style="height:36px;">다른 계정으로 로그인</button>
+        </form>
+    </div>
+</section>
+</body>
+</html>

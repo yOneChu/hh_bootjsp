@@ -175,6 +175,8 @@
             color: #D70015; font-size: 13px; font-weight: 500; line-height: 1.5;
         }
         .alert.show { display: flex; }
+        .alert.info { background: rgba(52,199,89,.10); border-color: rgba(52,199,89,.3); color: #248A3D; }
+        .dark .alert.info { background: rgba(48,209,88,.13); border-color: rgba(48,209,88,.3); color: #30D158; }
         .dark .alert { background: rgba(255,69,58,.13); border-color: rgba(255,69,58,.3); color: #FF6961; }
 
         /* 로그인 버튼 */
@@ -260,15 +262,19 @@
             <p>사번과 비밀번호를 입력해 주세요.</p>
         </div>
 
-        <!-- 로그인 실패 배너 (?error 파라미터 시 표시) -->
-        <div class="alert" id="loginAlert">
+        <!-- 로그인 실패 배너 (서버가 model 의 error 로 내려줌) -->
+        <div class="alert show" id="loginAlert" th:if="${error}">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="flex-shrink:0; margin-top:1px;">
                 <circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>
             </svg>
-            <span>사번 또는 비밀번호가 올바르지 않습니다.<br>다시 확인해 주세요.</span>
+            <span th:text="${error}">사번 또는 비밀번호가 올바르지 않습니다.</span>
+        </div>
+        <div class="alert info show" th:if="${param.logout}">
+            <span>로그아웃되었습니다.</span>
         </div>
 
         <form id="loginForm" th:action="@{/login}" action="/login" method="post" autocomplete="off">
+            <input type="hidden" name="redirect" th:value="${redirect}">
             <div class="field">
                 <label class="field-label" for="username">사번 (ID)</label>
                 <div class="input-wrap">
@@ -277,8 +283,8 @@
                             <circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>
                         </svg>
                     </span>
-                    <input type="text" id="username" name="username" class="form-input"
-                           placeholder="사번을 입력하세요" required autofocus autocomplete="username">
+                    <input type="text" id="username" name="username" class="form-input" th:value="${username}"
+                           placeholder="사번을 입력하세요" required autofocus autocomplete="username" maxlength="50">
                 </div>
             </div>
 
@@ -307,7 +313,7 @@
 
             <div class="opt-row">
                 <label class="remember">
-                    <input type="checkbox" id="rememberId" name="remember-me">
+                    <input type="checkbox" id="rememberId">
                     <span>사번 저장</span>
                 </label>
                 <a href="#" class="link-help" onclick="alert('수배로직설계팀 관리자에게 문의해 주세요.'); return false;">비밀번호 문의</a>
@@ -364,15 +370,13 @@
         pw.focus();
     });
 
-    /* ══════════ 로그인 실패 배너 (?error) ══════════ */
-    if (new URLSearchParams(location.search).has('error')) {
-        $id('loginAlert').classList.add('show');
-    }
-
     /* ══════════ 사번 저장 ══════════ */
     (function initRememberId() {
         const saved = localStorage.getItem('savedLoginId');
-        if (saved) {
+        if ($id('username').value) {          // 로그인 실패로 돌아온 경우: 입력했던 사번 유지
+            $id('rememberId').checked = !!saved;
+            $id('password').focus();
+        } else if (saved) {
             $id('username').value = saved;
             $id('rememberId').checked = true;
             $id('password').focus();

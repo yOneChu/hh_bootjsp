@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>메뉴 권한 · 로직 분석시스템</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+    <script>
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+    </script>
+    <link rel="stylesheet" href="/resources/css/auth/authAdmin.css"/>
+</head>
+<body>
+
+<div class="top">
+    <h1>메뉴 권한</h1>
+    <nav>
+        <a href="/admin/users">사용자</a>
+        <a href="/admin/menus" class="cur">메뉴 권한</a>
+        <a href="/extract/gongsa">공사번호 추출</a>
+    </nav>
+    <span class="me">
+        <span th:text="${session.loginUser.userName}">관리자</span>
+        (<span th:text="${session.loginUser.userId}">admin</span>) ·
+        <form th:action="@{/logout}" action="/logout" method="post" style="display:inline;">
+            <button type="submit" class="link-btn">로그아웃</button>
+        </form>
+    </span>
+</div>
+
+<div class="msg ok" th:if="${message}" th:text="${message}">완료</div>
+<div class="msg err" th:if="${error}" th:text="${error}">오류</div>
+
+<!-- 잠긴 URL 이 어떤 컨트롤러에도 없을 때: 컨트롤러 주소를 바꿨으면 새 주소는 잠기지 않은 상태이므로 경고 -->
+<div class="temp-pw" th:unless="${#lists.isEmpty(orphanLocks)}">
+    <b>⚠ 잠긴 URL 중 컨트롤러에 없는 URL 이 있습니다.</b>
+    <p>
+        컨트롤러의 주소를 바꿨거나 지웠다면 <b>새 주소는 잠겨 있지 않습니다.</b>
+        새 주소를 잠그고 사용자 권한을 다시 체크한 뒤, 아래의 예전 주소는 잠금 해제해 주세요.
+    </p>
+    <table style="margin-top:8px;">
+        <tbody>
+        <tr th:each="u : ${orphanLocks}">
+            <td class="url" th:text="${u}">/url</td>
+            <td th:text="${locks.get(u) != u} ? ${locks.get(u)} : ''"></td>
+            <td style="width:110px;"><span class="badge b-warn" th:text="'허용 ' + ${userCounts.getOrDefault(u, 0)} + '명'"></span></td>
+            <td style="width:90px; text-align:right;">
+                <form th:action="@{/admin/menus/lock}" action="/admin/menus/lock" method="post">
+                    <input type="hidden" name="url" th:value="${u}">
+                    <input type="hidden" name="locked" value="false">
+                    <input type="hidden" name="userId" th:value="${selected != null} ? ${selected.userId} : ''">
+                    <button type="submit" class="btn-sm">잠금 해제</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="cols">
+
+    <!-- ═══════════ 1. URL 잠금 ═══════════ -->
+    <section class="panel">
+        <h2>① URL 잠금 <span class="muted" th:text="'(컨트롤러 URL ' + ${urlCount} + '개 · 잠금 ' + ${locks.size()} + '개)'"></span></h2>
+        <p class="hint">
+            목록은 컨트롤러(@GetMapping, @PostMapping …)에 등록된 URL 을 자동으로 읽습니다. 사이드바와는 무관합니다.<br>
+            잠근 URL 만 권한이 있는 사람이 쓸 수 있고, 잠그지 않은 URL 은 지금처럼 누구나 사용합니다. ADMIN 은 모두 사용.<br>
+            잠그면 <b>하위 경로까지</b> 같이 막힙니다. 예) <span class="url">/extract/gongsa</span> 잠금 → <span class="url">/extract/gongsa/search</span> 도 잠김
+        </p>
+
+        <div class="row-form" style="margin-bottom:12px;">
+            <input type="text" id="urlFilter" placeholder="URL · 컨트롤러 · 이름 검색" style="width:280px;" autocomplete="off">
+            <label style="display:flex; align-items:center; gap:6px; margin:0; font-weight:500;">
+                <input type="checkbox" id="showApi"> API 도 보기
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; margin:0; font-weight:500;">
+                <input type="checkbox" id="onlyLocked"> 잠긴 것만
+            </label>
+        </div>
+
+        <details class="ctl-group" th:each="g : ${grouped}"
+                 th:attr="data-ctl=${g.key}"
+                 th:open="${#lists.size(g.value.?[locked or coveredBy != null]) > 0}">
+            <summary>
+                <span th:text="${g.key}">Controller</span>
+                <span class="muted" th:text="'(' + ${#lists.size(g.value)} + ')'"></span>
+                <span class="badge b-warn" th:if="${#lists.size(g.value.?[locked]) > 0}"
+                      th:text="'잠금 ' + ${#lists.size(g.value.?[locked])}"></span>
+            </summary>
+            <table>
+                <tbody>
+                <tr th:each="r : ${g.value}" class="url-row"
+                    th:classappend="${r.locked} ? 'is-locked' : (${r.coveredBy != null} ? 'is-covered' : '')"
+                    th:attr="data-api=${r.page} ? '0' : '1', data-locked=${r.locked or r.coveredBy != null} ? '1' : '0',
+                             data-search=${#strings.toLowerCase(r.url + ' ' + g.key + ' ' + r.handlers + ' ' + r.name)}">
+                    <td>
+                        <span class="url" style="color:inherit; font-size:12.5px;" th:text="${r.url}">/url</span>
+                        <div class="sub-info">
+                            <span th:text="${r.methods}">GET</span> ·
+                            <span th:text="${r.page} ? '화면' : 'API'">화면</span> ·
+                            <span th:text="${r.handlers} + '()'">method()</span>
+                        </div>
+                    </td>
+                    <td style="width:120px;">
+                        <span th:if="${r.locked}" class="badge b-warn" th:text="'잠김 · 허용 ' + ${r.userCount} + '명'">잠김</span>
+                        <span th:if="${r.coveredBy != null}" class="badge b-off" th:title="${r.coveredBy} + ' 잠금에 포함'"
+                              th:text="'상위 잠금'">상위 잠금</span>
+                    </td>
+                    <td style="width:300px; text-align:right;">
+                        <div class="actions" style="justify-content:flex-end;">
+                            <form th:action="@{/admin/menus/lock}" action="/admin/menus/lock" method="post" class="inline-form">
+                                <input type="hidden" name="url" th:value="${r.url}">
+                                <input type="hidden" name="locked" value="true">
+                                <input type="hidden" name="userId" th:value="${selected != null} ? ${selected.userId} : ''">
+                                <input type="text" name="menuName" maxlength="200" class="name-input" placeholder="이름 (선택)"
+                                       th:value="${r.locked and r.name != r.url} ? ${r.name} : ''">
+                                <button type="submit" class="btn-sm" th:classappend="${!r.locked} ? 'danger'"
+                                        th:text="${r.locked} ? '이름 저장' : '잠그기'">잠그기</button>
+                            </form>
+                            <form th:if="${r.locked}" th:action="@{/admin/menus/lock}" action="/admin/menus/lock" method="post">
+                                <input type="hidden" name="url" th:value="${r.url}">
+                                <input type="hidden" name="locked" value="false">
+                                <input type="hidden" name="userId" th:value="${selected != null} ? ${selected.userId} : ''">
+                                <button type="submit" class="btn-sm">잠금 해제</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </details>
+
+        <!-- 목록에 없는 경로 직접 잠금 ({변수} 경로의 앞부분 등) -->
+        <p class="grp-title" style="margin-top:18px;">목록에 없는 경로 직접 잠그기</p>
+        <p class="hint">{id} 같은 변수가 들어간 URL 은 목록에 없습니다. 앞부분 경로(예: <span class="url">/group</span>)를 잠그면 하위 경로까지 잠깁니다.</p>
+        <form class="row-form" th:action="@{/admin/menus/lock}" action="/admin/menus/lock" method="post" autocomplete="off">
+            <input type="hidden" name="locked" value="true">
+            <input type="hidden" name="userId" th:value="${selected != null} ? ${selected.userId} : ''">
+            <div>
+                <label for="lockUrl">경로</label>
+                <input type="text" id="lockUrl" name="url" required maxlength="300" placeholder="/subae/searchCNPart" style="width:240px;">
+            </div>
+            <div>
+                <label for="lockName">이름</label>
+                <input type="text" id="lockName" name="menuName" maxlength="200" placeholder="법인자재 조회">
+            </div>
+            <button type="submit" class="btn">잠그기</button>
+        </form>
+    </section>
+
+    <!-- ═══════════ 2. 사용자별 권한 ═══════════ -->
+    <section class="panel sticky">
+        <h2>② 사용자별 사용 허용</h2>
+        <p class="hint">
+            ①에서 잠근 메뉴는 기본적으로 <b>모두 사용 불가(자물쇠)</b>입니다.<br>
+            여기서 <b>체크한 메뉴만</b> 그 사용자에게 열립니다. 막으려면 <b>체크를 해제</b>하고 저장하세요.
+        </p>
+
+        <form class="row-form" method="get" action="/admin/menus" style="margin-bottom:14px;">
+            <div>
+                <label for="userSel">사용자</label>
+                <select id="userSel" name="userId" onchange="this.form.submit()" style="min-width:240px;">
+                    <option value="">-- 사용자 선택 --</option>
+                    <option th:each="u : ${users}" th:value="${u.userId}"
+                            th:selected="${selected != null and selected.userId == u.userId}"
+                            th:text="${u.userName} + ' (' + ${u.userId} + ')' + (${u.role == 'ADMIN'} ? ' · ADMIN' : '') + (${u.enabled} ? '' : ' · 사용중지')">사용자</option>
+                </select>
+            </div>
+        </form>
+
+        <p class="hint" th:if="${selected == null}">사용자를 고르면 잠긴 메뉴 중 그 사용자에게 열어 줄 메뉴를 체크할 수 있습니다.</p>
+
+        <th:block th:if="${selected != null}">
+            <div class="msg ok" th:if="${selected.role == 'ADMIN'}">
+                ADMIN 은 체크와 상관없이 모든 메뉴를 사용할 수 있습니다.
+            </div>
+            <p class="hint" th:if="${locks.isEmpty()}">잠긴 URL 이 없습니다. 왼쪽에서 먼저 잠가 주세요.</p>
+
+            <form th:unless="${locks.isEmpty()}" th:action="@{/admin/menus/grants}" action="/admin/menus/grants" method="post">
+                <input type="hidden" name="userId" th:value="${selected.userId}">
+                <div class="chk-list">
+                    <label th:each="l : ${locks}" class="grant-item">
+                        <input type="checkbox" name="urls" th:value="${l.key}" th:checked="${selectedUrls.contains(l.key)}">
+                        <span style="flex:1; min-width:0;">
+                            <span th:if="${l.value != l.key}" th:text="${l.value}">메뉴</span>
+                            <span class="url" th:text="${l.key}">/url</span>
+                        </span>
+                        <!-- 체크 상태에 따라 JS 가 문구를 바꾼다 (저장 전 미리보기) -->
+                        <span class="badge grant-state"></span>
+                    </label>
+                </div>
+                <p class="hint" id="grantDirty" style="margin:10px 0 0; color:#C93400; display:none;">
+                    변경 사항이 아직 저장되지 않았습니다.
+                </p>
+                <div style="display:flex; gap:8px; margin-top:12px;">
+                    <button type="submit" class="btn">허용 저장</button>
+                    <button type="button" class="btn-sm" style="height:36px;" onclick="toggleAll(true)">모두 허용</button>
+                    <button type="button" class="btn-sm" style="height:36px;" onclick="toggleAll(false)">모두 잠금</button>
+                </div>
+            </form>
+        </th:block>
+    </section>
+</div>
+
+<script>
+    function toggleAll(on) {
+        document.querySelectorAll('input[name="urls"]').forEach(function (c) { c.checked = on; });
+        refreshGrantStates();
+    }
+
+    /* ── ② 체크 상태 표시: 체크 = 사용 가능, 해제 = 잠김(자물쇠) + 저장 안 한 변경 알림 ── */
+    function refreshGrantStates() {
+        var dirty = false;
+        document.querySelectorAll('label.grant-item').forEach(function (item) {
+            var c = item.querySelector('input[name="urls"]');
+            var badge = item.querySelector('.grant-state');
+            badge.textContent = c.checked ? '사용 가능' : '잠김';
+            badge.className = 'badge grant-state ' + (c.checked ? 'b-ok' : 'b-lock');
+            if (c.checked !== c.defaultChecked) dirty = true;
+        });
+        var d = document.getElementById('grantDirty');
+        if (d) d.style.display = dirty ? '' : 'none';
+    }
+    document.querySelectorAll('input[name="urls"]').forEach(function (c) {
+        c.addEventListener('change', refreshGrantStates);
+    });
+    refreshGrantStates();
+
+    /* ── URL 목록 필터 (검색어 / API 보기 / 잠긴 것만) ── */
+    (function () {
+        var filter = document.getElementById('urlFilter');
+        var showApi = document.getElementById('showApi');
+        var onlyLocked = document.getElementById('onlyLocked');
+        var KEY = 'adminMenus.filter';
+
+        try {   // 새로고침(잠그기 후 redirect) 해도 필터 유지
+            var saved = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+            filter.value = saved.q || '';
+            showApi.checked = !!saved.api;
+            onlyLocked.checked = !!saved.locked;
+        } catch (e) { /* ignore */ }
+
+        function apply() {
+            var q = filter.value.trim().toLowerCase();
+            sessionStorage.setItem(KEY, JSON.stringify({ q: filter.value, api: showApi.checked, locked: onlyLocked.checked }));
+
+            document.querySelectorAll('details.ctl-group').forEach(function (g) {
+                var visible = 0;
+                g.querySelectorAll('tr.url-row').forEach(function (tr) {
+                    var locked = tr.getAttribute('data-locked') === '1';
+                    var ok = (showApi.checked || tr.getAttribute('data-api') !== '1' || locked)
+                          && (!onlyLocked.checked || locked)
+                          && (!q || tr.getAttribute('data-search').indexOf(q) >= 0);
+                    tr.style.display = ok ? '' : 'none';
+                    if (ok) visible++;
+                });
+                g.style.display = visible ? '' : 'none';
+                if ((q || onlyLocked.checked) && visible) g.open = true;
+            });
+        }
+        filter.addEventListener('input', apply);
+        showApi.addEventListener('change', apply);
+        onlyLocked.addEventListener('change', apply);
+        apply();
+    })();
+</script>
+</body>
+</html>

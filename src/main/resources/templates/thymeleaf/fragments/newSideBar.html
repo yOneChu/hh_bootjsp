@@ -92,6 +92,86 @@
         }
         .dark .sb-link.active { background: #0A84FF; box-shadow: 0 2px 10px rgba(10,132,255,.4); }
         .sb-link.active:hover { background: #0077ED; color: #fff; }
+
+        /* 로그인 사용자 영역 */
+        .sb-user { margin-bottom: 10px; }
+        .sb-user-name { font-size: 13px; font-weight: 600; color: #1D1D1F; }
+        .dark .sb-user-name { color: #F5F5F7; }
+        .sb-user-id { margin-left: 4px; font-size: 11px; font-weight: 500; color: #8E8E93; }
+        .sb-user-links { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+        .sb-user-links a, .sb-user-links button {
+            color: #0071E3; text-decoration: none; background: none; border: none; padding: 0; cursor: pointer; font: inherit;
+        }
+        .dark .sb-user-links a, .dark .sb-user-links button { color: #0A84FF; }
+        .sb-user-links a:hover, .sb-user-links button:hover { text-decoration: underline; }
+
+        /* ── 권한 없는 메뉴 (자물쇠) — 글자 대비 4.5:1 이상 유지 ── */
+        .sb-link.sb-locked { color: #6E6E73; cursor: pointer; }
+        .dark .sb-link.sb-locked { color: #98989D; }
+        .sb-link.sb-locked:hover { background: rgba(255,149,0,.08); color: #3C3C43; }
+        .dark .sb-link.sb-locked:hover { background: rgba(255,159,10,.10); color: #D1D1D6; }
+        .sb-link:focus-visible { outline: 2px solid #0071E3; outline-offset: 2px; }
+        .dark .sb-link:focus-visible { outline-color: #0A84FF; }
+        .sb-lk-ico { margin-left: auto; flex-shrink: 0; display: inline-flex; color: #C93400; }
+        .dark .sb-lk-ico { color: #FF9F0A; }
+        .sb-lk-sr {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+        }
+
+        /* ── 권한 요청 안내 창 ── */
+        .sb-lk-backdrop {
+            position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.42);
+            opacity: 0; pointer-events: none; transition: opacity .18s ease-out;
+        }
+        .sb-lk-dialog {
+            position: fixed; z-index: 1001; left: 50%; top: 50%;
+            width: min(420px, calc(100vw - 32px)); padding: 26px 24px 20px; border-radius: 18px;
+            background: #fff; color: #1D1D1F; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+            border: 1px solid rgba(0,0,0,.06);
+            opacity: 0; pointer-events: none; transform: translate(-50%, -48%) scale(.97);
+            transition: opacity .18s ease-out, transform .18s ease-out;
+            font-family: inherit; text-align: center; word-break: keep-all; overflow-wrap: anywhere;
+        }
+        .dark .sb-lk-dialog { background: #1C1C1E; color: #F5F5F7; border-color: rgba(255,255,255,.1); }
+        .sb-lk-backdrop.is-open { opacity: 1; pointer-events: auto; }
+        .sb-lk-dialog.is-open { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+        @media (prefers-reduced-motion: reduce) {
+            .sb-lk-backdrop, .sb-lk-dialog { transition: none; }
+        }
+        .sb-lk-badge {
+            width: 48px; height: 48px; margin: 0 auto 12px; border-radius: 14px;
+            display: flex; align-items: center; justify-content: center;
+            background: rgba(255,149,0,.12); color: #C93400;
+        }
+        .dark .sb-lk-badge { background: rgba(255,159,10,.16); color: #FF9F0A; }
+        .sb-lk-title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+        .sb-lk-desc { margin: 8px 0 0; font-size: 13.5px; line-height: 1.6; color: #515154; }
+        .dark .sb-lk-desc { color: #C7C7CC; }
+        .sb-lk-desc b { color: inherit; font-weight: 700; }
+        .sb-lk-req {
+            margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; text-align: left;
+            font-family: Consolas, 'D2Coding', 'Malgun Gothic', monospace; font-size: 12.5px; line-height: 1.65;
+            white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;
+            background: #F5F5F7; color: #1D1D1F; border: 1px solid rgba(0,0,0,.06);
+        }
+        .dark .sb-lk-req { background: #2C2C2E; color: #F5F5F7; border-color: rgba(255,255,255,.08); }
+        .sb-lk-status { min-height: 18px; margin: 8px 0 0; font-size: 12.5px; color: #248A3D; }
+        .dark .sb-lk-status { color: #30D158; }
+        .sb-lk-actions { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+        .sb-lk-btn {
+            min-width: 112px; height: 40px; padding: 0 16px; border-radius: 11px; cursor: pointer;
+            font: inherit; font-size: 14px; font-weight: 600; border: 1px solid #D2D2D7;
+            background: transparent; color: inherit; transition: background .15s;
+        }
+        .sb-lk-btn:hover { background: rgba(0,0,0,.05); }
+        .dark .sb-lk-btn { border-color: #48484A; }
+        .dark .sb-lk-btn:hover { background: rgba(255,255,255,.08); }
+        .sb-lk-btn.sb-lk-primary { background: #0071E3; border-color: #0071E3; color: #fff; }
+        .sb-lk-btn.sb-lk-primary:hover { background: #0077ED; }
+        .dark .sb-lk-btn.sb-lk-primary { background: #0A84FF; border-color: #0A84FF; }
+        .sb-lk-btn:focus-visible { outline: 2px solid #0071E3; outline-offset: 2px; }
+        .dark .sb-lk-btn:focus-visible { outline-color: #0A84FF; }
     </style>
 
     <!-- ═══════════ Left Sidebar ═══════════ -->
@@ -104,8 +184,9 @@
                 </svg>
             </div>
             <div class="min-w-0">
-                <p class="text-[14px] font-bold tracking-tight leading-none truncate">로직 분석시스템</p>
-                <p class="text-[11px] text-apple-gray1 leading-none mt-[4px]">수배로직설계팀</p>
+                <!--<p class="text-[14px] font-bold tracking-tight leading-none truncate">로직 분석시스템</p>-->
+                <p class="text-[14px] font-bold tracking-tight leading-none truncate">설계DX 플랫폼</p>
+                <p class="text-[11px] text-apple-gray1 leading-none mt-[4px]">설계DX</p>
             </div>
         </div>
 
@@ -221,12 +302,254 @@
 
         <!-- sidebar footer -->
         <div class="shrink-0 px-5 py-4 border-t border-black/5 dark:border-white/[.07]">
+            <!-- 로그인 사용자 (세션의 loginUser — com.kyhslam.auth.LoginUser) -->
+            <div class="sb-user" th:if="${session.loginUser != null}">
+                <div class="sb-user-name">
+                    <span th:text="${session.loginUser.userName}">사용자</span>
+                    <span class="sb-user-id" th:text="${session.loginUser.userId}">0000000</span>
+                </div>
+                <div class="sb-user-links">
+                    <a href="/account/password">비밀번호 변경</a>
+                    <a href="/admin/users" th:if="${session.loginUser.admin}">사용자 관리</a>
+                    <a href="/admin/menus" th:if="${session.loginUser.admin}">메뉴 권한</a>
+                    <form action="/logout" method="post" style="display:inline;">
+                        <button type="submit">로그아웃</button>
+                    </form>
+                </div>
+            </div>
+            <div class="sb-user" th:if="${session.loginUser == null}">
+                <div class="sb-user-links"><a href="/login">로그인</a></div>
+            </div>
             <p class="text-[11px] text-apple-gray1 leading-relaxed">© 2026 수배로직설계팀<br>Version 1.0.0</p>
         </div>
     </aside>
     <div id="sbOverlay"></div>
+    <!-- 이 사용자가 쓸 수 없는 잠금 메뉴 URL (콤마 구분) + 권한 요청 문구용 사용자 정보 — com.kyhslam.auth.menu.MenuAuthService -->
+    <span id="sbMenuAuth" style="display:none;"
+          th:data-denied="${@menuAuthService.deniedCsv(session.loginUser)}"
+          th:data-user-id="${session.loginUser != null} ? ${session.loginUser.userId} : ''"
+          th:data-user-name="${session.loginUser != null} ? ${session.loginUser.userName} : ''"></span>
 
     <script>
+        /* 권한 없는 메뉴에 자물쇠 표시 — 메뉴는 그대로 보여 주고, 누르면 권한 요청 안내 창을 띄운다.
+           (화면 표시만 하는 것이고, 실제 차단은 서버 MenuPermissionInterceptor 가 한다)
+           #sidebar 안의 모든 링크(href 또는 onclick 의 window.open 주소)를 잠긴 URL 과 비교하므로
+           사이드바를 새로 만들어도 id="sidebar" 와 이 스크립트, 위의 sbMenuAuth, 아래 CSS(.sb-locked, .sb-lk-*)만 옮기면 된다 */
+        (function () {
+            'use strict';
+            var holder = document.getElementById('sbMenuAuth');
+            var csv = holder ? (holder.getAttribute('data-denied') || '') : '';
+            if (!csv) return;
+            var denied = csv.split(',').filter(Boolean);
+            var userId = holder.getAttribute('data-user-id') || '';
+            var userName = holder.getAttribute('data-user-name') || '';
+            var LOCK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+                + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+                + '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>';
+
+            function linkUrl(a) {
+                var href = a.getAttribute('href') || '';
+                var url = href.charAt(0) === '/' ? href : '';
+                if (!url) {
+                    var m = /window\.open\(\s*'(\/[^']+)'/.exec(a.getAttribute('onclick') || '');
+                    url = m ? m[1] : '';
+                }
+                url = url.split('?')[0].split('#')[0];
+                while (url.length > 1 && url.charAt(url.length - 1) === '/') url = url.slice(0, -1);
+                return url;
+            }
+            function isDenied(url) {
+                return !!url && denied.some(function (d) { return url === d || url.indexOf(d + '/') === 0; });
+            }
+
+            // ── 잠긴 메뉴 표시: 흐린 글자 + 오른쪽 자물쇠, 누르면 이동 대신 안내 창 ──
+            document.querySelectorAll('#sidebar a').forEach(function (a) {
+                var url = linkUrl(a);
+                if (!isDenied(url)) return;
+                var name = (a.textContent || '').trim();
+
+                a.classList.add('sb-locked');
+                a.setAttribute('aria-disabled', 'true');
+                a.setAttribute('aria-haspopup', 'dialog');
+                a.setAttribute('title', '권한이 필요한 메뉴입니다. 눌러서 권한 요청 방법을 확인하세요.');
+                a.removeAttribute('onclick');                 // 팝업 메뉴(window.open)도 열리지 않게
+                a.insertAdjacentHTML('beforeend',
+                    '<span class="sb-lk-ico">' + LOCK_SVG + '</span><span class="sb-lk-sr">(권한 필요)</span>');
+                a.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    openDialog(name, url, a);
+                });
+            });
+
+            // ── 권한 요청 안내 창 ──
+            var dlg, backdrop, lastFocus, copyTimer;
+
+            function requestText(name, url) {
+                return '[메뉴 권한 요청]\n'
+                    + '- 사번: ' + userId + '\n'
+                    + '- 이름: ' + userName + '\n'
+                    + '- 메뉴: ' + name + '\n'
+                    + '- 경로: ' + url;
+            }
+
+            function build() {
+                backdrop = document.createElement('div');
+                backdrop.className = 'sb-lk-backdrop';
+                backdrop.addEventListener('click', closeDialog);
+
+                dlg = document.createElement('div');
+                dlg.className = 'sb-lk-dialog';
+                dlg.setAttribute('role', 'dialog');
+                dlg.setAttribute('aria-modal', 'true');
+                dlg.setAttribute('aria-labelledby', 'sbLkTitle');
+                dlg.setAttribute('aria-describedby', 'sbLkDesc');
+                dlg.innerHTML =
+                      '<div class="sb-lk-badge">' + LOCK_SVG.replace(/width="14" height="14"/, 'width="22" height="22"') + '</div>'
+                    + '<h2 id="sbLkTitle" class="sb-lk-title">권한이 필요한 메뉴입니다</h2>'
+                    + '<p id="sbLkDesc" class="sb-lk-desc"><b class="sb-lk-menu"></b> 메뉴는 권한을 받은 사용자만 사용할 수 있습니다.<br>'
+                    + '<span class="sb-lk-guide"></span></p>'
+                    + '<pre class="sb-lk-req" aria-label="권한 요청 내용"></pre>'
+                    + '<p class="sb-lk-status" role="status" aria-live="polite"></p>'
+                    + '<div class="sb-lk-actions">'
+                    + '  <button type="button" class="sb-lk-btn sb-lk-close">닫기</button>'
+                    + '  <button type="button" class="sb-lk-btn sb-lk-primary"></button>'
+                    + '</div>';
+                document.body.appendChild(backdrop);
+                document.body.appendChild(dlg);
+
+                dlg.querySelector('.sb-lk-close').addEventListener('click', closeDialog);
+                dlg.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); return; }
+                    if (e.key !== 'Tab') return;                // 창 안에서만 Tab 이동
+                    var f = dlg.querySelectorAll('button');
+                    var first = f[0], last = f[f.length - 1];
+                    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+                    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+                });
+            }
+
+            function openDialog(name, url, trigger) {
+                if (!dlg) build();
+                lastFocus = trigger;
+                dlg.querySelector('.sb-lk-menu').textContent = name;
+                var req = dlg.querySelector('.sb-lk-req');
+                var guide = dlg.querySelector('.sb-lk-guide');
+                var status = dlg.querySelector('.sb-lk-status');
+                var primary = dlg.querySelector('.sb-lk-primary');
+                status.textContent = '';
+                clearTimeout(copyTimer);
+
+                var fresh = primary.cloneNode(false);          // 이전 클릭 핸들러 제거
+                primary.parentNode.replaceChild(fresh, primary);
+                primary = fresh;
+
+                if (userId) {
+                    guide.textContent = '수배로직설계팀 관리자에게 아래 내용으로 권한을 요청해 주세요.';
+                    req.textContent = requestText(name, url);
+                    req.style.display = '';
+                    primary.textContent = '요청 내용 복사';
+                    primary.addEventListener('click', function () {
+                        copy(req.textContent, function (ok) {
+                            status.textContent = ok ? '복사했습니다. 메신저나 메일에 붙여 넣어 요청하세요.'
+                                                    : '복사하지 못했습니다. 위 내용을 직접 선택해서 복사해 주세요.';
+                            if (ok) {
+                                primary.textContent = '복사됨';
+                                copyTimer = setTimeout(function () { primary.textContent = '요청 내용 복사'; }, 2000);
+                            }
+                        });
+                    });
+                } else {
+                    guide.textContent = '이미 권한이 있다면 로그인해 주세요. 권한이 없다면 로그인한 뒤 관리자에게 요청할 수 있습니다.';
+                    req.textContent = '';
+                    req.style.display = 'none';
+                    primary.textContent = '로그인';
+                    primary.addEventListener('click', function () {
+                        location.href = '/login?redirect=' + encodeURIComponent(url);
+                    });
+                }
+
+                backdrop.classList.add('is-open');
+                dlg.classList.add('is-open');
+                primary.focus();
+            }
+
+            function closeDialog() {
+                if (!dlg) return;
+                backdrop.classList.remove('is-open');
+                dlg.classList.remove('is-open');
+                if (lastFocus) lastFocus.focus();
+            }
+
+            // http(보안 컨텍스트 아님)에서는 navigator.clipboard 가 없으므로 execCommand 로 대체
+            function copy(text, done) {
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(fallback()); });
+                } else {
+                    done(fallback());
+                }
+                function fallback() {
+                    var ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    var ok = false;
+                    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                    document.body.removeChild(ta);
+                    return ok;
+                }
+            }
+        })();
+    </script>
+
+    <script>
+        /* 세션 만료 처리 — 로그인 필요 API 가 401/403 + X-Auth-Required 헤더를 주면 로그인(또는 비밀번호 변경) 화면으로 이동
+           (com.kyhslam.auth.LoginCheckInterceptor). fetch 와 jQuery ajax 둘 다 처리한다. */
+        (function () {
+            'use strict';
+            if (window.__authGuardInstalled) return;
+            window.__authGuardInstalled = true;
+
+            var moving = false;
+            function goLogin(loginUrl, message) {
+                if (moving) return;
+                moving = true;
+                alert(message || '로그인이 필요합니다.');
+                var here = location.pathname + location.search;
+                var url = loginUrl && loginUrl.indexOf('/account/password') === 0
+                    ? '/account/password?redirect=' + encodeURIComponent(here)
+                    : '/login?redirect=' + encodeURIComponent(here);
+                location.href = url;
+            }
+            function handle(status, header, bodyText) {
+                if ((status !== 401 && status !== 403) || header !== '1') return;
+                var data = {};
+                try { data = JSON.parse(bodyText || '{}'); } catch (e) { /* ignore */ }
+                goLogin(data.login, data.error);
+            }
+
+            if (window.fetch) {
+                var origFetch = window.fetch;
+                window.fetch = function () {
+                    return origFetch.apply(this, arguments).then(function (res) {
+                        if ((res.status === 401 || res.status === 403) && res.headers.get('X-Auth-Required') === '1') {
+                            res.clone().text().then(function (t) { handle(res.status, '1', t); });
+                        }
+                        return res;
+                    });
+                };
+            }
+            document.addEventListener('DOMContentLoaded', function () {
+                if (window.jQuery) {
+                    window.jQuery(document).ajaxError(function (evt, xhr) {
+                        handle(xhr.status, xhr.getResponseHeader('X-Auth-Required'), xhr.responseText);
+                    });
+                }
+            });
+        })();
+
         /* 사이드바 토글 — #sbToggle 은 페이지 헤더에 있으므로(DOM 순서 무관하게 동작하도록) 위임 방식 사용 */
         (function () {
             'use strict';

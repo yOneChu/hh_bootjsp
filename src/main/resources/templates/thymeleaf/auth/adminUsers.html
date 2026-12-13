@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>사용자 관리 · 로직 분석시스템</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+    <script>
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+    </script>
+    <link rel="stylesheet" href="/resources/css/auth/authAdmin.css"/>
+</head>
+<body>
+
+<div class="top">
+    <h1>사용자 관리</h1>
+    <nav>
+        <a href="/admin/users" class="cur">사용자</a>
+        <a href="/admin/menus">메뉴 권한</a>
+        <a href="/extract/gongsa">공사번호 추출</a>
+    </nav>
+    <span class="me">
+        <span th:text="${session.loginUser.userName}">관리자</span>
+        (<span th:text="${session.loginUser.userId}">admin</span>) ·
+        <a href="/account/password">비밀번호 변경</a> ·
+        <form th:action="@{/logout}" action="/logout" method="post" style="display:inline;">
+            <button type="submit" class="link-btn">로그아웃</button>
+        </form>
+    </span>
+</div>
+
+<div class="msg ok" th:if="${message}" th:text="${message}">완료</div>
+<div class="msg err" th:if="${error}" th:text="${error}">오류</div>
+
+<div class="temp-pw" th:if="${tempPw}">
+    <b th:text="${tempUser}">user</b> 임시 비밀번호: <code th:text="${tempPw}">xxxx</code>
+    <p>이 화면을 벗어나면 다시 볼 수 없습니다. 사용자에게 전달해 주세요. 첫 로그인 때 비밀번호를 바꾸도록 안내됩니다.</p>
+</div>
+
+<!-- 사용자 등록 -->
+<section class="panel">
+    <h2>사용자 등록</h2>
+    <form class="row-form" th:action="@{/admin/users/create}" action="/admin/users/create" method="post" autocomplete="off">
+        <div>
+            <label for="userId">사번 (ID)</label>
+            <input type="text" id="userId" name="userId" required maxlength="50" placeholder="예) 2035570">
+        </div>
+        <div>
+            <label for="userName">이름</label>
+            <input type="text" id="userName" name="userName" required maxlength="100">
+        </div>
+        <div>
+            <label for="role">권한</label>
+            <select id="role" name="role">
+                <option value="USER">USER</option>
+                <option value="ADMIN">ADMIN</option>
+            </select>
+        </div>
+        <button type="submit" class="btn">등록 (임시 비밀번호 발급)</button>
+    </form>
+</section>
+
+<!-- 사용자 목록 -->
+<section class="panel">
+    <h2>사용자 목록 <span class="muted" th:text="'(' + ${#lists.size(users)} + '명)'"></span></h2>
+    <div class="scroll">
+        <table>
+            <thead>
+            <tr>
+                <th>사번</th><th>이름</th><th>권한</th><th>상태</th><th>실패</th><th>마지막 로그인</th><th>등록일</th><th>관리</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="u : ${users}">
+                <td th:text="${u.userId}"></td>
+                <td th:text="${u.userName}"></td>
+                <td>
+                    <span class="badge" th:classappend="${u.role == 'ADMIN'} ? 'b-admin' : 'b-off'" th:text="${u.role}"></span>
+                </td>
+                <td>
+                    <span class="badge b-off" th:if="${!u.enabled}">사용중지</span>
+                    <span class="badge b-lock" th:if="${u.enabled and u.locked}">잠김</span>
+                    <span class="badge b-warn" th:if="${u.enabled and !u.locked and u.pwChangeYn == 'Y'}">비번변경 대기</span>
+                    <span class="badge b-ok" th:if="${u.enabled and !u.locked and u.pwChangeYn != 'Y'}">정상</span>
+                </td>
+                <td th:text="${u.failCount} + ' / ' + ${maxFail}"></td>
+                <td th:text="${u.lastLoginAt != null} ? ${#temporals.format(u.lastLoginAt, 'yyyy-MM-dd HH:mm')} : '-'"></td>
+                <td th:text="${u.createdAt != null} ? ${#temporals.format(u.createdAt, 'yyyy-MM-dd')} : '-'"></td>
+                <td>
+                    <div class="actions">
+                        <a class="btn-sm" style="display:inline-flex;align-items:center;text-decoration:none;"
+                           th:href="@{/admin/menus(userId=${u.userId})}" href="/admin/menus">메뉴 권한</a>
+                        <form th:action="@{/admin/users/reset}" action="/admin/users/reset" method="post"
+                              onsubmit="return confirm('비밀번호를 초기화할까요? 임시 비밀번호가 새로 발급됩니다.');">
+                            <input type="hidden" name="userId" th:value="${u.userId}">
+                            <button type="submit" class="btn-sm">비번 초기화</button>
+                        </form>
+                        <form th:if="${u.locked}" th:action="@{/admin/users/unlock}" action="/admin/users/unlock" method="post">
+                            <input type="hidden" name="userId" th:value="${u.userId}">
+                            <button type="submit" class="btn-sm">잠금 해제</button>
+                        </form>
+                        <form th:unless="${u.userId == session.loginUser.userId}" th:action="@{/admin/users/role}" action="/admin/users/role" method="post">
+                            <input type="hidden" name="userId" th:value="${u.userId}">
+                            <input type="hidden" name="role" th:value="${u.role == 'ADMIN'} ? 'USER' : 'ADMIN'">
+                            <button type="submit" class="btn-sm" th:text="${u.role == 'ADMIN'} ? 'USER로' : 'ADMIN으로'"></button>
+                        </form>
+                        <form th:unless="${u.userId == session.loginUser.userId}" th:action="@{/admin/users/use}" action="/admin/users/use" method="post">
+                            <input type="hidden" name="userId" th:value="${u.userId}">
+                            <input type="hidden" name="use" th:value="${!u.enabled}">
+                            <button type="submit" class="btn-sm" th:classappend="${u.enabled} ? 'danger'"
+                                    th:text="${u.enabled} ? '사용중지' : '사용'"></button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<!-- 로그인 이력 -->
+<section class="panel">
+    <h2>최근 로그인 이력 <span class="muted">(최근 100건)</span></h2>
+    <div class="scroll">
+        <table>
+            <thead><tr><th>일시</th><th>사번</th><th>이름</th><th>IP</th><th>결과</th></tr></thead>
+            <tbody>
+            <tr th:each="l : ${logs}">
+                <td th:text="${l['LOGIN_AT']}"></td>
+                <td th:text="${l['USER_ID']}"></td>
+                <td th:text="${l['USER_NAME']} ?: '-'"></td>
+                <td th:text="${l['CLIENT_IP']}"></td>
+                <td>
+                    <span class="badge"
+                          th:classappend="${l['RESULT'] == 'SUCCESS'} ? 'b-ok' : (${l['RESULT'] == 'LOGOUT'} ? 'b-off' : 'b-lock')"
+                          th:text="${l['RESULT']}"></span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+</body>
+</html>

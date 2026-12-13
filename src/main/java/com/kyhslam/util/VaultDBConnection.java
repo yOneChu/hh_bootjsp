@@ -45,6 +45,4 @@ public class VaultDBConnection {
         }
         catch (SQLException ex) {}
     }
-
-
 }
