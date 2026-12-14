@@ -1294,6 +1294,32 @@
 <script src="/resources/javascript/logic/logicApi.js"></script>
 <script src="/resources/javascript/logic/logicApp.js"></script>
 
+<!-- 조건 입력 시 영문 소문자를 대문자로 자동 변환.
+     대상: 검색 조건(#condRoot 안 입력칸), 최초 등록 조회(PID · 문구).
+     캡처 단계에서 먼저 바꿔 logicApp.js 의 input 핸들러가 대문자 값을 읽게 한다. 한글 조합 중에는 건드리지 않는다. -->
+<script>
+    (function () {
+        'use strict';
+        var SEL = '#condRoot input[type="search"], #condRoot input[type="text"], #frPid, #frWord';
+        function upper(el) {
+            var v = el.value, u = v.toUpperCase();
+            if (v === u) return;
+            var s = el.selectionStart, e = el.selectionEnd;
+            el.value = u;
+            try { el.setSelectionRange(s, e); } catch (err) { /* search 타입 등 미지원 시 무시 */ }
+        }
+        document.addEventListener('input', function (ev) {
+            var el = ev.target;
+            if (ev.isComposing || !el.matches || !el.matches(SEL)) return;
+            upper(el);
+        }, true);
+        document.addEventListener('compositionend', function (ev) {
+            var el = ev.target;
+            if (el.matches && el.matches(SEL)) upper(el);
+        }, true);
+    })();
+</script>
+
 <!-- 결과 요약 버튼: 현재 검색 조건을 그대로 새 탭(/pid/searchPIDSummary)으로 넘긴다.
      logicApp.js 는 건드리지 않으며, 같은 입력 요소 id 만 읽는다. -->
 <script>
