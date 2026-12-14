@@ -26,6 +26,10 @@
     const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     const round = (n) => Math.round(n * 1000) / 1000;
     const toNum = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? 0 : n; };
+    /* 실제 BOM 수량 : 공사수량(WORK_QTY)이 있으면 그 값, 없으면 QTY — 숫자가 아니면 0 (서버 SimUtil.getRealQty 와 같은 규칙)
+       QTY 가 수식 코드('A…', 'CE…')이거나 설계자가 수량을 고친 자재는 WORK_QTY 에 실제 값이 있다 */
+    const strictNum = (s) => { const t = String(s).trim(); return t !== '' && isFinite(+t) ? +t : 0; };
+    const realQty = (qty, workQty) => (workQty != null && String(workQty).trim() !== '') ? strictNum(workQty) : strictNum(qty == null ? '' : qty);
     const ICON = {
         up:   '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>',
         down: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l10 10M17 9v8H9"/></svg>',
@@ -239,8 +243,8 @@
                 /* 첫 행에 브랜드 · 기종이 비어 있으면 같은 호기의 다른 행 값으로 채움 */
                 if (!p.brand && d.brand) p.brand = d.brand;
                 if (!p.atyp && d.gisong) p.atyp = d.gisong;
-                const q = toNum(d.qty);
-                p.qty += q;                                           // 같은 블럭 자재 수량은 합산
+                const q = realQty(d.qty, d.workQty);
+                p.qty += q;                                         // 같은 블럭 자재 수량은 합산
                 const pn = d.partNo || '(자재번호 없음)';
                 const prev = p.partMap.get(pn);
                 if (d.partNo) rememberPart(d.partNo, d.partName, d.spec, d.partSize);
@@ -1121,11 +1125,17 @@
     $id('obWtTop').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('li[data-key]')) { e.preventDefault(); e.target.click(); } });
 
     /* ═════════════ 7번 분석 결과 내보내기 (CSV · Excel) ═════════════
-       화면 필터(불일치만 등)와 상관없이 계산한 호기 전부 : 요약 · 호기별 결과 · 자재별 상세 · 중량 변경 순위 · 자재별 합계 · 오류/경고
+       화면 필터(불일치만 등)와 상관없이 : 호기별 결과 · 자재별 상세 = 조회한 호기 전부 (미계산 · 계산 중 호기는 현 BOM 만)
+       중량 변경 순위 · 오류/경고 = 계산한 호기 · 자재별 합계 = 비교(시뮬 있는 호기) 기준 + 전체 BOM 합계
        시트 = { name, head?, rows, widths, filter }  · rows 의 원소는 배열 또는 { s: 스타일, v: 배열 } */
     function simExportSheets() {
         const done = ROWS.filter((r) => r.simState && r.simState !== 'wait')
             .sort((a, b) => SIM_ORDER[a.simState] - SIM_ORDER[b.simState] || Math.abs(b.bomDev || 0) - Math.abs(a.bomDev || 0) || (a.productNo < b.productNo ? -1 : 1));
+        /* 전체 호기 : 계산한 호기(위 순서) 뒤에 미계산 · 계산 중 호기 (호기번호 순) */
+        const doneSet = new Set(done);
+        const all = done.concat(ROWS.filter((r) => !doneSet.has(r)).sort((a, b) => (a.productNo < b.productNo ? -1 : a.productNo > b.productNo ? 1 : 0)));
+        const stateTxt = (r) => SIM_LABEL[r.simState] || '미계산';
+        const allBomSum = round(ROWS.reduce((s, r) => s + r.qty, 0));
         const num = (v) => (v == null || v === '' || isNaN(v)) ? '' : round(+v);
         const asOfTxt = (r) => r.simAsOf == null ? '' : (r.simAsOf || '최신');
         const pList = (list) => list.map((x) => x.pn + ' ×' + x.qty).join(', ');
@@ -1152,21 +1162,23 @@
             ['무게 추출 규칙', localStorage.getItem(WEIGHT_KEY) ? '사용자 정규식 : ' + localStorage.getItem(WEIGHT_KEY) : '기본 규칙 (SPEC 에서, 없으면 SIZE 에서)'],
             ['내보낸 시각', new Date().toLocaleString('ko-KR')], [],
             T('수량 비교'),
-            ['전체 호기', ROWS.length], ['비교 완료', done.length], ['일치', cnt.ok], ['불일치', cnt.diff], ['오류', cnt.err],
+            ['전체 호기', ROWS.length], ['비교 완료', done.length], ['미계산 (계산 중 포함)', ROWS.length - done.length], ['일치', cnt.ok], ['불일치', cnt.diff], ['오류', cnt.err],
             ['일치율(%)', judged ? round(cnt.ok / judged * 100) : ''],
             ['BOM 이 많음 (호기)', done.filter((r) => r.simState === 'diff' && r.bomDev > 0).length],
             ['BOM 이 적음 (호기)', done.filter((r) => r.simState === 'diff' && r.bomDev < 0).length],
-            ['시뮬 수량 합계', simSum], ['현 BOM 수량 합계', bomSum], ['BOM 변경 합계', round(bomSum - simSum)], [],
+            ['현 BOM 수량 합계 (전체 호기)', allBomSum],
+            ['시뮬 수량 합계 (시뮬 수량 있는 ' + withQty.length + '대)', simSum], ['현 BOM 수량 합계 (같은 ' + withQty.length + '대)', bomSum], ['BOM 변경 합계 (같은 ' + withQty.length + '대)', round(bomSum - simSum)], [],
             T('총중량 비교 (무게를 모두 확인한 호기)'),
             ['중량 비교 호기', full.length], ['무게 미확인 자재가 있어 제외', W.length - full.length],
             ['시뮬 총중량(kg)', ss], ['현 BOM 총중량(kg)', sb], ['총중량 변경(kg)', round(sb - ss)], ['총중량 변경(%)', ss ? round((sb - ss) / ss * 100) : ''],
             ['중량 다른 호기', full.filter((x) => Math.abs(x.d) > EPS).length],
             ['BOM 이 무거운 호기', full.filter((x) => x.d > EPS).length], ['BOM 이 가벼운 호기', full.filter((x) => x.d < -EPS).length], [],
             T('시트 안내'),
-            ['호기별 결과', '계산한 호기 전부 · 수량 / 자재 / 총중량 / 기종 편차 / 오류'],
-            ['자재별 상세', '호기 × 자재 : 시뮬 수량 · BOM 수량 · 단위중량(SPEC / SIZE) · 중량'],
+            ['호기별 결과', '조회한 호기 전부 (미계산 호기는 시뮬 칸 빈칸) · 수량 / 자재 / 총중량 / 기종 편차 / 오류'],
+            ['자재별 상세', '호기 × 자재 (조회한 호기 전부) : 시뮬 수량 · BOM 수량 · 단위중량(SPEC / SIZE) · 중량'],
             ['중량 변경 순위', '총중량 변경 큰 순 전부 (화면의 TOP 10 포함) · 원인 자재'],
-            ['자재별 합계', '자재 기준으로 호기 전체 합산'],
+            ['자재별 합계', '자재 기준 합산 · (비교) = 시뮬 수량이 있는 호기만 · (전체) = 조회한 호기 전부의 현 BOM'],
+            ['BOM 수량 기준', '공사수량(WORK_QTY)이 있으면 그 값, 없으면 QTY (PID 시뮬레이터 · 오더 BOM 과 같은 기준)'],
             ['오류·경고', '시뮬 계산 오류 · PICK 경고']
         ];
 
@@ -1177,11 +1189,11 @@
         const hoHead = ['호기', '버전', '브랜드', '기종', 'BOM 수정일', '수정 여부', '기계담당자', 'PID 기준일', '결과', '시뮬 수량', '현 BOM 수량', 'BOM 변경(BOM-시뮬)',
             '시뮬 자재 (×수량)', 'BOM 자재 (×수량)', '시뮬 총중량(kg)', 'BOM 총중량(kg)', '총중량 변경(kg)', '총중량 변경(%)', '무게 미확인 자재',
             '기종 평균 수량', '기종 호기수', '기종 내 편차(σ)', '구분', '오류', '경고'];
-        const ho = done.map((r) => {
-            const w = r.simParts ? rowWeights(r) : null, sw = w && w.sim ? w.sim.w : null;
-            return [r.productNo, r.version, r.brand, r.atyp, modDateTxt(r), r.mod ? 'Y' : '', ownerTxt(r), asOfTxt(r), SIM_LABEL[r.simState] || '', num(r.simQty), num(r.qty), num(r.bomDev),
-                pList(simPartList(r)), pList(bomPartList(r)), sw == null ? '' : sw, w ? w.bom.w : '', sw == null ? '' : round(w.bom.w - sw),
-                sw ? round((w.bom.w - sw) / sw * 100) : '', w ? w.miss.join(', ') : '',
+        const ho = all.map((r) => {
+            const w = rowWeights(r), sw = w.sim ? w.sim.w : null;   // BOM 총중량은 시뮬 결과와 상관없이 항상 (화면 weightCells 와 같음)
+            return [r.productNo, r.version, r.brand, r.atyp, modDateTxt(r), r.mod ? 'Y' : '', ownerTxt(r), asOfTxt(r), stateTxt(r), num(r.simQty), num(r.qty), num(r.bomDev),
+                pList(simPartList(r)), pList(bomPartList(r)), sw == null ? '' : sw, w.bom.w, sw == null ? '' : round(w.bom.w - sw),
+                sw ? round((w.bom.w - sw) / sw * 100) : '', w.miss.join(', '),
                 num(r.grpAvg), r.grpN, r.zNa ? '' : num(r.z), r.zNa ? '표본 부족' : r.z >= 2 ? '과다' : r.z <= -2 ? '과소' : '정상', r.simErr || '', r.simWarn || ''];
         });
 
@@ -1189,7 +1201,7 @@
         const dtHead = ['호기', '버전', '기종', 'BOM 수정일', '기계담당자', '결과', 'PID 기준일', '자재번호', '자재명', 'SPEC', 'SIZE', '단위중량(kg)', '중량 출처', '구분', '수량 수정',
             '시뮬 수량', 'BOM 수량', 'BOM 변경(BOM-시뮬)', '시뮬 중량(kg)', 'BOM 중량(kg)', '중량 변경(kg)'];
         const dt = [], agg = new Map();
-        done.forEach((r) => {
+        all.forEach((r) => {
             const pns = [];
             r.partMap.forEach((v, pn) => { if (round(v.qty) !== 0 || (r.simParts && r.simParts.has(pn))) pns.push(pn); });
             if (r.simParts) r.simParts.forEach((q, pn) => { if (round(q) !== 0 && !pns.includes(pn)) pns.push(pn); });
@@ -1198,13 +1210,14 @@
                 const bq = b ? round(b.qty) : 0, sq = r.simParts ? round(r.simParts.get(pn) || 0) : null;
                 const spec = (b && b.spec) || (inf && inf.spec) || '', size = (b && b.size) || (inf && inf.size) || '', name = (b && b.name) || (inf && inf.name) || '';
                 const pw = partWeight(spec, size), kg = pw.kg;
-                const kind = sq == null ? '시뮬 없음' : bq !== 0 && sq !== 0 ? '공통' : sq !== 0 ? '시뮬에만' : 'BOM 에만';
-                dt.push([r.productNo, r.version, r.atyp, modDateTxt(r), ownerTxt(r), SIM_LABEL[r.simState] || '', asOfTxt(r), pn, name, spec, size, kg == null ? '' : kg, pw.src || '추출 못함', kind, b && b.mod ? 'Y' : '',
+                const kind = sq == null ? (doneSet.has(r) ? '시뮬 없음' : '미계산') : bq !== 0 && sq !== 0 ? '공통' : sq !== 0 ? '시뮬에만' : 'BOM 에만';
+                dt.push([r.productNo, r.version, r.atyp, modDateTxt(r), ownerTxt(r), stateTxt(r), asOfTxt(r), pn, name, spec, size, kg == null ? '' : kg, pw.src || '추출 못함', kind, b && b.mod ? 'Y' : '',
                     sq == null ? '' : sq, bq, sq == null ? '' : round(bq - sq),
                     kg == null || sq == null ? '' : round(kg * sq), kg == null ? '' : round(kg * bq), kg == null || sq == null ? '' : round(kg * (bq - sq))]);
-                if (sq == null) return;
                 let a = agg.get(pn);
-                if (!a) { a = { pn, name, spec, size, kg, src: pw.src, sN: 0, sQ: 0, bN: 0, bQ: 0, bad: 0, n: 0 }; agg.set(pn, a); }
+                if (!a) { a = { pn, name, spec, size, kg, src: pw.src, sN: 0, sQ: 0, bN: 0, bQ: 0, bad: 0, n: 0, tN: 0, tQ: 0 }; agg.set(pn, a); }
+                if (bq !== 0) { a.tN++; a.tQ += bq; }                 // 전체 : 시뮬 결과와 상관없이 현 BOM
+                if (sq == null) return;                                // 이하 비교 : 시뮬 수량이 있는 호기만
                 a.n++;
                 if (sq !== 0) { a.sN++; a.sQ += sq; }
                 if (bq !== 0) { a.bN++; a.bQ += bq; }
@@ -1212,11 +1225,17 @@
             });
         });
         const agHead = ['자재번호', '자재명', 'SPEC', 'SIZE', '단위중량(kg)', '중량 출처', '비교 호기', '수량 다른 호기',
-            '시뮬 사용 호기', '시뮬 수량 합', '시뮬 중량 합(kg)', 'BOM 사용 호기', 'BOM 수량 합', 'BOM 중량 합(kg)', 'BOM 변경 수량', '중량 변경(kg)'];
-        const ag = Array.from(agg.values()).map((a) => Object.assign(a, { dW: a.kg == null ? null : round(a.kg * (a.bQ - a.sQ)) }))
-            .sort((x, y) => Math.abs(y.dW || 0) - Math.abs(x.dW || 0) || y.bad - x.bad)
-            .map((a) => [a.pn, a.name, a.spec, a.size, a.kg == null ? '' : a.kg, a.src || '추출 못함', a.n, a.bad,
-                a.sN, round(a.sQ), a.kg == null ? '' : round(a.kg * a.sQ), a.bN, round(a.bQ), a.kg == null ? '' : round(a.kg * a.bQ), round(a.bQ - a.sQ), a.dW == null ? '' : a.dW]);
+            '시뮬 사용 호기', '시뮬 수량 합', '시뮬 중량 합(kg)', 'BOM 사용 호기(비교)', 'BOM 수량 합(비교)', 'BOM 중량 합(비교, kg)', 'BOM 변경 수량', '중량 변경(kg)',
+            'BOM 사용 호기(전체)', 'BOM 수량 합(전체)', 'BOM 중량 합(전체, kg)'];
+        const ag = Array.from(agg.values()).map((a) => Object.assign(a, { dW: a.kg == null || !a.n ? null : round(a.kg * (a.bQ - a.sQ)) }))
+            .sort((x, y) => Math.abs(y.dW || 0) - Math.abs(x.dW || 0) || y.bad - x.bad || y.tQ - x.tQ)
+            .map((a) => {
+                const cmp = a.n > 0;   // 시뮬 수량이 있는 호기에서 한 번이라도 나온 자재
+                return [a.pn, a.name, a.spec, a.size, a.kg == null ? '' : a.kg, a.src || '추출 못함', a.n, cmp ? a.bad : '',
+                    cmp ? a.sN : '', cmp ? round(a.sQ) : '', cmp && a.kg != null ? round(a.kg * a.sQ) : '',
+                    cmp ? a.bN : '', cmp ? round(a.bQ) : '', cmp && a.kg != null ? round(a.kg * a.bQ) : '', cmp ? round(a.bQ - a.sQ) : '', a.dW == null ? '' : a.dW,
+                    a.tN, round(a.tQ), a.kg == null ? '' : round(a.kg * a.tQ)];
+            });
 
         /* 4. 중량 변경 순위 (전부) */
         const rkHead = ['순위', '호기', '버전', '기종', '브랜드', 'BOM 수정일', '수정 여부', '기계담당자', 'PID 기준일', '시뮬 총중량(kg)', 'BOM 총중량(kg)', '중량 변경(kg)', '변경(%)', '방향',
@@ -1237,7 +1256,7 @@
               widths: [14, 7, 10, 12, 11, 8, 12, 11, 8, 10, 11, 12, 34, 34, 13, 13, 13, 12, 22, 12, 10, 12, 9, 40, 40] },
             { name: '자재별 상세', head: dtHead, rows: dt, filter: true, widths: [14, 7, 12, 11, 12, 8, 11, 16, 24, 30, 20, 12, 10, 10, 9, 10, 10, 13, 12, 12, 12] },
             { name: '중량 변경 순위', head: rkHead, rows: rk, filter: true, widths: [6, 14, 7, 12, 10, 11, 8, 12, 11, 13, 13, 12, 9, 13, 52, 52, 52] },
-            { name: '자재별 합계', head: agHead, rows: ag, filter: true, widths: [16, 24, 30, 20, 12, 10, 10, 12, 12, 12, 14, 12, 12, 14, 13, 12] },
+            { name: '자재별 합계', head: agHead, rows: ag, filter: true, widths: [16, 24, 30, 20, 12, 10, 10, 12, 12, 12, 14, 14, 14, 16, 13, 12, 14, 14, 16] },
             { name: '오류·경고', head: erHead, rows: er, filter: true, widths: [14, 7, 12, 11, 12, 8, 11, 70, 70] }
         ];
     }
@@ -1330,9 +1349,10 @@
         return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression: 'DEFLATE' });
     }
     function simExportReady() {
+        if (!ROWS.length) { alert('내보낼 데이터가 없습니다. 먼저 조회하세요.'); return false; }
         if (ROWS.some((r) => r.simState && r.simState !== 'wait')) return true;
-        alert('내보낼 시뮬 결과가 없습니다. 먼저 시뮬레이터 계산을 실행하세요.');
-        return false;
+        /* 시뮬 계산 전이어도 현 BOM 은 내보낼 수 있다 */
+        return confirm('시뮬레이터 계산 결과가 없습니다. 현 BOM 수량만 내보낼까요?');
     }
     $id('obSimCsv').addEventListener('click', () => {
         if (!simExportReady()) return;

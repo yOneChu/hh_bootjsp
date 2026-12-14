@@ -1221,6 +1221,7 @@ public class SubaeCommonUtil {
                 String PART_VERSION = "";
                 String BLOCKNO = "";
                 String partQTY = "";
+                String WORK_QTY = "";   // 공사수량(설계자 수정 · 수식 수량의 실제 값) — 있으면 실제 수량 (SimUtil.getRealQty 와 같은 규칙)
                 String BLOCK_OPT = "";
                 String CMT = "";
                 String GLCODE = "";
@@ -1252,6 +1253,7 @@ public class SubaeCommonUtil {
                     PART_VERSION = rs.getString("PART_VERSION") == null ? "" : rs.getString("PART_VERSION");
                     BLOCKNO = rs.getString("BLOCKNO") == null ? "" : rs.getString("BLOCKNO");
                     partQTY = rs.getString("PART_QTY") == null ? "" : rs.getString("PART_QTY");
+                    WORK_QTY = rs.getString("WORK_QTY") == null ? "" : rs.getString("WORK_QTY");
                     BLOCK_OPT = rs.getString("BLOCK_OPT") == null ? "" : rs.getString("BLOCK_OPT");
                     CMT = rs.getString("CMT") == null ? "" : rs.getString("CMT");
                     GLCODE = rs.getString("GLCODE") == null ? "" : rs.getString("GLCODE");
@@ -1342,6 +1344,7 @@ public class SubaeCommonUtil {
                 dMap.put("spec", SPEC);
                 dMap.put("partSize", PART_SIZE);
                 dMap.put("qty", partQTY);
+                dMap.put("workQty", WORK_QTY);   // 추가 필드 (기존 qty 는 그대로 — 다른 화면 영향 없음)
                 dMap.put("blockNo", BLOCKNO);
                 dMap.put("blockopt", BLOCK_OPT);
                 dMap.put("glCode", GLCODE);
