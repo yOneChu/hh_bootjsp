@@ -289,6 +289,9 @@ public class PIDCommonUtil {
 
             //SPEC, CON
             sql.append(" SELECT h.pid, D.NO, NVL(D.REMARKS, '-') AS REMARKS, D.ADDR AS ADDR,  ");
+            // 작성자명 : 조회되는 버전(최신)의 등록자 (VARIANT_H.USERID = FUSER$SF.MD$NUMBER)
+            sql.append(" NVL(( SELECT MAX(F.MD$DESC) FROM FUSER$SF F WHERE F.MD$NUMBER = h.USERID ), '-') AS USERNAME,  ");
+            sql.append(" h.NAME AS PID_DESC,  "); // PID 설명 (VARIANT_H.NAME) : 결과 요약 화면용
             sql.append(" NVL(D.SPEC1, '-') AS SPEC1, NVL(D.CON1, '-') AS CON1,   ");
             sql.append(" NVL(D.SPEC2, '-') AS SPEC2,  NVL(D.CON2, '-') AS CON2,   ");
             sql.append(" NVL(D.SPEC3, '-') AS SPEC3,  NVL(D.CON3, '-') AS CON3,   ");
@@ -472,6 +475,8 @@ public class PIDCommonUtil {
                 HashMap<String, String> tmpObject = new HashMap<>();
 
                 tmpObject.put("PID", rs2.getString("PID"));
+                tmpObject.put("USERNAME", rs2.getString("USERNAME"));
+                tmpObject.put("PID_DESC", rs2.getString("PID_DESC") == null ? "" : rs2.getString("PID_DESC").trim());
                 tmpObject.put("NO",  rs2.getString("NO"));
                 tmpObject.put("REMARKS",  rs2.getString("REMARKS"));
                 tmpObject.put("ADDR",  rs2.getString("ADDR") == null ? "" : rs2.getString("ADDR"));

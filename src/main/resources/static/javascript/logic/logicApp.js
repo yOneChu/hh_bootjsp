@@ -11,11 +11,14 @@
     const $id = (s) => document.getElementById(s);
     const api = window.PIDApi;
 
-    /* ── 컬럼 정의: PID, NO, ADDR, REMARKS + SPEC/CON 1..30 + KEY/VAL 1..20 ──
+    /* ── 컬럼 정의: PID, USERNAME(작성자), NO, ADDR, REMARKS + SPEC/CON 1..30 + KEY/VAL 1..20 ──
        variant_d 테이블 컬럼 수와 반드시 일치시킬 것 (PIDCommonUtil.maxSlot 참조) */
     const SPEC_MAX = 30;
     const KEY_MAX  = 20;
-    const COLUMNS = ['PID', 'NO', 'ADDR', 'REMARKS'];
+    const COLUMNS = ['PID', 'USERNAME', 'NO', 'ADDR', 'REMARKS'];
+    const KEY_COL_CNT = COLUMNS.length;                // 앞쪽 기본 컬럼 수 (빈 컬럼 숨기기 제외 · 강조)
+    const COL_LABEL = { USERNAME: '작성자' };          // 화면 · CSV · Copy 에 쓸 컬럼명 (없으면 컬럼명 그대로)
+    const colLabel = (c) => COL_LABEL[c] || c;
     for (let i = 1; i <= SPEC_MAX; i++) COLUMNS.push('SPEC' + i, 'CON' + i);
     for (let i = 1; i <= KEY_MAX;  i++) COLUMNS.push('KEY' + i, 'VAL' + i);
 
@@ -676,7 +679,7 @@
             return;
         }
         visibleCols = COLUMNS.filter((c, idx) =>
-            idx < 4 || viewData.some(row => !isEmptyVal(row[c]))
+            idx < KEY_COL_CNT || viewData.some(row => !isEmptyVal(row[c]))
         );
     }
 
@@ -686,7 +689,7 @@
         const hd = $id('headerInfo');
         hd.innerHTML = visibleCols.map(c => {
             const mark = (sortCol === c) ? `<span class="sort-mark">${sortDir === 1 ? '▲' : '▼'}</span>` : '';
-            return `<th data-col="${c}">${c}${mark}</th>`;
+            return `<th data-col="${c}"${c === 'USERNAME' ? ' title="최신 버전을 등록한 작성자"' : ''}>${colLabel(c)}${mark}</th>`;
         }).join('');
 
         // body (현재 페이지만)
@@ -699,7 +702,7 @@
         const html = pageRows.map((row, i) => {
             const cells = visibleCols.map((c, ci) => {
                 const v = row[c] ?? '';
-                const cls = ci < 4 ? 'key-col' : (isEmptyVal(v) ? 'dim' : '');
+                const cls = ci < KEY_COL_CNT ? 'key-col' : (isEmptyVal(v) ? 'dim' : '');
                 if (c === 'PID' && v !== '') {
                     return `<td class="${cls}" data-col="${c}"><button type="button" class="pid-copy" data-copy="${escapeHtml(v)}" title="클릭하여 PID 복사" aria-label="PID ${escapeHtml(v)} 복사">${hl(v, c)}${COPY_ICON}</button></td>`;
                 }
@@ -719,8 +722,8 @@
         renderPager(totalPages);
     }
 
-    /* ══════════ 고정 컬럼(PID·NO) 위치 ══════════
-       NO 의 left = PID 컬럼 실제 너비. 값 길이·폰트에 따라 달라지므로 렌더 후 측정한다. */
+    /* ══════════ 고정 컬럼(PID·작성자·NO) 위치 ══════════
+       작성자의 left = PID 컬럼 실제 너비 (NO 의 left 는 searchLogicPIDv4.html 의 확대/축소 스크립트가 측정). 값 길이·폰트에 따라 달라지므로 렌더 후 측정한다. */
     function syncStickyCols() {
         const th = $id('headerInfo').firstElementChild;
         if (th) $id('infoTable').style.setProperty('--pid-w', th.getBoundingClientRect().width + 'px');
@@ -875,7 +878,7 @@
             if (delim === ',' && /[",\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
             return s;
         };
-        const lines = [COLUMNS.join(delim)];
+        const lines = [COLUMNS.map(colLabel).join(delim)];
         for (const row of viewData) {
             lines.push(COLUMNS.map(c => esc(row[c])).join(delim));
         }

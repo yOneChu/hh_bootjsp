@@ -82,7 +82,7 @@ public class CostService {
 
         List<Object> binds = new ArrayList<>();
         StringBuilder sql = new StringBuilder();
-        sql.append(" SELECT h.PID, d.NO, NVL(d.REMARKS, '-') AS REMARKS, d.ADDR AS ADDR ");
+        sql.append(" SELECT h.PID, h.NAME AS PID_DESC, d.NO, NVL(d.REMARKS, '-') AS REMARKS, d.ADDR AS ADDR ");
         for (int i = 1; i <= SPEC_MAX; i++) {
             sql.append(", NVL(d.SPEC").append(i).append(", '-') AS SPEC").append(i)
                .append(", NVL(d.CON").append(i).append(", '-') AS CON").append(i);
@@ -178,6 +178,8 @@ public class CostService {
                     String v = rs.getString(col);
                     row.put(col, v == null ? ("ADDR".equals(col) ? "" : "-") : v);
                 }
+                String desc = rs.getString("PID_DESC"); // PID 설명 (COSTVARIANT_H.NAME) : 결과 요약 화면용
+                row.put("PID_DESC", desc == null ? "" : desc.trim());
                 result.add(row);
             }
         } catch (Exception e) {

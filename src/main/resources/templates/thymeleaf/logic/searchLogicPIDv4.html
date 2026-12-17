@@ -216,25 +216,29 @@
         .pid-tbl tbody tr:nth-child(even) td { background: var(--row-alt); }
         .pid-tbl tbody tr:hover td { background: var(--row-hover); }
 
-        /* 앞 4개 고정 컬럼(PID·NO·ADDR·REMARKS) 강조 + 구분선 */
+        /* 앞 5개 기본 컬럼(PID·작성자·NO·ADDR·REMARKS) 강조 + 구분선 */
         .pid-tbl td.key-col { font-weight: 600; background: var(--key-bg); }
         .pid-tbl tbody tr:nth-child(even) td.key-col { background: var(--key-bg); }
         .pid-tbl tbody tr:hover td.key-col { background: var(--row-hover); }
-        .pid-tbl td.key-col:nth-child(4),
-        .pid-tbl thead th:nth-child(4) { border-right: 1px solid var(--line-strong); }
+        .pid-tbl td.key-col:nth-child(5),
+        .pid-tbl thead th:nth-child(5) { border-right: 1px solid var(--line-strong); }
 
-        /* PID · NO 컬럼 가로 스크롤 시 좌측 고정
-           --pid-w : PID 컬럼 실제 너비 (renderTable 후 logicApp.js 가 측정해서 넣는다) */
+        /* PID · 작성자 · NO 컬럼 가로 스크롤 시 좌측 고정
+           --pid-w : PID 컬럼 실제 너비 (renderTable 후 logicApp.js 가 측정해서 넣는다)
+           작성자 · NO 의 left 는 아래 "결과 표 확대/축소" 쪽에서 지정 */
         .pid-tbl thead th:first-child { position: sticky; left: 0; z-index: 6; }
         .pid-tbl tbody td:first-child {
             position: sticky; left: 0; z-index: 2;
             color: var(--primary);
         }
-        .pid-tbl thead th:nth-child(2) { position: sticky; left: var(--pid-w, 0px); z-index: 6; }
-        .pid-tbl tbody td:nth-child(2) { position: sticky; left: var(--pid-w, 0px); z-index: 2; }
-        /* 고정 영역 끝(NO 오른쪽)에 구분선 */
         .pid-tbl thead th:nth-child(2),
-        .pid-tbl tbody td:nth-child(2) { box-shadow: inset -1px 0 0 var(--line-strong); }
+        .pid-tbl thead th:nth-child(3) { position: sticky; z-index: 6; }
+        .pid-tbl tbody td:nth-child(2),
+        .pid-tbl tbody td:nth-child(3) { position: sticky; z-index: 2; }
+        .pid-tbl tbody td:nth-child(2) { font-weight: 500; color: var(--text-2); }  /* 작성자는 PID 보다 약하게 */
+        /* 고정 영역 끝(NO 오른쪽)에 구분선 */
+        .pid-tbl thead th:nth-child(3),
+        .pid-tbl tbody td:nth-child(3) { box-shadow: inset -1px 0 0 var(--line-strong); }
 
         /* ── 단독 / AND 설명 (logicApp.js syncJoinHint 가 채움) ── */
         #joinHint { display: flex; flex-direction: column; align-items: center; gap: 3px; line-height: 1.55; }
@@ -262,10 +266,13 @@
 
         /* ── 결과 표 확대/축소 ──
            CSS zoom 은 레이아웃까지 함께 바뀌어 가로/세로 스크롤 · 고정 헤더 · 고정 컬럼이 그대로 동작한다.
-           NO 컬럼 left 는 zoom 된 표 안의 값이므로 "확대 전 PID 너비"(--pid-wz)를 쓴다 (아래 스크립트가 측정). */
+           고정 컬럼 left 는 zoom 된 표 안의 값이므로 "확대 전 너비"를 쓴다 (아래 스크립트가 측정).
+           --pid-wz : PID 너비 (작성자 left) / --no-left : PID + 작성자 너비 (NO left) */
         #infoTable { zoom: var(--tbl-zoom, .9); }
         .pid-tbl thead th:nth-child(2),
         .pid-tbl tbody td:nth-child(2) { left: var(--pid-wz, var(--pid-w, 0px)); }
+        .pid-tbl thead th:nth-child(3),
+        .pid-tbl tbody td:nth-child(3) { left: var(--no-left, 0px); }
         .tz-group {
             display: inline-flex; align-items: stretch; height: 34px; border-radius: 9px; overflow: hidden;
             border: 1px solid var(--line); background: var(--surface);
@@ -648,7 +655,7 @@
         /* ══════════ 행 클릭 표시 (연분홍) ══════════
            좌우로 긴 표에서 지금 보던 행을 놓치지 않도록 클릭한 행을 표시한다.
            · 결과 내 검색 하이라이트(#F9A8D4)보다 훨씬 옅게 해 mark 와 구분되게 함
-           · 고정 컬럼(PID·NO)·짝수행·hover 배경보다 우선하도록 같은 특이도로 뒤에 선언 */
+           · 고정 컬럼(PID·작성자·NO)·짝수행·hover 배경보다 우선하도록 같은 특이도로 뒤에 선언 */
         :root { --row-sel: #FFE4EE; --row-sel-hover: #FFD3E2; --row-sel-bar: #EC4899; }
         .dark { --row-sel: #3B1E2C; --row-sel-hover: #4A2537; --row-sel-bar: #F472B6; }
 
@@ -1464,15 +1471,21 @@
         if (!table || !wrap || !btnOut) return;
         var zoom = 1;
 
-        /* NO 컬럼의 sticky left = PID 컬럼의 "확대 전" 너비.
+        /* 작성자 컬럼의 sticky left = PID 컬럼의 "확대 전" 너비, NO 컬럼의 left = PID + 작성자 너비.
            getBoundingClientRect 는 확대된 값을 주므로 배율로 나눈다
            (예전 브라우저처럼 확대 전 값을 주는 경우는 offsetWidth 와 비교해 그대로 쓴다) */
+        function rawWidth(th) {
+            var w = th.getBoundingClientRect().width;
+            if (zoom !== 1 && Math.abs(w - th.offsetWidth * zoom) < 2) w = w / zoom;
+            return w;
+        }
         function syncPidWidth() {
             var th = document.getElementById('headerInfo').firstElementChild;
             if (!th) return;
-            var w = th.getBoundingClientRect().width;
-            if (zoom !== 1 && Math.abs(w - th.offsetWidth * zoom) < 2) w = w / zoom;
-            table.style.setProperty('--pid-wz', w + 'px');
+            var pidW = rawWidth(th);
+            var userW = th.nextElementSibling ? rawWidth(th.nextElementSibling) : 0;
+            table.style.setProperty('--pid-wz', pidW + 'px');
+            table.style.setProperty('--no-left', (pidW + userW) + 'px');
         }
 
         function setZoom(z, save) {
