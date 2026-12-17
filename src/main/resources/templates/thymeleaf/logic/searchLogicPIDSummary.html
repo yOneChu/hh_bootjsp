@@ -339,7 +339,7 @@
         }
         .sx-back.show { opacity: 1; pointer-events: auto; }
         .sx-drawer {
-            position: fixed; top: 0; right: 0; bottom: 0; z-index: 61; width: min(980px, 100vw);
+            position: fixed; top: 0; right: 0; bottom: 0; z-index: 61; width: min(1360px, 96vw);
             display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line);
             box-shadow: -12px 0 40px rgba(0,0,0,.18);
             transform: translateX(100%); transition: transform .26s cubic-bezier(.2,.8,.2,1);
@@ -349,10 +349,59 @@
         .sx-drawer-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); }
         .sx-drawer-body { flex: 1; overflow: auto; }
         .sx-drawer-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--surface-2); }
-        .sx-dtbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-        .sx-dtbl thead th { position: sticky; top: 0; background: var(--surface-2); text-align: left; padding: 9px 12px; font-size: 11.5px; font-weight: 700; color: var(--text-2); border-bottom: 1px solid var(--line-strong); white-space: nowrap; z-index: 1; }
-        .sx-dtbl td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+        .sx-drawer-body:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+        .sx-drawer-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+        @media (max-width: 640px) { .sx-drawer { width: 100vw; } }
+
+        /* 행별 보기 — 한 행의 SPEC/CON · KEY/VAL · REMARKS 전체 */
+        .sx-lines { padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+        .sx-pidbar {
+            position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px;
+            margin: 0 -20px; padding: 9px 20px; background: var(--surface-2);
+            border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 700;
+        }
+        .sx-pidbar:first-child { margin-top: -14px; border-top: none; }
+        .sx-pidbar .n { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .sx-line { border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: var(--surface); }
+        .sx-line-head {
+            display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 7px 8px 7px 14px;
+            background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums;
+        }
+        .sx-line-head .no { font-size: 15px; font-weight: 800; }
+        .sx-line-head .k, .sx-sec .k { font-size: 12px; font-weight: 600; color: var(--muted); margin-right: 5px; }
+        .sx-line-head .sx-btn { margin-left: auto; height: 30px; padding: 0 10px; font-size: 12.5px; }
+        .sx-sec { display: flex; gap: 14px; padding: 10px 14px; }
+        .sx-sec + .sx-sec { border-top: 1px solid var(--line); }
+        .sx-sec > .k { width: 76px; flex-shrink: 0; margin: 0; padding-top: 6px; line-height: 1.4; }
+        .sx-sec > .k b { display: block; color: var(--text-2); font-weight: 700; }
+        .sx-slots { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 6px; }
+        .sx-slot {
+            display: flex; gap: 8px; min-width: 0; padding: 6px 9px; border-radius: 8px;
+            background: var(--surface-2); border: 1px solid var(--line); font-size: 13px; line-height: 1.45;
+        }
+        .sx-slot > i { font-style: normal; font-size: 11.5px; line-height: 1.65; color: var(--muted); min-width: 15px; text-align: right; font-variant-numeric: tabular-nums; }
+        .sx-slot > div { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+        .sx-slot .a { display: block; font-size: 12.5px; color: var(--text-2); }
+        .sx-slot .b { display: block; font-weight: 700; color: var(--text); }
+        .sx-slot.is-hit { background: var(--c1-soft); border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+        .sx-rem { flex: 1; min-width: 0; padding-top: 5px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .sx-none { color: var(--muted); font-weight: 500; }
+        @media (max-width: 640px) { .sx-sec { flex-direction: column; gap: 6px; } .sx-sec > .k { width: auto; padding: 0; } .sx-sec > .k b { display: inline; margin-right: 6px; } .sx-slots { width: 100%; } }
+
+        /* 표로 보기 — 검색 화면과 같은 컬럼 순서 (빈 컬럼은 숨김) */
+        .sx-dtbl { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .sx-dtbl th, .sx-dtbl td { border-right: 1px solid var(--line); }
+        .sx-dtbl thead th { position: sticky; top: 0; background: var(--surface-2); text-align: left; padding: 9px 12px; font-size: 12px; font-weight: 700; color: var(--text-2); border-bottom: 1px solid var(--line-strong); white-space: nowrap; z-index: 2; }
+        .sx-dtbl thead th.is-hit { color: var(--primary); box-shadow: inset 0 -2px 0 var(--primary); }
+        .sx-dtbl td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; max-width: 320px; min-width: 64px; white-space: pre-wrap; overflow-wrap: break-word; background: var(--surface); }
+        .sx-dtbl td.rem { min-width: 200px; }
+        .sx-dtbl td.is-hit { background: var(--c1-soft); font-weight: 700; }
+        .sx-dtbl tbody tr:hover td { background: var(--row-hover); }
+        .sx-dtbl .key { position: sticky; left: 0; z-index: 1; font-weight: 700; white-space: nowrap; border-right: 1px solid var(--line-strong); }
+        .sx-dtbl thead th.key { z-index: 3; }
         .sx-dtbl tr.grp td { border-top: 2px solid var(--line-strong); }
+        .sx-more { display: flex; justify-content: center; padding: 4px 20px 20px; position: sticky; left: 0; }
+        mark.sx-find { background: #A7F3D0; color: #111827; border-radius: 3px; padding: 0 1px; }
         mark.sx-hl { background: #FDE047; color: #111827; border-radius: 3px; padding: 0 1px; }
 
         /* ── 상태 ── */
@@ -498,7 +547,7 @@
                         <span class="n" id="tabTableN">0</span>
                     </button>
                 </div>
-                <span class="text-[12px] text-apple-gray1 hidden lg:inline pr-2">노드 · 셀 · 행을 클릭하면 해당 행 상세가 열립니다</span>
+                <span class="text-[12px] text-apple-gray1 hidden lg:inline pr-2">노드 · 셀 · 행을 클릭하면 해당 행의 전체 내용(SPEC/CON · KEY/VAL · REMARKS)이 열립니다</span>
             </div>
 
             <!-- ── 1) 사용 맵 ── -->
@@ -540,7 +589,7 @@
                     </div>
                 </div>
                 <div class="px-4 sm:px-5 py-2.5 text-[12px] text-apple-gray1 flex flex-wrap gap-x-5 gap-y-1 border-t border-[color:var(--line)] bg-[color:var(--surface-2)]">
-                    <span>노드 클릭 → 행 상세</span>
+                    <span>노드 클릭 → 행 전체 내용</span>
                     <span>⊕ / ⊖ 클릭 → 펼치기 · 접기 (<kbd>→</kbd> <kbd>←</kbd>)</span>
                     <span>드래그 → 이동 · 휠 → 확대/축소</span>
                     <span>선 굵기 = 행 수</span>
@@ -618,13 +667,24 @@
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
     </div>
-    <div class="sx-drawer-body" id="drBody"></div>
+    <div class="sx-drawer-tools">
+        <div class="sx-seg" id="drModeSeg" role="group" aria-label="행 내용 보기 방식">
+            <button type="button" data-val="line" class="on" aria-pressed="true">행별 보기</button>
+            <button type="button" data-val="table" aria-pressed="false">표로 보기</button>
+        </div>
+        <div class="relative">
+            <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-apple-gray1 pointer-events-none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input type="search" id="drFind" class="sx-input w-[250px]" placeholder="이 안에서 찾기 (전체 컬럼)" aria-label="열린 행들의 모든 컬럼에서 찾기" autocomplete="off">
+        </div>
+        <span class="text-[12.5px] text-apple-gray1 tabular-nums" id="drStat" aria-live="polite"></span>
+    </div>
+    <div class="sx-drawer-body" id="drBody" tabindex="0" role="region" aria-label="행 전체 내용"></div>
     <div class="sx-drawer-foot">
         <span class="text-[12.5px] text-apple-gray1 tabular-nums" id="drFoot"></span>
         <div class="flex items-center gap-2">
             <button type="button" class="sx-btn" id="drCopy">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-                행 복사
+                전체 행 복사
             </button>
             <button type="button" class="sx-btn" id="drClose2">닫기</button>
         </div>
@@ -1114,7 +1174,7 @@
         const kind = n.kind === 'pid' ? 'PID' : '값';
         const state = n.children.length ? (n.collapsed ? `, 접힘, 하위 ${n.children.length}개` : ', 펼침') : '';
         const desc = n.kind === 'pid' && descOf(n.pidKey) ? `, 설명 ${descOf(n.pidKey)}` : '';
-        return `${kind} ${n.label}${desc}, ${n.sub}${state}. Enter 로 행 상세 보기`;
+        return `${kind} ${n.label}${desc}, ${n.sub}${state}. Enter 로 행 전체 내용 보기`;
     }
 
     function renderMap(anchorId) {
@@ -1677,72 +1737,193 @@
     });
 
     /* ══════════ 상세 드로어 ══════════ */
-    const dr = { lines: [], lastFocus: null };
-    const DR_MAX = 1500;
+    /* 검색 응답에 이미 들어 있는 행 전체(SPEC/CON 1~30, KEY/VAL 1~20, REMARKS)를 그대로 보여준다 — 추가 조회 없음 */
+    const dr = {
+        rows: [], list: [], multi: false, limit: 0, lastFocus: null,
+        mode: localStorage.getItem('pidSummaryDrawerMode') === 'table' ? 'table' : 'line',
+    };
+    const DR_CHUNK = 100;            // 한 번에 그리는 행 수 (스크롤하면 이어서 그림)
+    const SLOT_COLS = MATCH_COLS.filter(c => c !== 'REMARKS');
+    const cellText = (row, col) => isEmpty(row[col]) ? '' : String(row[col]).trim();
+    const hitCols = (row) => new Set(row.__hits.filter(h => h.col).map(h => h.col));
+    const NONE = '<span class="sx-none">—</span>';
+
+    /* 검색 조건에 걸린 글자(노랑) + 드로어 안에서 찾은 글자(초록)를 함께 표시 */
+    function markCell(row, col, text) {
+        const s = text === undefined ? cellText(row, col) : text;
+        if (!s) return '';
+        const low = s.toLowerCase();
+        if (low.length !== s.length) return esc(s);
+        const paint = new Uint8Array(s.length);
+        const fill = (term, c) => {
+            if (!term) return;
+            for (let i = low.indexOf(term); i !== -1; i = low.indexOf(term, i + term.length)) paint.fill(c, i, i + term.length);
+        };
+        fill($('drFind').value.trim().toLowerCase(), 2);
+        row.__hits.forEach(h => {
+            if (h.col !== col) return;
+            const rule = RULE_BY_COND[h.cond];
+            if (rule.isEq) paint.fill(1); else rule.terms.forEach(t => fill(t, 1));
+        });
+        let out = '';
+        for (let i = 0, j; i < s.length; i = j) {
+            for (j = i + 1; j < s.length && paint[j] === paint[i]; j++);
+            const part = esc(s.slice(i, j));
+            out += paint[i] ? `<mark class="${paint[i] === 1 ? 'sx-hl' : 'sx-find'}">${part}</mark>` : part;
+        }
+        return out;
+    }
+
+    function slotsHtml(row, fa, fb, max, hits) {
+        let h = '';
+        for (let i = 1; i <= max; i++) {
+            const a = fa + i, b = fb + i;
+            if (!cellText(row, a) && !cellText(row, b)) continue;
+            h += `<div class="sx-slot${hits.has(a) || hits.has(b) ? ' is-hit' : ''}" title="${a} / ${b}"><i>${i}</i><div><span class="a">${markCell(row, a) || NONE}</span><span class="b">${markCell(row, b) || NONE}</span></div></div>`;
+        }
+        return h ? `<div class="sx-slots">${h}</div>` : `<div class="sx-rem sx-none">내용 없음</div>`;
+    }
+
+    function lineHtml(row, idx) {
+        const hits = hitCols(row);
+        const info = (k, col) => cellText(row, col) ? `<span><span class="k">${k}</span>${markCell(row, col)}</span>` : '';
+        const pos = Array.from(hits);
+        const chips = pos.slice(0, 6).map(c => `<span class="sx-chip"><span class="sx-dot" style="background:var(${FIELD_VAR[fieldOf(c)]})"></span>${c}</span>`).join('')
+            + (pos.length > 6 ? `<span class="sx-chip" title="${pos.join(', ')}">+${pos.length - 6}</span>` : '');
+        return `<article class="sx-line" aria-label="${esc(row.PID)} NO ${esc(row.NO ?? '')}">
+            <div class="sx-line-head">
+                <span class="no"><span class="k">NO</span>${markCell(row, 'NO') || NONE}</span>
+                ${info('ADDR', 'ADDR')}${info('작성자', 'USERNAME')}
+                ${chips ? `<span class="sx-chips" style="align-items:center"><span class="k">매칭</span>${chips}</span>` : ''}
+                <button type="button" class="sx-btn" data-copy="${idx}" aria-label="NO ${esc(row.NO ?? '')} 행 복사">행 복사</button>
+            </div>
+            <div class="sx-sec"><div class="k"><b>사양·조건</b>SPEC / CON</div>${slotsHtml(row, 'SPEC', 'CON', SPEC_MAX, hits)}</div>
+            <div class="sx-sec"><div class="k"><b>키·값</b>KEY / VAL</div>${slotsHtml(row, 'KEY', 'VAL', KEY_MAX, hits)}</div>
+            ${cellText(row, 'REMARKS') ? `<div class="sx-sec"><div class="k"><b>비고</b>REMARKS</div><div class="sx-rem">${markCell(row, 'REMARKS')}</div></div>` : ''}
+        </article>`;
+    }
+
+    const usedCols = (rows) => SLOT_COLS.filter(c => rows.some(r => cellText(r, c)));
+
+    function tableRowHtml(row, cols, grp) {
+        const hits = hitCols(row);
+        return `<tr${grp ? ' class="grp"' : ''}><td class="key">${markCell(row, 'NO') || NONE}${dr.multi ? `<div class="sx-desc" title="${esc(descOf(pidKey(row)))}">${markCell(row, 'PID')}</div>` : ''}</td>`
+            + cols.map(c => `<td class="${c === 'REMARKS' ? 'rem' : ''}${hits.has(c) ? ' is-hit' : ''}">${markCell(row, c)}</td>`).join('') + '</tr>';
+    }
+    const pidKey = (row) => row.__hits[0].pid;   // buildModel 이 모든 행에 hit 를 최소 1개 넣는다
+
+    function renderLines(keepScroll) {
+        const all = dr.list, shown = all.slice(0, dr.limit);
+        const top = $('drBody').scrollTop, left = $('drBody').scrollLeft;
+        let h = '';
+        if (!all.length) {
+            h = `<div class="sx-state"><p class="text-[14px] font-semibold">찾는 내용이 있는 행이 없습니다.</p><button type="button" class="sx-btn" data-clear>찾기 지우기</button></div>`;
+        } else if (dr.mode === 'table') {
+            const cols = ['ADDR', 'USERNAME', 'REMARKS'].filter(c => all.some(r => cellText(r, c))).concat(usedCols(all));
+            const hitAll = new Set(all.flatMap(r => Array.from(hitCols(r))));
+            h = `<table class="sx-dtbl"><thead><tr><th class="key" scope="col">NO${dr.multi ? ' · PID' : ''}</th>`
+                + cols.map(c => `<th scope="col"${hitAll.has(c) ? ' class="is-hit" title="검색 조건에 걸린 컬럼"' : ''}>${c === 'USERNAME' ? '작성자' : c}</th>`).join('') + '</tr></thead><tbody>'
+                + shown.map((r, i) => tableRowHtml(r, cols, i > 0 && pidKey(r) !== pidKey(shown[i - 1]))).join('') + '</tbody></table>';
+        } else {
+            const cnt = new Map();
+            if (dr.multi) all.forEach(r => cnt.set(pidKey(r), (cnt.get(pidKey(r)) || 0) + 1));
+            h = '<div class="sx-lines">' + shown.map((r, i) => {
+                const pid = pidKey(r);
+                const bar = dr.multi && (i === 0 || pid !== pidKey(shown[i - 1]))
+                    ? `<div class="sx-pidbar"><span><span class="sx-dot" style="background:var(--pid);margin-right:7px"></span>${markCell(r, 'PID') || esc(pid)}</span><span class="sx-desc">${esc(descOf(pid))}</span><span class="n">${fmt(cnt.get(pid))}행</span></div>` : '';
+                return bar + lineHtml(r, i);
+            }).join('') + '</div>';
+        }
+        if (shown.length < all.length) h += `<div class="sx-more"><button type="button" class="sx-btn" data-more>${fmt(all.length - shown.length)}행 더 있음 · 이어서 보기</button></div>`;
+        $('drBody').innerHTML = h;
+        $('drBody').scrollTop = keepScroll ? top : 0;
+        $('drBody').scrollLeft = keepScroll ? left : 0;
+        $('drFoot').textContent = shown.length < all.length ? `${fmt(all.length)}행 중 ${fmt(shown.length)}행 표시 · 복사는 전체 포함` : `${fmt(all.length)}행 표시`;
+    }
+    function moreLines() {
+        if (dr.limit >= dr.list.length) return;
+        dr.limit += DR_CHUNK;
+        renderLines(true);
+    }
+    function applyDrFind() {
+        const q = $('drFind').value.trim().toLowerCase();
+        const cols = ['PID', 'NO', 'ADDR', 'USERNAME'].concat(MATCH_COLS);
+        dr.list = q ? dr.rows.filter(r => cols.some(c => cellText(r, c).toLowerCase().includes(q))) : dr.rows;
+        dr.limit = DR_CHUNK;
+        $('drStat').textContent = q ? `${fmt(dr.list.length)} / ${fmt(dr.rows.length)}행` : '';
+        renderLines();
+    }
 
     function openDrawer(opt) {
         const v = opt.valKey ? M.values.get(opt.valKey) : null;
         const p = opt.pid ? M.pids.get(opt.pid) : null;
         if (!v && !p) return;
-        let hits;
-        if (v && p) hits = v.hits.filter(h => h.pid === p.pid);
-        else if (v) hits = v.hits.slice();
-        else hits = p.rows.flatMap(r => r.__hits);
-        hits.sort((a, b) => cmpName(a.pid, b.pid) || cmpName(a.row.NO ?? '', b.row.NO ?? '') || cmpName(a.col, b.col));
-        dr.lines = hits;
+        const rows = Array.from(v && p ? (v.pids.get(p.pid) || []) : v ? v.rows : p.rows);
+        rows.sort((a, b) => cmpName(pidKey(a), pidKey(b)) || cmpName(a.NO ?? '', b.NO ?? ''));
+        dr.rows = rows;
+        const pidCnt = new Set(rows.map(pidKey)).size;
+        dr.multi = pidCnt > 1;
 
-        const rowSet = new Set(hits.map(h => h.row));
-        const pidSet = new Set(hits.map(h => h.pid));
         const posMap = new Map();
-        hits.forEach(h => { if (h.col) posMap.set(h.col, (posMap.get(h.col) || 0) + 1); });
+        rows.forEach(r => r.__hits.forEach(h => {
+            if (h.col && (!v || h.key === v.key)) posMap.set(h.col, (posMap.get(h.col) || 0) + 1);
+        }));
 
         // 제목 · 메타
-        const vLabel = v ? (v.cond === 'none' ? NONE_LABEL : v.label) : '';
-        $('drTitle').textContent = v && p ? `${vLabel}  ×  ${p.pid}` : v ? vLabel : p.pid;
-        $('drDesc').hidden = !(p && p.desc);
-        $('drDesc').textContent = p ? p.desc : '';
+        const vLabel = v ? v.label : '';
+        const only = p || (pidCnt === 1 ? M.pids.get(pidKey(rows[0])) : null);   // PID 가 하나뿐이면 그룹 머리글 대신 여기에 표시
+        $('drTitle').textContent = v && p ? `${p.pid}  ×  ${vLabel}` : v ? vLabel : p.pid;
+        $('drDesc').hidden = !(only && only.desc);
+        $('drDesc').textContent = only ? only.desc : '';
         const meta = [];
         if (v) meta.push(v.cond === 'none' ? `<span class="sx-chip">${NONE_LABEL}</span>` : `<span class="sx-chip ${valCls(v.cond)}">${condName(v.cond)} 값</span>`);
-        if (p) meta.push(`<span class="sx-chip pid">PID ${esc(p.pid)}</span>`);
-        meta.push(`<span class="sx-chip">${fmt(rowSet.size)}행</span>`);
-        if (!p) meta.push(`<span class="sx-chip">PID ${fmt(pidSet.size)}개</span>`);
-        if (!v && p) meta.push(`<span class="sx-chip">값 ${fmt(p.values.size)}종</span>`);
+        if (only) meta.push(`<span class="sx-chip pid">PID ${esc(only.pid)}</span>`);
+        meta.push(`<span class="sx-chip">${fmt(rows.length)}행</span>`);
+        if (!only) meta.push(`<span class="sx-chip">PID ${fmt(pidCnt)}개</span>`);
+        if (!v) meta.push(`<span class="sx-chip">값 ${fmt(p.values.size)}종</span>`);
         meta.push(posChips(posMap, 6));
         $('drMeta').innerHTML = meta.join('');
 
-        // 표
-        let h = `<table class="sx-dtbl"><thead><tr>
-            <th>PID</th><th>NO</th><th>ADDR</th><th>매칭 위치</th><th style="min-width:200px">매칭 값</th><th style="min-width:140px">짝 항목</th><th>REMARKS</th>
-        </tr></thead><tbody>`;
-        let prevRow = null, prevPid = null;
-        hits.slice(0, DR_MAX).forEach(x => {
-            const r = x.row, sameRow = r === prevRow;
-            const grp = prevPid !== null && x.pid !== prevPid ? ' class="grp"' : '';
-            const rule = RULE_BY_COND[x.cond];
-            const remarks = String(r.REMARKS ?? '');
-            h += `<tr${grp}>
-                <td class="font-semibold whitespace-nowrap">${sameRow ? '' : esc(x.pid)}${x.pid !== prevPid && descOf(x.pid) && !p ? `<div class="sx-desc" style="width:max-content;max-width:200px">${esc(descOf(x.pid))}</div>` : ''}</td>
-                <td class="whitespace-nowrap">${sameRow ? '' : esc(r.NO ?? '')}</td>
-                <td class="whitespace-nowrap">${sameRow ? '' : esc(r.ADDR ?? '')}</td>
-                <td class="whitespace-nowrap">${x.col ? `<span class="sx-chip"><span class="sx-dot" style="background:var(${FIELD_VAR[fieldOf(x.col)]})"></span>${x.col}</span>` : '<span class="text-apple-gray1">—</span>'}</td>
-                <td class="font-semibold">${x.col ? hlText(x.value, rule) : '<span class="text-apple-gray1">—</span>'}</td>
-                <td>${x.pairCol ? `<span class="text-apple-gray1">${x.pairCol}</span> ${esc(x.pairVal) || '<span class="text-apple-gray1">—</span>'}` : ''}</td>
-                <td class="text-[color:var(--text-2)]">${sameRow ? '' : (x.col === 'REMARKS' ? '<span class="text-apple-gray1">(매칭 값과 동일)</span>' : esc(trunc(remarks, 120)))}</td>
-            </tr>`;
-            prevRow = r; prevPid = x.pid;
-        });
-        h += '</tbody></table>';
-        $('drBody').innerHTML = h;
-        $('drBody').scrollTop = 0;
-        $('drFoot').textContent = hits.length > DR_MAX
-            ? `매칭 ${fmt(hits.length)}건 중 ${fmt(DR_MAX)}건 표시 · 행 복사는 전체 포함`
-            : `매칭 ${fmt(hits.length)}건 · ${fmt(rowSet.size)}행`;
+        $('drFind').value = '';
+        syncSeg('drModeSeg', dr.mode);
+        applyDrFind();
 
         dr.lastFocus = document.activeElement;
         $('drBack').classList.add('show');
         $('drawer').classList.add('show');
         $('drawer').setAttribute('aria-hidden', 'false');
-        setTimeout(() => $('drClose').focus(), 30);
+        setTimeout(() => $('drBody').focus({ preventScroll: true }), 30);   // 바로 ↑↓ · PageDown 으로 읽을 수 있게
+    }
+    $('drModeSeg').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-val]');
+        if (!b || b.dataset.val === dr.mode) return;
+        dr.mode = b.dataset.val;
+        localStorage.setItem('pidSummaryDrawerMode', dr.mode);
+        syncSeg('drModeSeg', dr.mode);
+        renderLines();
+    });
+    let drFindTimer = null;
+    $('drFind').addEventListener('input', () => { clearTimeout(drFindTimer); drFindTimer = setTimeout(applyDrFind, 160); });
+    $('drBody').addEventListener('scroll', () => {
+        const b = $('drBody');
+        if (b.scrollTop + b.clientHeight > b.scrollHeight - 300) moreLines();
+    }, { passive: true });
+    $('drBody').addEventListener('click', async (e) => {
+        const c = e.target.closest('[data-copy]');
+        if (c) {
+            const row = dr.list[+c.dataset.copy];
+            await copyText(rowsToTsv([row]));
+            toast(`NO ${row.NO ?? ''} 행을 복사했습니다. 엑셀에 붙여넣을 수 있습니다.`);
+        } else if (e.target.closest('[data-more]')) { moreLines(); $('drBody').focus({ preventScroll: true }); }
+        else if (e.target.closest('[data-clear]')) { $('drFind').value = ''; applyDrFind(); $('drFind').focus(); }
+    });
+    /* 행 전체를 엑셀 붙여넣기용으로 — 모든 행에서 비어 있는 SPEC/CON/KEY/VAL 컬럼은 뺀다 */
+    function rowsToTsv(rows) {
+        const cols = ['NO', 'ADDR', 'USERNAME', 'REMARKS'].filter(c => c !== 'USERNAME' || rows.some(r => cellText(r, c))).concat(usedCols(rows));
+        const clean = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+        const head = ['PID', 'PID 설명', '매칭 위치'].concat(cols.map(c => c === 'USERNAME' ? '작성자' : c));
+        const body = rows.map(r => [pidKey(r), descOf(pidKey(r)), Array.from(hitCols(r)).join(', ')].concat(cols.map(c => cellText(r, c))));
+        return [head].concat(body).map(l => l.map(clean).join('\t')).join('\n');
     }
     function closeDrawer() {
         if (!$('drawer').classList.contains('show')) return;
@@ -1755,10 +1936,14 @@
     $('drClose2').addEventListener('click', closeDrawer);
     $('drBack').addEventListener('click', closeDrawer);
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeDrawer();
+        if (e.key === 'Escape') {
+            // 찾기 입력 중이면 먼저 찾기만 지운다
+            if (e.target === $('drFind') && $('drFind').value) { e.preventDefault(); $('drFind').value = ''; applyDrFind(); return; }
+            closeDrawer();
+        }
         // 드로어 안에서 Tab 순환
         if (e.key === 'Tab' && $('drawer').classList.contains('show')) {
-            const f = Array.from($('drawer').querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])'));
+            const f = Array.from($('drawer').querySelectorAll('button, input, [href], [tabindex]:not([tabindex="-1"])'));
             if (!f.length) return;
             const first = f[0], last = f[f.length - 1];
             if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -1766,11 +1951,9 @@
         }
     });
     $('drCopy').addEventListener('click', async () => {
-        const head = ['PID', 'PID 설명', 'NO', 'ADDR', '매칭 위치', '매칭 값', '짝 항목', '짝 값', 'REMARKS'];
-        const clean = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
-        const lines = dr.lines.map(x => [x.pid, descOf(x.pid), x.row.NO, x.row.ADDR, x.col, x.value, x.pairCol, x.pairVal, x.row.REMARKS].map(clean).join('\t'));
-        await copyText([head.join('\t')].concat(lines).join('\n'));
-        toast(`${fmt(lines.length)}건을 복사했습니다.`);
+        if (!dr.list.length) { toast('복사할 행이 없습니다.'); return; }
+        await copyText(rowsToTsv(dr.list));
+        toast(`${fmt(dr.list.length)}행을 복사했습니다. 엑셀에 붙여넣을 수 있습니다.`);
     });
 
     /* ══════════ 탭 ══════════ */
