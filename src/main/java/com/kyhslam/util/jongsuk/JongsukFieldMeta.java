@@ -4,8 +4,10 @@ import com.kyhslam.util.pidSimulatorUp.SimDb;
 import com.kyhslam.util.pidSimulatorUp.SimUtil;
 
 import java.sql.SQLException;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -40,6 +42,8 @@ public class JongsukFieldMeta {
 	private final Map<String, Map<String, Field>> classFieldCache = new HashMap<String, Map<String, Field>>();
 	/** DOSCOD ouid → description 목록 */
 	private final Map<String, Set<String>> codeDescCache = new HashMap<String, Set<String>>();
+	/** DOSCOD ouid → (description → {NAME, DES, CODITM}) */
+	private final Map<String, Map<String, String[]>> codeItemCache = new HashMap<String, Map<String, String[]>>();
 	/** 코드아이템 ouid(16진수) → description */
 	private final Map<String, String> codeItemDescCache = new HashMap<String, String>();
 
@@ -85,6 +89,35 @@ public class JongsukFieldMeta {
 			codeDescCache.put(codeOuid, descs);
 		}
 		return descs.contains(desc);
+	}
+
+	/**
+	 * 코드(DOSCOD)의 코드아이템 목록 : description → {NAME, DES, CODITM} (CODITM 순)
+	 */
+	public Map<String, String[]> getCodeItems(String codeOuid) throws SQLException {
+		if (SimUtil.isNullString(codeOuid))
+			return Collections.emptyMap();
+		Map<String, String[]> items = codeItemCache.get(codeOuid);
+		if (items == null) {
+			items = new LinkedHashMap<String, String[]>();
+			for (Map<String, String> r : db.queryForList(
+					" SELECT NAME, DES, CODITM FROM DOSCODITM WHERE DOSCOD = ? ORDER BY CODITM, DES ", Long.parseLong(codeOuid))) {
+				if (r.get("DES") != null && !items.containsKey(r.get("DES")))
+					items.put(r.get("DES"), new String[] { r.get("NAME"), r.get("DES"), r.get("CODITM") });
+			}
+			codeItemCache.put(codeOuid, items);
+		}
+		return items;
+	}
+
+	/**
+	 * 코드 필드 표시값 (블럭 BOM 엔진의 "name@필드" 값 : NAME [CODITM]). 코드아이템이 없으면 null
+	 */
+	public String getCodeItemDisplay(String codeOuid, String desc) throws SQLException {
+		String[] item = getCodeItems(codeOuid).get(desc);
+		if (item == null)
+			return null;
+		return SimUtil.NVL(item[0], "") + " [" + SimUtil.NVL(item[2], "") + "]";
 	}
 
 	/** dos.getCodeItem(ouid).get("description") 대체. 없으면 원래 값을 돌려준다 (ConstructionMaster.setDataMap 과 동일) */

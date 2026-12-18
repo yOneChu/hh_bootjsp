@@ -328,6 +328,22 @@ public class BlockSimulateService {
         return pidRepository;
     }
 
+    /**
+     * 호기 1건을 주어진 DB / 영업사양 로더로 시뮬레이션한다 (종속사양 시뮬레이션 화면용).
+     * PID 는 최신 버전(공유 캐시), variant_errorlog 는 저장하지 않는다.
+     * @param db         호출한 쪽이 열고 닫는다
+     * @param specLoader 공사정보/층 정보를 돌려줄 로더 (메모리에서 바꾼 사양을 넣을 수 있다)
+     */
+    public List<SimulateBomVO> simulateWithSpecLoader(BlockDb db, BlockSpecLoader specLoader, String productNo, List<String> blockList) throws Exception {
+        List<String> blocks = blockList.stream().filter(b -> !"".equals(BlockUtil.NVL(b, ""))).distinct().collect(Collectors.toList());
+        if (blocks.isEmpty())
+            throw new HdelBusinessException("no blockList");
+        BlockContext ctx = new BlockContext(db, getPidRepository(), specLoader, false);
+        List<SimulateBomVO> result = simulateBlock(ctx, productNo, blocks);
+        result.sort(Comparator.comparing(SimulateBomVO::getBlockNo4Order));
+        return result;
+    }
+
     /** EBOMServiceImpl.simulateBlock : 호기 1건 */
     private List<SimulateBomVO> simulateBlock(BlockContext ctx, String productNo, List<String> blockList) throws Exception {
         BlockSpecLoader loader = ctx.getSpecLoader();

@@ -155,6 +155,62 @@ public class SimBomComputeOps
 	 */
 	public static boolean initOrOp(String input_data, String spec_data)
 	{
+		return OrCondition.of(spec_data).match(input_data);
+	}
+
+	/**
+	 * OR 조건(",A,B,?C?") 을 한 번만 파싱해 둔 것 (성능).
+	 * initOrOpRaw 는 비교할 때마다 조건 문자열을 한 글자씩 다시 파싱하는데, PID 실행 CPU 시간의 절반 가까이를 쓴다.
+	 * 결과는 initOrOpRaw 와 같다 : 공백 제거, 쉼표로 나눔(빈 항목도 항목), '?' 가 있으면 부분 일치.
+	 */
+	private static final class OrCondition {
+		private static final java.util.Map<String, OrCondition> CACHE = new java.util.concurrent.ConcurrentHashMap<String, OrCondition>();
+		/** 조건 문자열은 PID 로직에서 오므로 종류가 한정된다. 혹시 너무 많아지면 비운다 */
+		private static final int CACHE_MAX = 100000;
+
+		/** 단순 일치 항목 */
+		private final java.util.Set<String> simple = new java.util.HashSet<String>();
+		/** 부분 일치 항목 ('?' 포함, 원문 그대로 initPartialStOp 에 넘긴다) */
+		private final String[] partial;
+
+		static OrCondition of(String spec_data) {
+			OrCondition oc = CACHE.get(spec_data);
+			if (oc == null) {
+				if (CACHE.size() >= CACHE_MAX)
+					CACHE.clear();
+				oc = new OrCondition(spec_data);
+				CACHE.put(spec_data, oc);
+			}
+			return oc;
+		}
+
+		private OrCondition(String spec_data) {
+			java.util.List<String> parts = new java.util.ArrayList<String>();
+			for (String item : spec_data.replace(" ", "").split(",", -1)) {
+				if (item.indexOf('?') >= 0)
+					parts.add(item);
+				else
+					simple.add(item);
+			}
+			partial = parts.toArray(new String[0]);
+		}
+
+		boolean match(String input_data) {
+			// initSimpleOp : 조건이 N 이면 N 또는 빈 값과 일치, 아니면 같은 값
+			if (simple.contains(input_data))
+				return true;
+			if (input_data.length() == 0 && simple.contains("N"))
+				return true;
+			for (String p : partial)
+				if (initPartialStOp(input_data, p))
+					return true;
+			return false;
+		}
+	}
+
+	/** 원래 구현 (매번 파싱). initOrOp 와 결과가 같은지 확인하는 용도로 남겨 둔다 */
+	public static boolean initOrOpRaw(String input_data, String spec_data)
+	{
 		char token;
 		int length = spec_data.length();
 		// boolean IsStart = true;

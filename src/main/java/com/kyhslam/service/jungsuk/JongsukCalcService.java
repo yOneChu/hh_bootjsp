@@ -32,7 +32,7 @@ public class JongsukCalcService {
 
     /**
      * @param hogi           호기번호
-     * @param iterations     반복 횟수 (1 ~ 10, 원본 4)
+     * @param iterations     반복 횟수 (1 ~ 4, 원본 4)
      * @param stopWhenStable true 면 바뀐 값이 없는 회차에서 멈춘다. false 면 iterations 만큼 모두 돌린다
      */
     public JongsukResult calculate(String hogi, int iterations, boolean stopWhenStable) throws Exception {

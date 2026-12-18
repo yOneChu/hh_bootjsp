@@ -697,7 +697,8 @@ public class SimPIDJavaMethod {
 			}
 			Map<String, String> plmBomData = null;
 			// JdbcTemplate.queryForMap : 0건이면 null, 2건 이상이면 예외
-			List<Map<String, String>> rows = ctx.getDb().queryForList(
+			// 같은 실행 안에서는 층/PID 마다 같은 수주번호로 반복 호출되므로 한 번만 조회한다
+			List<Map<String, String>> rows = ctx.queryForListCached(
 					" SELECT MD$NUMBER, EL_ZFDA, EL_ZFDB, EL_ZFDC, EL_ZFDD from ABENGBYSALES$SF where MD$NUMBER = ? ", sujuNum);
 			if (rows.size() > 1)
 				throw new Exception("Incorrect result size: expected 1, actual " + rows.size());
@@ -2136,45 +2137,62 @@ public class SimPIDJavaMethod {
 
 	}
 
-	private List<String> getCOUNT_ELData(String hogiNum_project_no)
+	/**
+	 * 같은 실행 안에서는 수주번호마다 한 번만 조회한다 (층/PID 마다 새 접속으로 반복 조회하던 것).
+	 * 원본은 조회 오류를 삼키고 빈 목록을 돌려주므로, 빈 결과는 캐시하지 않는다 (다음 호출에서 다시 조회 = 원래 동작).
+	 */
+	private List<String> getCOUNT_ELData(String hogiNum_project_no) throws Exception
+	{
+		List<String> list = ctx.<List<String>>memo("COUNT_EL#" + hogiNum_project_no, () -> {
+			List<String> r = getCOUNT_ELDataRaw(hogiNum_project_no);
+			return r.isEmpty() ? null : r;
+		});
+		return list == null ? new ArrayList<String>() : new ArrayList<String>(list);
+	}
+
+	/** 같은 실행 안에서는 호기마다 한 번만 조회한다. 복사본을 돌려준다. 빈 결과(오류/없음)는 캐시하지 않는다 */
+	private SimVariantMap getelvinfo(String hogiNum_project_no) throws Exception
+	{
+		SimVariantMap cached = ctx.<SimVariantMap>memo("ELVINFO#" + hogiNum_project_no, () -> {
+			SimVariantMap r = getelvinfoRaw(hogiNum_project_no);
+			return r.isEmpty() ? null : r;
+		});
+		SimVariantMap copy = new SimVariantMap();
+		if (cached != null)
+			copy.putAll(cached);
+		return copy;
+	}
+
+	/** 공통DB ZPPT027 : 같은 실행 안에서는 호기마다 한 번만 조회한다 */
+	private List<Map> getZPPT027DATA(String hogiNum) throws Exception
+	{
+		return new ArrayList<Map>(ctx.<List<Map>>memo("ZPPT027#" + hogiNum, () -> new SimComDb().getZPPT027DATA(hogiNum)));
+	}
+
+	/** 공통DB ZMASTER02 : 같은 실행 안에서는 호기마다 한 번만 조회한다 */
+	private List<Map> getZMASTER02TXT04(String hogiNum) throws Exception
+	{
+		return new ArrayList<Map>(ctx.<List<Map>>memo("ZMASTER02#" + hogiNum, () -> new SimComDb().getZMASTER02TXT04(hogiNum)));
+	}
+
+	/**
+	 * 같은 수주번호의 호기 목록.
+	 * 원본은 호출마다 PLMDBConnection 으로 새로 접속했다 (접속이 몰리면 DB 가 로그온을 끊어 ORA-03113, 결과가 조용히 빈 목록이 됨).
+	 * 지금은 실행 중에 열려 있는 연결(ctx.getDb())로 같은 SQL 을 조회하고, 실패하면 예외를 던진다 (PID 오류로 기록된다).
+	 */
+	private List<String> getCOUNT_ELDataRaw(String hogiNum_project_no) throws Exception
 	{
 		List<String> resultList = new ArrayList<String>();
-		Connection con = null;
-		PreparedStatement pstmt = null;
 		StringBuffer sql = new StringBuffer();
-		ResultSet rs = null;
 
-		try
-		{
-			con = PLMDBConnection.getConnection();
+		sql.append(" select md$number from elv_info$vf, elv_info$id where vf$ouid=id$wip and md$Number like ?||'%' ");
+		sql.append(" union ");
+		sql.append(" select md$number from shipelv_info$vf, shipelv_info$id where vf$ouid=id$wip and md$Number like ?||'%'  ");
+		sql.append(" union ");
+		sql.append(" select md$number from JQPR_info$vf, jqpr_info$id where vf$ouid=id$wip and md$Number like ?||'%'  ");
 
-			sql.append(" select md$number from elv_info$vf, elv_info$id where vf$ouid=id$wip and md$Number like ?||'%' ");
-			sql.append(" union ");
-			sql.append(" select md$number from shipelv_info$vf, shipelv_info$id where vf$ouid=id$wip and md$Number like ?||'%'  ");
-			sql.append(" union ");
-			sql.append(" select md$number from JQPR_info$vf, jqpr_info$id where vf$ouid=id$wip and md$Number like ?||'%'  ");
-
-			pstmt = con.prepareStatement(sql.toString());
-			int idx = 1;
-			pstmt.setString(idx++,hogiNum_project_no);
-			pstmt.setString(idx++,hogiNum_project_no);
-			pstmt.setString(idx++,hogiNum_project_no);
-
-			rs = pstmt.executeQuery();
-
-			while(rs.next())
-			{
-				resultList.add(rs.getString("md$number"));
-			}
-		}
-		catch(Exception e)
-		{
-			e.printStackTrace();
-		}
-		finally
-		{
-			PLMDBConnection.disconnect(con, pstmt, rs);
-		}
+		for (Map<String, String> row : ctx.getDb().queryForList(sql.toString(), hogiNum_project_no, hogiNum_project_no, hogiNum_project_no))
+			resultList.add(row.get("MD$NUMBER"));
 
 		return resultList;
 	}
@@ -2987,8 +3005,7 @@ public class SimPIDJavaMethod {
 			throws Exception {
 		SimVariantMap result = new SimVariantMap();
 		String hogiNum  = SimUtil.NVL(elvEnt.get("EL_ZORINO"),"");
-		SimComDb commonDbDao = new SimComDb();
-		List<Map> ZPPT027DATA = commonDbDao.getZPPT027DATA(hogiNum);
+		List<Map> ZPPT027DATA = getZPPT027DATA(hogiNum);
 
 		
 		  SimpleDateFormat dtFormat = new SimpleDateFormat("yyyyMMdd");
@@ -3058,8 +3075,7 @@ public class SimPIDJavaMethod {
 		SimVariantMap result = new SimVariantMap();
 		String hogiNum  = SimUtil.NVL(elvEnt.get("V_STRING"),"");//V_STRING 송근원 매니저 요청
 		
-		SimComDb commonDbDao = new SimComDb();
-		List<Map> ZMASTER02 = commonDbDao.getZMASTER02TXT04(hogiNum);
+		List<Map> ZMASTER02 = getZMASTER02TXT04(hogiNum);
 
 		
 		if(ZMASTER02.size()!=0) {
@@ -3071,17 +3087,12 @@ public class SimPIDJavaMethod {
 		return result;
 	}
 
-	private 	 SimVariantMap getelvinfo(String hogiNum_project_no)
+	private SimVariantMap getelvinfoRaw(String hogiNum_project_no) throws Exception
 	{
 		SimVariantMap resultList = new SimVariantMap();
-		Connection con = null;
-		PreparedStatement pstmt = null;
 		StringBuffer sql = new StringBuffer();
-		ResultSet rs = null;
 
-		try
 		{
-			con = PLMDBConnection.getConnection();
 
 			sql.append(" select cod(EL_AUSE) EL_AUSE,EL_AMAN EL_AMAN,cod(EL_ACAPA) EL_ACAPA,"
 					+" cod(CO_LAND1) CO_LAND1, cod(EL_ABRAND) EL_ABRAND, cod(EL_AMS) EL_AMS, cod(EL_ARDR) EL_ARDR,"
@@ -3095,87 +3106,77 @@ public class SimPIDJavaMethod {
 					+ "cod(EL_AARRT) EL_AARRT, cod(EL_ECGP) EL_ECGP, cod(EL_ESPBS) EL_ESPBS, cod(EL_ECWTP) EL_ECWTP, cod(EL_DETS) EL_DETS, cod(EL_DCCA) EL_DCCA, EL_AARGRP,cod(EL_DELDTY) EL_DELDTY"
 					+ " from elv_info$vf, elv_info$id where vf$ouid=id$wip and md$Number =? ");
 
-			pstmt = con.prepareStatement(sql.toString());
-			int idx = 1;
-			pstmt.setString(idx++,hogiNum_project_no);
+			// 실행 중에 열려 있는 연결로 조회 (원본은 호출마다 새로 접속). 실패하면 예외를 던진다 (PID 오류로 기록)
+			List<Map<String, String>> rows = ctx.getDb().queryForList(sql.toString(), hogiNum_project_no);
 
-			rs = pstmt.executeQuery();
 
-			while(rs.next())
+			for (Map<String, String> row : rows)
 			{
-				resultList.put("EL_AUSE",  SimUtil.NVL(rs.getString("EL_AUSE"),""));
-				resultList.put("EL_AMAN",  SimUtil.NVL(rs.getString("EL_AMAN"),""));
-				resultList.put("EL_ACAPA", SimUtil.NVL(rs.getString("EL_ACAPA"),""));
-				resultList.put("EL_AOPEN", SimUtil.NVL(rs.getString("EL_AOPEN"),""));
-				resultList.put("EL_ASPD",  SimUtil.NVL(rs.getString("EL_ASPD"),""));
-				resultList.put("EL_AFQ",   SimUtil.NVL(rs.getString("EL_AFQ"),""));
-				resultList.put("EL_ASTQ",  SimUtil.NVL(rs.getString("EL_ASTQ"),""));
-				resultList.put("EL_ADRV",  SimUtil.NVL(rs.getString("EL_ADRV"),""));
-				resultList.put("EL_ATYP",  SimUtil.NVL(rs.getString("EL_ATYP"),""));
-				resultList.put("EL_ECN",   SimUtil.NVL(rs.getString("EL_ECN"),""));
-				resultList.put("EL_ATF",   SimUtil.NVL(rs.getString("EL_ATF"),""));
-				resultList.put("EL_EMF",   SimUtil.NVL(rs.getString("EL_EMF"),""));
-				resultList.put("EL_AFF",   SimUtil.NVL(rs.getString("EL_AFF"),""));
-				resultList.put("EL_ARF",   SimUtil.NVL(rs.getString("EL_ARF"),""));
-				resultList.put("EL_ANST",  SimUtil.NVL(rs.getString("EL_ANST"),""));
-				resultList.put("EL_AGRS",  SimUtil.NVL(rs.getString("EL_AGRS"),""));
-				resultList.put("EL_ACD2",  SimUtil.NVL(rs.getString("EL_ACD2"),""));
-				resultList.put("CO_LAND1",  SimUtil.NVL(rs.getString("CO_LAND1"),""));
-				resultList.put("EL_ABRAND",  SimUtil.NVL(rs.getString("EL_ABRAND"),""));
-				resultList.put("EL_AMS",  SimUtil.NVL(rs.getString("EL_AMS"),""));
-				resultList.put("EL_ARDR",  SimUtil.NVL(rs.getString("EL_ARDR"),""));
-				resultList.put("EL_ASPC",  SimUtil.NVL(rs.getString("EL_ASPC"),""));
-				resultList.put("EL_ASPCD",  SimUtil.NVL(rs.getString("EL_ASPCD"),""));
-				resultList.put("EL_ASPLY",  SimUtil.NVL(rs.getString("EL_ASPLY"),""));
-				resultList.put("EL_BCLCD",  SimUtil.NVL(rs.getString("EL_BCLCD"),""));
-				resultList.put("EL_BCLCD2",  SimUtil.NVL(rs.getString("EL_BCLCD2"),""));
-				resultList.put("EL_CHLCDT0",  SimUtil.NVL(rs.getString("EL_CHLCDT0"),""));
-				resultList.put("EL_CHLCDT1",  SimUtil.NVL(rs.getString("EL_CHLCDT1"),""));
-				resultList.put("EL_CHLCDT2",  SimUtil.NVL(rs.getString("EL_CHLCDT2"),""));
-				resultList.put("EL_CHLCDT3",  SimUtil.NVL(rs.getString("EL_CHLCDT3"),""));
-				resultList.put("EL_CHLCDT4",  SimUtil.NVL(rs.getString("EL_CHLCDT4"),""));
-				resultList.put("EL_CHLCDT5",  SimUtil.NVL(rs.getString("EL_CHLCDT5"),""));
-				resultList.put("EL_CHLCDT6",  SimUtil.NVL(rs.getString("EL_CHLCDT6"),""));
-				resultList.put("EL_CHLCDT7",  SimUtil.NVL(rs.getString("EL_CHLCDT7"),""));
-				resultList.put("EL_DINTQ",  SimUtil.NVL(rs.getString("EL_DINTQ"),""));
-				resultList.put("EL_DSV1",  SimUtil.NVL(rs.getString("EL_DSV1"),""));
-				resultList.put("EL_DSV2",  SimUtil.NVL(rs.getString("EL_DSV2"),""));
-				resultList.put("EL_ASPSC",  SimUtil.NVL(rs.getString("EL_ASPSC"),""));
-				resultList.put("EL_ACONST",  SimUtil.NVL(rs.getString("EL_ACONST"),""));
-				resultList.put("EL_AFFQ",  SimUtil.NVL(rs.getString("EL_AFFQ"),""));
-				resultList.put("EL_AMNO",  SimUtil.NVL(rs.getString("EL_AMNO"),""));
-				resultList.put("EL_ANSTQ",  SimUtil.NVL(rs.getString("EL_ANSTQ"),""));
-				resultList.put("EL_ARFQ",  SimUtil.NVL(rs.getString("EL_ARFQ"),""));
-				resultList.put("EL_ASNO",  SimUtil.NVL(rs.getString("EL_ASNO"),""));
-				resultList.put("EL_BCLCDQ",  SimUtil.NVL(rs.getString("EL_BCLCDQ"),""));
-				resultList.put("EL_EFLOORQ0",  SimUtil.NVL(rs.getString("EL_EFLOORQ0"),""));
-				resultList.put("EL_EFLOORQ1",  SimUtil.NVL(rs.getString("EL_EFLOORQ1"),""));
-				resultList.put("EL_EFLOORQ2",  SimUtil.NVL(rs.getString("EL_EFLOORQ2"),""));
-				resultList.put("EL_EFLOORQ3",  SimUtil.NVL(rs.getString("EL_EFLOORQ3"),""));
-				resultList.put("EL_EFLOORQ4",  SimUtil.NVL(rs.getString("EL_EFLOORQ4"),""));
-				resultList.put("EL_EFLOORQ5",  SimUtil.NVL(rs.getString("EL_EFLOORQ5"),""));
-				resultList.put("EL_EFLOORQ6",  SimUtil.NVL(rs.getString("EL_EFLOORQ6"),""));
-				resultList.put("EL_EFLOORQ7",  SimUtil.NVL(rs.getString("EL_EFLOORQ7"),""));
-				resultList.put("EL_AARRT",  SimUtil.NVL(rs.getString("EL_AARRT"),""));
-				resultList.put("EL_ECGP",  SimUtil.NVL(rs.getString("EL_ECGP"),""));
-				resultList.put("EL_ESPBS",  SimUtil.NVL(rs.getString("EL_ESPBS"),""));
-				resultList.put("EL_ECWTP",  SimUtil.NVL(rs.getString("EL_ECWTP"),""));
-				resultList.put("EL_DETS",  SimUtil.NVL(rs.getString("EL_DETS"),""));
-				resultList.put("EL_DCCA",  SimUtil.NVL(rs.getString("EL_DCCA"),""));
-				resultList.put("EL_AARGRP",  SimUtil.NVL(rs.getString("EL_AARGRP"),""));
-				resultList.put("EL_DELDTY",  SimUtil.NVL(rs.getString("EL_DELDTY"),""));
-				resultList.put("remarks",  SimUtil.NVL(rs.getString("remarks"),""));
+				resultList.put("EL_AUSE",  SimUtil.NVL(row.get("EL_AUSE"),""));
+				resultList.put("EL_AMAN",  SimUtil.NVL(row.get("EL_AMAN"),""));
+				resultList.put("EL_ACAPA", SimUtil.NVL(row.get("EL_ACAPA"),""));
+				resultList.put("EL_AOPEN", SimUtil.NVL(row.get("EL_AOPEN"),""));
+				resultList.put("EL_ASPD",  SimUtil.NVL(row.get("EL_ASPD"),""));
+				resultList.put("EL_AFQ",   SimUtil.NVL(row.get("EL_AFQ"),""));
+				resultList.put("EL_ASTQ",  SimUtil.NVL(row.get("EL_ASTQ"),""));
+				resultList.put("EL_ADRV",  SimUtil.NVL(row.get("EL_ADRV"),""));
+				resultList.put("EL_ATYP",  SimUtil.NVL(row.get("EL_ATYP"),""));
+				resultList.put("EL_ECN",   SimUtil.NVL(row.get("EL_ECN"),""));
+				resultList.put("EL_ATF",   SimUtil.NVL(row.get("EL_ATF"),""));
+				resultList.put("EL_EMF",   SimUtil.NVL(row.get("EL_EMF"),""));
+				resultList.put("EL_AFF",   SimUtil.NVL(row.get("EL_AFF"),""));
+				resultList.put("EL_ARF",   SimUtil.NVL(row.get("EL_ARF"),""));
+				resultList.put("EL_ANST",  SimUtil.NVL(row.get("EL_ANST"),""));
+				resultList.put("EL_AGRS",  SimUtil.NVL(row.get("EL_AGRS"),""));
+				resultList.put("EL_ACD2",  SimUtil.NVL(row.get("EL_ACD2"),""));
+				resultList.put("CO_LAND1",  SimUtil.NVL(row.get("CO_LAND1"),""));
+				resultList.put("EL_ABRAND",  SimUtil.NVL(row.get("EL_ABRAND"),""));
+				resultList.put("EL_AMS",  SimUtil.NVL(row.get("EL_AMS"),""));
+				resultList.put("EL_ARDR",  SimUtil.NVL(row.get("EL_ARDR"),""));
+				resultList.put("EL_ASPC",  SimUtil.NVL(row.get("EL_ASPC"),""));
+				resultList.put("EL_ASPCD",  SimUtil.NVL(row.get("EL_ASPCD"),""));
+				resultList.put("EL_ASPLY",  SimUtil.NVL(row.get("EL_ASPLY"),""));
+				resultList.put("EL_BCLCD",  SimUtil.NVL(row.get("EL_BCLCD"),""));
+				resultList.put("EL_BCLCD2",  SimUtil.NVL(row.get("EL_BCLCD2"),""));
+				resultList.put("EL_CHLCDT0",  SimUtil.NVL(row.get("EL_CHLCDT0"),""));
+				resultList.put("EL_CHLCDT1",  SimUtil.NVL(row.get("EL_CHLCDT1"),""));
+				resultList.put("EL_CHLCDT2",  SimUtil.NVL(row.get("EL_CHLCDT2"),""));
+				resultList.put("EL_CHLCDT3",  SimUtil.NVL(row.get("EL_CHLCDT3"),""));
+				resultList.put("EL_CHLCDT4",  SimUtil.NVL(row.get("EL_CHLCDT4"),""));
+				resultList.put("EL_CHLCDT5",  SimUtil.NVL(row.get("EL_CHLCDT5"),""));
+				resultList.put("EL_CHLCDT6",  SimUtil.NVL(row.get("EL_CHLCDT6"),""));
+				resultList.put("EL_CHLCDT7",  SimUtil.NVL(row.get("EL_CHLCDT7"),""));
+				resultList.put("EL_DINTQ",  SimUtil.NVL(row.get("EL_DINTQ"),""));
+				resultList.put("EL_DSV1",  SimUtil.NVL(row.get("EL_DSV1"),""));
+				resultList.put("EL_DSV2",  SimUtil.NVL(row.get("EL_DSV2"),""));
+				resultList.put("EL_ASPSC",  SimUtil.NVL(row.get("EL_ASPSC"),""));
+				resultList.put("EL_ACONST",  SimUtil.NVL(row.get("EL_ACONST"),""));
+				resultList.put("EL_AFFQ",  SimUtil.NVL(row.get("EL_AFFQ"),""));
+				resultList.put("EL_AMNO",  SimUtil.NVL(row.get("EL_AMNO"),""));
+				resultList.put("EL_ANSTQ",  SimUtil.NVL(row.get("EL_ANSTQ"),""));
+				resultList.put("EL_ARFQ",  SimUtil.NVL(row.get("EL_ARFQ"),""));
+				resultList.put("EL_ASNO",  SimUtil.NVL(row.get("EL_ASNO"),""));
+				resultList.put("EL_BCLCDQ",  SimUtil.NVL(row.get("EL_BCLCDQ"),""));
+				resultList.put("EL_EFLOORQ0",  SimUtil.NVL(row.get("EL_EFLOORQ0"),""));
+				resultList.put("EL_EFLOORQ1",  SimUtil.NVL(row.get("EL_EFLOORQ1"),""));
+				resultList.put("EL_EFLOORQ2",  SimUtil.NVL(row.get("EL_EFLOORQ2"),""));
+				resultList.put("EL_EFLOORQ3",  SimUtil.NVL(row.get("EL_EFLOORQ3"),""));
+				resultList.put("EL_EFLOORQ4",  SimUtil.NVL(row.get("EL_EFLOORQ4"),""));
+				resultList.put("EL_EFLOORQ5",  SimUtil.NVL(row.get("EL_EFLOORQ5"),""));
+				resultList.put("EL_EFLOORQ6",  SimUtil.NVL(row.get("EL_EFLOORQ6"),""));
+				resultList.put("EL_EFLOORQ7",  SimUtil.NVL(row.get("EL_EFLOORQ7"),""));
+				resultList.put("EL_AARRT",  SimUtil.NVL(row.get("EL_AARRT"),""));
+				resultList.put("EL_ECGP",  SimUtil.NVL(row.get("EL_ECGP"),""));
+				resultList.put("EL_ESPBS",  SimUtil.NVL(row.get("EL_ESPBS"),""));
+				resultList.put("EL_ECWTP",  SimUtil.NVL(row.get("EL_ECWTP"),""));
+				resultList.put("EL_DETS",  SimUtil.NVL(row.get("EL_DETS"),""));
+				resultList.put("EL_DCCA",  SimUtil.NVL(row.get("EL_DCCA"),""));
+				resultList.put("EL_AARGRP",  SimUtil.NVL(row.get("EL_AARGRP"),""));
+				resultList.put("EL_DELDTY",  SimUtil.NVL(row.get("EL_DELDTY"),""));
+				resultList.put("remarks",  SimUtil.NVL(row.get("REMARKS"),""));
 
 
 			}
-		}
-		catch(Exception e)
-		{
-			e.printStackTrace();
-		}
-		finally
-		{
-			PLMDBConnection.disconnect(con, pstmt, rs);
 		}
 
 		return resultList;

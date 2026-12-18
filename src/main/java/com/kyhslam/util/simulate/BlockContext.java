@@ -40,13 +40,25 @@ public class BlockContext {
 
 	public BlockContext(BlockDb db, BlockPidRepository pidRepository, BlockPidRepository blockPidRepository,
 						BlockPidRepository elpPidRepository, Integer elpVersion, boolean saveErrorLog) {
+		this(db, pidRepository, blockPidRepository, elpPidRepository, elpVersion, new BlockSpecLoader(db), saveErrorLog);
+	}
+
+	/**
+	 * 영업사양 로더를 직접 넘긴다 (ex. 종속사양 시뮬레이션 : DB 값 대신 메모리에서 바꾼 사양으로 BOM 계산)
+	 */
+	public BlockContext(BlockDb db, BlockPidRepository pidRepository, BlockSpecLoader specLoader, boolean saveErrorLog) {
+		this(db, pidRepository, null, null, null, specLoader, saveErrorLog);
+	}
+
+	private BlockContext(BlockDb db, BlockPidRepository pidRepository, BlockPidRepository blockPidRepository,
+						BlockPidRepository elpPidRepository, Integer elpVersion, BlockSpecLoader specLoader, boolean saveErrorLog) {
 		this.db = db;
 		this.pidRepository = pidRepository;
 		this.blockPidRepository = blockPidRepository;
 		this.elpPidRepository = elpPidRepository;
 		this.elpVersion = elpPidRepository == null ? null : elpVersion;
 		this.activePidRepository = pidRepository;
-		this.specLoader = new BlockSpecLoader(db);
+		this.specLoader = specLoader;
 		this.saveErrorLog = saveErrorLog;
 	}
 

@@ -15,8 +15,8 @@ public final class JongsukConsts {
 	// ---------------------------------------------------------------- 실행
 	/** autoSpecCalc4_ACTION 의 반복 횟수 (expandFloor4Update 4회) */
 	public static final int DEFAULT_ITERATIONS = 4;
-	/** 반복 횟수 상한 (잘못된 입력 방지) */
-	public static final int MAX_ITERATIONS = 10;
+	/** 반복 횟수 상한 (PLM autoSpecCalc4 와 같은 4회까지) */
+	public static final int MAX_ITERATIONS = 4;
 
 	// ---------------------------------------------------------------- class ouid (16진수)
 	public static final String ELVINFO_CLASS_OUID = "860cebeb";

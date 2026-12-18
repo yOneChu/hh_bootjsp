@@ -1,6 +1,9 @@
 package com.kyhslam.util.jongsuk;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -18,6 +21,22 @@ public class JongsukResult {
 		public String title;
 		public String before;
 		public String after;
+	}
+
+	/** 사용자가 지정한 영업사양 1건 (메모리에서만 바꾼 값) */
+	public static class SpecOverride {
+		public String field;
+		public String title;
+		/** PLM 현재값 */
+		public String before;
+		/** 지정한 값 */
+		public String value;
+		/** 지정한 값의 코드아이템 이름 (코드 필드일 때) */
+		public String valueName;
+		/** 산출 후 값 (AUTO 로직이 덮어썼으면 value 와 다르다) */
+		public String after;
+		/** APPLIED : 지정값 유지, CHANGED_BY_AUTO : 산출 중 AUTO 가 바꿈 */
+		public String status;
 	}
 
 	/** 반복(expandFloor4Update) 1회 요약 */
@@ -61,8 +80,11 @@ public class JongsukResult {
 	public long elapsedMs;
 	public List<Iteration> iterations = new ArrayList<Iteration>();
 
+	/** 지정한 영업사양 (없으면 빈 목록 : PLM 현재값 그대로 산출) */
+	public List<SpecOverride> overrides = new ArrayList<SpecOverride>();
+
 	// ---------------------------------------------------------------- 결과
-	/** 산출 전 공사정보 (DB 값) */
+	/** 산출 전 공사정보 (DB 값, 지정값 적용 전) */
 	public Map<String, Object> before = new TreeMap<String, Object>();
 	/** 산출 후 공사정보 (원본이 저장했을 값) */
 	public Map<String, Object> after = new TreeMap<String, Object>();
@@ -83,4 +105,9 @@ public class JongsukResult {
 	public List<NotApplied> notApplied = new ArrayList<NotApplied>();
 	/** 참고 사항 (저장 시 길이 초과 예상 등) */
 	public List<String> warnings = new ArrayList<String>();
+
+	// ---------------------------------------------------------------- BOM 계산용 (화면에 보내지 않음)
+	/** 산출 후 층 객체 (저장되는 층 필드만, 값 trim). BOM 계산의 층 정보로 쓴다 */
+	@JsonIgnore
+	public transient List<HashMap> finalFloors = new ArrayList<HashMap>();
 }

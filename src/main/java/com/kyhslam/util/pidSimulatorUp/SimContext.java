@@ -3,6 +3,7 @@ package com.kyhslam.util.pidSimulatorUp;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -63,6 +64,42 @@ public class SimContext {
 	public SimPidRepository getPidRepository() { return pidRepository; }
 	public SimSpecLoader getSpecLoader() { return specLoader; }
 	public boolean isSaveErrorLog() { return saveErrorLog; }
+
+	/** 실행 1건 동안 같은 결과를 내는 조회의 캐시 (sql + 파라미터 → 결과). 결과는 읽기만 한다 */
+	private final Map<String, List<Map<String, String>>> queryCache = new java.util.concurrent.ConcurrentHashMap<String, List<Map<String, String>>>();
+
+	/**
+	 * 실행 1건 동안 결과가 바뀌지 않는 조회를 한 번만 한다 (예 : 수주번호로 찾는 ABENGBYSALES$SF).
+	 * PID 마다 / 층마다 같은 조회를 반복하는 JAVA 메소드용. 돌려준 목록은 고치지 말 것.
+	 */
+	public List<Map<String, String>> queryForListCached(String sql, Object... params) throws java.sql.SQLException {
+		String key = sql + '\u0001' + java.util.Arrays.toString(params);
+		List<Map<String, String>> rows = queryCache.get(key);
+		if (rows == null) {
+			rows = db.queryForList(sql, params);
+			queryCache.put(key, rows);
+		}
+		return rows;
+	}
+
+	/** 실행 1건 동안의 계산 결과 캐시 (key → 값) */
+	private final Map<String, Object> memo = new java.util.concurrent.ConcurrentHashMap<String, Object>();
+
+	/**
+	 * 실행 1건 동안 같은 key 의 결과를 한 번만 계산한다.
+	 * 자체 접속(PLMDBConnection / 공통DB)으로 조회하는 JAVA 메소드가 층/PID 마다 같은 인자로 반복 호출될 때 쓴다.
+	 * 예외가 나면 캐시하지 않는다. 돌려준 값은 고치지 말 것 (호출하는 쪽에서 필요하면 복사).
+	 */
+	@SuppressWarnings("unchecked")
+	public <T> T memo(String key, java.util.concurrent.Callable<T> loader) throws Exception {
+		Object v = memo.get(key);
+		if (v == null) {
+			v = loader.call();
+			if (v != null)
+				memo.put(key, v);
+		}
+		return (T) v;
+	}
 
 	/** dos.get(ouid) 의 "name@필드" 값 */
 	public Map<String, String> getCodeNames(String ouid) throws Exception {
