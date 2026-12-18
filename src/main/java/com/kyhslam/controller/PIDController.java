@@ -35,14 +35,20 @@ public class PIDController {
         p.insert_Type03();
     }
 
-
-    @Description("PID 상세 조회 화면 v1")
+    @Description("PID 상세 조회 화면-팀원용")
     @GetMapping("/pid/searchPIDDetail")
     public String searchPIDDetail() {
         //return "subaeLogic/searchPIDDetail";
 
         //return "thymeleaf/logic/searchLogicPIDv3"; //원래 사용하던거
-        return "thymeleaf/logic/searchLogicPIDv4";
+        return "thymeleaf/logic/searchLogicPID-M";
+    }
+
+    @Description("PID 상세 조회 화면-내꺼")
+    @GetMapping("/pid/searchPIDDetailMe")
+    public String searchPIDTotal() {
+        //return "subaeLogic/searchPIDDetail";
+        return "thymeleaf/logic/searchLogicPID";
     }
 
     @Description("PID 상세 조회 화면 개선 v2")
@@ -50,13 +56,6 @@ public class PIDController {
     public String logicpid() {
         //return "thymeleaf/logic/searchLogicPID";
         return "thymeleaf/logic/searchLogicPIDv3";
-    }
-
-    @Description("PID 상세 조회 화면 v4")
-    @GetMapping("/pid/searchPIDTotal")
-    public String searchPIDTotal() {
-        //return "subaeLogic/searchPIDDetail";
-        return "thymeleaf/logic/searchLogicPIDv4";
     }
 
     @Description("PID 검색 결과 요약 화면 (사용 맵 · 매트릭스 · 요약표) — 검색 조건은 쿼리스트링으로 전달")

@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>종속사양 산출</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+
+    <script>
+        // 페이지 렌더 전 다크모드/사이드바 상태 적용 (깜빡임 방지) — 기본값: 다크
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            corePlugins: { preflight: false },
+            important: true,
+            theme: {
+                extend: {
+                    colors: {
+                        apple: {
+                            blue: '#0071E3', blueD: '#0A84FF', ink: '#1D1D1F', gray1: '#8E8E93',
+                            gray5: '#E5E5EA', gray6: '#F5F5F7', card: '#FFFFFF',
+                            darkBg: '#000000', darkCard: '#1C1C1E', darkLine: '#38383A'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Pretendard Variable', '-apple-system', 'BlinkMacSystemFont', 'Helvetica Neue', 'Arial', 'sans-serif']
+                    },
+                    boxShadow: { btn: '0 2px 10px rgba(0,113,227,.35)' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* ── 최소 리셋 (preflight 를 끄고 AdminLTE 도 쓰지 않으므로) ── */
+        *, *::before, *::after { box-sizing: border-box; }
+        body { margin: 0; }
+        h1, h2, h3, p, ul, ol, pre { margin: 0; }
+        ul, ol { padding: 0; list-style: none; }
+        button, input, select { font: inherit; }
+
+        html { -webkit-font-smoothing: antialiased; }
+        body { font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif; background: #F5F5F7; color: #1D1D1F; }
+        .dark body { background: #000; color: #F5F5F7; }
+
+        /* ── 패널 ── */
+        .panel {
+            background: #fff; border: 1px solid rgba(0,0,0,.05); border-radius: 16px;
+            box-shadow: 0 2px 20px rgba(0,0,0,.05); overflow: hidden;
+        }
+        .dark .panel { background: #1C1C1E; border-color: rgba(255,255,255,.07); box-shadow: 0 2px 20px rgba(0,0,0,.45); }
+        .panel-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 18px 22px 14px; }
+        .panel-head.divider { border-bottom: 1px solid rgba(0,0,0,.05); }
+        .dark .panel-head.divider { border-bottom-color: rgba(255,255,255,.07); }
+        .panel-body { padding: 18px 22px; }
+        .panel-title { font-size: 15px; font-weight: 700; }
+        .muted { color: #6E6E73; }
+        .dark .muted { color: #98989D; }
+
+        .tile { width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+        .tile-blue { background: rgba(0,113,227,.10); color: #0071E3; }
+        .tile-amber { background: rgba(255,159,10,.14); color: #B25000; }
+        .tile-red { background: rgba(255,59,48,.10); color: #D70015; }
+        .tile-green { background: rgba(52,199,89,.12); color: #248A3D; }
+        .dark .tile-blue { background: rgba(10,132,255,.18); color: #0A84FF; }
+        .dark .tile-amber { background: rgba(255,159,10,.20); color: #FFB340; }
+        .dark .tile-red { background: rgba(255,69,58,.18); color: #FF6961; }
+        .dark .tile-green { background: rgba(48,209,88,.18); color: #30D158; }
+
+        /* ── 폼 ── */
+        .field-label { display: block; font-size: 12px; font-weight: 600; color: #6E6E73; margin-bottom: 6px; }
+        .dark .field-label { color: #98989D; }
+        .form-input, .form-select {
+            width: 100%; height: 44px; padding: 0 14px; font-size: 15px; color: #1D1D1F;
+            background: #fff; border: 1.5px solid #D2D2D7; border-radius: 11px; outline: none;
+            transition: border-color .18s, box-shadow .18s;
+        }
+        .form-input.hogi { text-transform: uppercase; font-weight: 600; letter-spacing: .02em; }
+        .form-input.hogi::placeholder { text-transform: none; font-weight: 400; letter-spacing: 0; }
+        .form-select {
+            appearance: none; padding-right: 34px; cursor: pointer;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' fill='none'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238E8E93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat; background-position: right 13px center;
+        }
+        .form-input:focus, .form-select:focus { border-color: #0071E3; box-shadow: 0 0 0 3.5px rgba(0,113,227,.16); }
+        .form-input[aria-invalid="true"] { border-color: #FF3B30; }
+        .dark .form-input, .dark .form-select { background: #2C2C2E; border-color: #48484A; color: #F5F5F7; }
+        .dark .form-input:focus, .dark .form-select:focus { border-color: #0A84FF; box-shadow: 0 0 0 3.5px rgba(10,132,255,.24); }
+        .dark .form-select option { background: #2C2C2E; }
+        .form-input::placeholder { color: #8E8E93; }
+        .field-error { font-size: 12.5px; color: #D70015; margin-top: 6px; }
+        .dark .field-error { color: #FF6961; }
+
+        /* ── 버튼 ── */
+        .btn-primary {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            height: 44px; padding: 0 24px; border-radius: 11px; border: none; cursor: pointer;
+            background: #0071E3; color: #fff; font-size: 15px; font-weight: 600;
+            box-shadow: 0 2px 10px rgba(0,113,227,.35); transition: background .15s, transform .1s;
+            white-space: nowrap;
+        }
+        .btn-primary:hover { background: #0077ED; }
+        .btn-primary:active { transform: scale(.97); }
+        .btn-primary:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+        .btn-ghost {
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+            height: 36px; padding: 0 14px; border-radius: 10px; cursor: pointer;
+            background: transparent; color: #0071E3; font-size: 13.5px; font-weight: 600;
+            border: 1.5px solid #D2D2D7; transition: background .15s, border-color .15s; white-space: nowrap;
+        }
+        .btn-ghost:hover { background: rgba(0,113,227,.06); border-color: #0071E3; }
+        .dark .btn-ghost { color: #0A84FF; border-color: #48484A; }
+        .dark .btn-ghost:hover { background: rgba(10,132,255,.12); border-color: #0A84FF; }
+        .icon-btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; border-radius: 9px; border: none; cursor: pointer;
+            background: transparent; color: inherit; transition: background .15s;
+        }
+        .icon-btn:hover { background: rgba(0,0,0,.06); }
+        .dark .icon-btn:hover { background: rgba(255,255,255,.1); }
+        :focus-visible { outline: 2.5px solid #0071E3; outline-offset: 2px; }
+        .dark :focus-visible { outline-color: #0A84FF; }
+
+        /* iOS 토글 */
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; flex-shrink: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #48484A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2.5px solid #0071E3; outline-offset: 2px; }
+        .ios-switch .knob { position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s; }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        /* ── KPI ── */
+        .kpi { padding: 14px 16px; border-radius: 14px; background: #fff; border: 1px solid rgba(0,0,0,.05); min-width: 0; }
+        .dark .kpi { background: #1C1C1E; border-color: rgba(255,255,255,.07); }
+        .kpi-label { font-size: 12px; font-weight: 600; color: #6E6E73; }
+        .dark .kpi-label { color: #98989D; }
+        .kpi-value { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+        .kpi-sub { font-size: 12px; color: #6E6E73; margin-top: 2px; }
+        .dark .kpi-sub { color: #98989D; }
+
+        /* ── 칩 / 필 ── */
+        .pill { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+        .pill-red { background: rgba(255,59,48,.10); color: #D70015; }
+        .pill-blue { background: rgba(0,113,227,.10); color: #0062C4; }
+        .pill-gray { background: rgba(0,0,0,.05); color: #6E6E73; }
+        .pill-green { background: rgba(52,199,89,.14); color: #1E7A34; }
+        .pill-amber { background: rgba(255,159,10,.16); color: #A04A00; }
+        .dark .pill-red { background: rgba(255,69,58,.18); color: #FF6961; }
+        .dark .pill-blue { background: rgba(10,132,255,.20); color: #5EB0FF; }
+        .dark .pill-gray { background: rgba(255,255,255,.08); color: #AEAEB2; }
+        .dark .pill-green { background: rgba(48,209,88,.18); color: #30D158; }
+        .dark .pill-amber { background: rgba(255,159,10,.20); color: #FFB340; }
+
+        .seg { display: inline-flex; padding: 3px; border-radius: 11px; background: rgba(0,0,0,.05); gap: 2px; flex-wrap: wrap; }
+        .dark .seg { background: rgba(255,255,255,.08); }
+        .seg button {
+            height: 32px; padding: 0 14px; border: none; border-radius: 9px; cursor: pointer;
+            background: transparent; color: inherit; font-size: 13px; font-weight: 600; white-space: nowrap;
+        }
+        .seg button[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+        .dark .seg button[aria-pressed="true"] { background: #3A3A3C; }
+        .seg .cnt { margin-left: 4px; font-variant-numeric: tabular-nums; opacity: .65; }
+
+        /* ── 입력오류 카드 ── */
+        .zerr-card { border-radius: 14px; border: 1px solid rgba(0,0,0,.07); background: #fff; display: flex; flex-direction: column; min-width: 0; }
+        .dark .zerr-card { background: #1C1C1E; border-color: rgba(255,255,255,.08); }
+        .zerr-card.has-msg { border-left: 4px solid #FF9F0A; }
+        .zerr-card.is-empty { opacity: .75; }
+        .zerr-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 14px 10px 16px; }
+        .zerr-title { font-size: 14.5px; font-weight: 700; line-height: 1.35; }
+        .zerr-code { font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #6E6E73; margin-top: 2px; }
+        .dark .zerr-code { color: #98989D; }
+        .zerr-lines { padding: 0 16px 6px; }
+        .zerr-lines li {
+            font-size: 13.5px; line-height: 1.6; padding: 6px 0; border-top: 1px solid rgba(0,0,0,.05);
+            overflow-wrap: anywhere; white-space: pre-wrap; display: flex; gap: 8px;
+        }
+        .dark .zerr-lines li { border-top-color: rgba(255,255,255,.06); }
+        .zerr-lines li .ln { flex-shrink: 0; width: 22px; text-align: right; font-size: 11.5px; color: #8E8E93; font-variant-numeric: tabular-nums; padding-top: 2px; }
+        .zerr-empty { padding: 2px 16px 14px; font-size: 13px; color: #6E6E73; }
+        .dark .zerr-empty { color: #98989D; }
+        .zerr-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 4px 14px 14px 16px; margin-top: auto; }
+        .link-btn { background: none; border: none; padding: 4px 0; cursor: pointer; color: #0071E3; font-size: 13px; font-weight: 600; }
+        .dark .link-btn { color: #0A84FF; }
+        details.prev summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: #6E6E73; list-style: none; padding: 4px 0; }
+        details.prev summary::-webkit-details-marker { display: none; }
+        .dark details.prev summary { color: #98989D; }
+        details.prev pre {
+            margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.035);
+            font-family: inherit; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+            color: #6E6E73;
+        }
+        .dark details.prev pre { background: rgba(255,255,255,.05); color: #AEAEB2; }
+
+        /* ── 데이터 테이블 (클래스명 table 은 Tailwind/Bootstrap 과 충돌하므로 dtbl) ── */
+        .dtbl-wrap { overflow: auto; max-height: 620px; }
+        .dtbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+        .dtbl th {
+            position: sticky; top: 0; z-index: 2; background: #FAFAFC; color: #6E6E73; text-align: left;
+            font-size: 12px; font-weight: 700; padding: 10px 12px; border-bottom: 1.5px solid #E5E5EA; white-space: nowrap;
+        }
+        .dtbl th .code { display: block; font-weight: 500; font-size: 11px; font-family: ui-monospace, Menlo, Consolas, monospace; opacity: .8; }
+        .dtbl td { padding: 9px 12px; border-bottom: 1px solid #F0F0F2; vertical-align: top; }
+        .dtbl tbody tr:hover td { background: rgba(0,113,227,.05); }
+        .dtbl .sticky-col { position: sticky; left: 0; z-index: 1; background: #fff; }
+        .dtbl th.sticky-col { z-index: 3; background: #FAFAFC; }
+        .dtbl .num { font-variant-numeric: tabular-nums; text-align: right; }
+        .dtbl .val { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 520px; }
+        .dtbl .nowrap { white-space: nowrap; }
+        .dark .dtbl th, .dark .dtbl th.sticky-col { background: #232325; color: #98989D; border-bottom-color: #38383A; }
+        .dark .dtbl td { border-bottom-color: #2C2C2E; }
+        .dark .dtbl .sticky-col { background: #1C1C1E; }
+        .dark .dtbl tbody tr:hover td { background: rgba(10,132,255,.10); }
+        .v-before { color: #8E8E93; text-decoration: line-through; text-decoration-color: rgba(142,142,147,.6); }
+        .v-after { font-weight: 600; }
+
+        /* ── 진행 표시 ── */
+        .spinner {
+            width: 40px; height: 40px; border-radius: 50%;
+            border: 3.5px solid rgba(0,113,227,.15); border-top-color: #0071E3;
+            animation: spin .9s linear infinite;
+        }
+        .dark .spinner { border-color: rgba(10,132,255,.2); border-top-color: #0A84FF; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .progress-track { height: 6px; border-radius: 999px; background: rgba(0,0,0,.06); overflow: hidden; }
+        .dark .progress-track { background: rgba(255,255,255,.08); }
+        .progress-bar { height: 100%; width: 40%; border-radius: 999px; background: #0071E3; animation: indet 1.6s ease-in-out infinite; }
+        .dark .progress-bar { background: #0A84FF; }
+        @keyframes indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+        @media (prefers-reduced-motion: reduce) {
+            .spinner { animation-duration: 3s; }
+            .progress-bar { animation: none; width: 100%; opacity: .35; }
+            * { transition-duration: .01ms !important; }
+        }
+        .step-list li { display: flex; align-items: center; gap: 10px; font-size: 13.5px; padding: 5px 0; }
+        .step-dot { width: 8px; height: 8px; border-radius: 50%; background: #C7C7CC; flex-shrink: 0; }
+        .step-list li.on .step-dot { background: #0071E3; box-shadow: 0 0 0 4px rgba(0,113,227,.15); }
+        .dark .step-list li.on .step-dot { background: #0A84FF; }
+
+        .toast {
+            position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0;
+            padding: 10px 18px; border-radius: 12px; background: #1D1D1F; color: #fff; font-size: 13.5px; font-weight: 600;
+            box-shadow: 0 8px 30px rgba(0,0,0,.25); transition: opacity .2s, transform .2s; z-index: 100; pointer-events: none;
+        }
+        .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        .dark .toast { background: #F5F5F7; color: #1D1D1F; }
+
+        .is-off { display: none !important; }
+        .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 200; padding: 8px 14px; border-radius: 8px; background: #0071E3; color: #fff; }
+        .skip-link:focus { left: 12px; }
+    </style>
+</head>
+
+<body class="min-h-screen">
+<a href="#mainContent" class="skip-link">본문으로 건너뛰기</a>
+
+<!-- ═══════════ Left Sidebar ═══════════ -->
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+
+<div id="appContent">
+
+<!-- ═══════════ Top Bar ═══════════ -->
+<header class="sticky top-0 z-40 backdrop-blur-xl bg-white/70 dark:bg-black/60 border-b border-black/5 dark:border-white/10">
+    <div class="max-w-[1600px] mx-auto px-6 h-[58px] flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <button type="button" id="sbToggle" class="icon-btn -ml-2" aria-label="사이드바 열기/닫기">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="w-8 h-8 rounded-[9px] bg-gradient-to-br from-apple-blue to-indigo-500 flex items-center justify-center shadow-btn" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h2M14 10h2M8 14h2M14 14h2M8 18h8"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-[16px] font-bold tracking-tight leading-none">종속사양 산출</h1>
+                <p class="text-[11px] muted leading-none mt-[3px]">Dependent Spec Calculation · 조회 전용</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="text-[12.5px] font-medium muted" id="themeLabel">다크모드</span>
+            <label class="ios-switch" title="다크모드">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="track"></span><span class="knob"></span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main id="mainContent" class="max-w-[1600px] mx-auto px-6 py-8 space-y-6" tabindex="-1">
+
+    <!-- ═══════════ Hero ═══════════ -->
+    <section class="pt-1">
+        <h2 class="text-[28px] font-bold tracking-tight leading-tight">호기 종속사양 산출</h2>
+        <p class="text-[14.5px] muted mt-1">
+            호기의 영업사양으로 층별사양을 만들고 AUTO 로직을 돌려, 기계·전기 미품목과 에러 메시지 같은 종속사양을 산출합니다.
+            PLM <b>autoSpecCalc4</b>(4회 반복)와 같은 결과이며, <b>PLM 에는 저장하지 않습니다.</b>
+        </p>
+    </section>
+
+    <!-- ═══════════ 입력 ═══════════ -->
+    <section class="panel" aria-labelledby="formTitle">
+        <form id="calcForm" class="panel-body" novalidate>
+            <h3 id="formTitle" class="sr-only">산출 조건</h3>
+            <div class="flex flex-wrap items-start gap-4">
+                <div class="w-full sm:w-[260px]">
+                    <label for="hogi" class="field-label">호기번호 <span aria-hidden="true" class="text-red-500">*</span></label>
+                    <input id="hogi" name="hogi" type="text" class="form-input hogi" placeholder="예: 206663L01"
+                           autocomplete="off" spellcheck="false" required aria-required="true" aria-describedby="hogiHelp hogiError">
+                    <p id="hogiError" class="field-error is-off" role="alert"></p>
+                </div>
+                <div class="w-[140px]">
+                    <label for="iterations" class="field-label">반복 횟수</label>
+                    <select id="iterations" class="form-select">
+                        <option value="1">1회</option><option value="2">2회</option><option value="3">3회</option>
+                        <option value="4" selected>4회 (PLM 기본)</option>
+                        <option value="5">5회</option><option value="6">6회</option><option value="8">8회</option><option value="10">10회</option>
+                    </select>
+                </div>
+                <div>
+                    <span class="field-label" id="stableLabel">안정되면 중단</span>
+                    <div class="flex items-center gap-2 h-[44px]">
+                        <label class="ios-switch">
+                            <input type="checkbox" id="stopWhenStable" checked aria-labelledby="stableLabel" aria-describedby="stableHelp">
+                            <span class="track"></span><span class="knob"></span>
+                        </label>
+                        <span id="stableHelp" class="text-[12.5px] muted max-w-[260px] leading-snug">바뀐 값이 없는 회차에서 멈춥니다. 결과는 끝까지 돌린 것과 같고 더 빠릅니다.</span>
+                    </div>
+                </div>
+                <div class="sm:ml-auto">
+                    <span class="field-label" aria-hidden="true">&nbsp;</span>
+                    <button type="submit" id="runBtn" class="btn-primary">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 9-14 9V3z"/></svg>
+                        종속사양 산출
+                    </button>
+                </div>
+            </div>
+            <p id="hogiHelp" class="text-[12.5px] muted mt-3">
+                엘리베이터 공사정보(WIP)만 산출할 수 있습니다. 호기당 보통 <b>2~6분</b> 걸립니다.
+            </p>
+        </form>
+    </section>
+
+    <!-- ═══════════ 상태 (안내 / 진행 / 오류) ═══════════ -->
+    <section id="stateArea" aria-live="polite">
+        <!-- 처음 화면 -->
+        <div id="stateIdle" class="panel">
+            <div class="panel-body flex items-center gap-4 py-8">
+                <span class="tile tile-blue" style="width:44px;height:44px;border-radius:12px" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+                </span>
+                <div>
+                    <p class="text-[15px] font-semibold">호기번호를 입력하고 <b>종속사양 산출</b>을 누르세요.</p>
+                    <p class="text-[13px] muted mt-1">결과에서 기계·전기 미품목, 에러 메시지, 부품인증, 바뀐 사양, 층별사양을 볼 수 있습니다.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 진행 중 -->
+        <div id="stateLoading" class="panel is-off" role="status">
+            <div class="panel-body">
+                <div class="flex items-center gap-4">
+                    <div class="spinner" aria-hidden="true"></div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[16px] font-bold"><span id="loadingHogi"></span> 종속사양 산출 중…</p>
+                        <p class="text-[13px] muted mt-0.5">경과 <b id="elapsed" class="tabular-nums">0:00</b> · 보통 2~6분 걸립니다. 이 화면을 닫지 마세요.</p>
+                    </div>
+                    <button type="button" id="cancelBtn" class="btn-ghost">대기 취소</button>
+                </div>
+                <div class="progress-track mt-4" aria-hidden="true"><div class="progress-bar"></div></div>
+                <ul class="step-list mt-4" id="stepList">
+                    <li data-at="0"><span class="step-dot"></span>공사정보(WIP) 조회</li>
+                    <li data-at="3"><span class="step-dot"></span>층별사양 생성 · 층구분 / 층위치 / 부정지층 계산</li>
+                    <li data-at="8"><span class="step-dot"></span>AUTO 로직 계산 (호기 → 층별) · 회차 반복</li>
+                    <li data-at="60"><span class="step-dot"></span>입력오류 메시지 취합 · 다음 회차 확인</li>
+                </ul>
+                <p class="text-[12px] muted mt-2">대기 취소는 화면 대기만 멈춥니다. 서버 산출은 끝까지 진행되며, 그동안 같은 호기는 다시 실행할 수 없습니다.</p>
+            </div>
+        </div>
+
+        <!-- 오류 -->
+        <div id="stateError" class="panel is-off" role="alert">
+            <div class="panel-body flex items-start gap-4">
+                <span class="tile tile-red" style="width:40px;height:40px;border-radius:12px" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+                </span>
+                <div class="flex-1 min-w-0">
+                    <p class="text-[15px] font-bold">산출하지 못했습니다</p>
+                    <p id="errorMsg" class="text-[13.5px] mt-1" style="overflow-wrap:anywhere"></p>
+                    <p class="text-[12.5px] muted mt-2">호기번호를 확인하고 다시 시도하세요. 계속 실패하면 PLM 에서 공사정보(WIP)가 있는지 확인하세요.</p>
+                </div>
+                <button type="button" id="retryBtn" class="btn-ghost">다시 시도</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ═══════════ 결과 ═══════════ -->
+    <div id="resultArea" class="space-y-6 is-off">
+
+        <!-- 요약 -->
+        <section aria-labelledby="sumTitle">
+            <div class="flex flex-wrap items-end justify-between gap-3 mb-3">
+                <div>
+                    <h3 id="sumTitle" class="text-[20px] font-bold tracking-tight"><span id="sumHogi"></span> 산출 결과</h3>
+                    <p id="sumDesc" class="text-[13px] muted mt-0.5"></p>
+                </div>
+                <div id="iterChips" class="flex flex-wrap gap-1.5" aria-label="회차별 변경"></div>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3" id="kpiRow"></div>
+        </section>
+
+        <!-- 입력오류 -->
+        <section class="panel" aria-labelledby="zerrTitle">
+            <div class="panel-head divider">
+                <span class="tile tile-amber" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+                </span>
+                <div class="flex-1 min-w-[200px]">
+                    <h3 id="zerrTitle" class="panel-title">입력오류 · 미품목 · 에러 메시지</h3>
+                    <p class="text-[12.5px] muted">산출 후 값입니다. <span class="pill pill-blue" style="height:18px">변경</span> 표시는 산출 전(PLM 현재값)과 다른 항목입니다.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="seg" role="group" aria-label="분류" id="zerrFilter"></div>
+                    <label class="flex items-center gap-2 text-[13px] font-medium cursor-pointer">
+                        <span class="ios-switch" style="width:40px;height:24px">
+                            <input type="checkbox" id="onlyFilled" aria-label="내용 있는 항목만">
+                            <span class="track"></span><span class="knob" style="width:19px;height:19px"></span>
+                        </span>
+                        내용 있는 항목만
+                    </label>
+                </div>
+            </div>
+            <div class="panel-body space-y-7" id="zerrGroups"></div>
+        </section>
+
+        <!-- 바뀐 사양 -->
+        <section class="panel" aria-labelledby="chgTitle">
+            <div class="panel-head divider">
+                <span class="tile tile-blue" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-4 4M3 7h18M7 21l-4-4 4-4M21 17H3"/></svg>
+                </span>
+                <div class="flex-1 min-w-[200px]">
+                    <h3 id="chgTitle" class="panel-title">바뀐 사양 <span id="chgCount" class="pill pill-gray ml-1"></span></h3>
+                    <p class="text-[12.5px] muted">PLM 현재값 → 산출 후 값 (PLM 에서 산출하면 저장될 값)</p>
+                </div>
+                <label for="chgSearch" class="sr-only">바뀐 사양 검색</label>
+                <input id="chgSearch" type="search" class="form-input" style="width:240px;height:38px;font-size:13.5px" placeholder="특성코드 / 한글명 검색">
+            </div>
+            <div class="dtbl-wrap">
+                <table class="dtbl">
+                    <thead><tr><th class="sticky-col">특성코드</th><th>한글명</th><th>산출 전</th><th>산출 후</th></tr></thead>
+                    <tbody id="chgBody"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 층별사양 -->
+        <section class="panel" aria-labelledby="floorTitle">
+            <div class="panel-head divider">
+                <span class="tile tile-green" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5M3 17l9 5 9-5"/></svg>
+                </span>
+                <div class="flex-1 min-w-[200px]">
+                    <h3 id="floorTitle" class="panel-title">층별사양 <span id="floorCount" class="pill pill-gray ml-1"></span></h3>
+                    <p class="text-[12.5px] muted" id="floorDesc"></p>
+                </div>
+                <label class="flex items-center gap-2 text-[13px] font-medium cursor-pointer">
+                    <span class="ios-switch" style="width:40px;height:24px">
+                        <input type="checkbox" id="floorAllCols" aria-label="빈 열도 보기">
+                        <span class="track"></span><span class="knob" style="width:19px;height:19px"></span>
+                    </span>
+                    빈 열도 보기
+                </label>
+            </div>
+            <div class="dtbl-wrap">
+                <table class="dtbl" id="floorTable"><thead></thead><tbody></tbody></table>
+            </div>
+        </section>
+
+        <!-- 실행 정보 -->
+        <section class="panel" aria-labelledby="diagTitle">
+            <div class="panel-head divider">
+                <span class="tile tile-blue" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>
+                </span>
+                <h3 id="diagTitle" class="panel-title flex-1">실행 정보 · PID 오류 · 참고</h3>
+            </div>
+            <div class="panel-body space-y-4" id="diagBody"></div>
+        </section>
+    </div>
+
+    <footer class="pt-4 pb-8 text-center">
+        <p class="text-[12px] muted">Copyright © 2026 <b>수배로직설계팀</b>. 종속사양 산출은 PLM DB 를 조회만 합니다.</p>
+    </footer>
+</main>
+</div><!-- /#appContent -->
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+(function () {
+    const $ = (id) => document.getElementById(id);
+
+    // ───────────────────────── 테마
+    (function initTheme() {
+        const dark = localStorage.getItem('theme') !== 'light';
+        document.documentElement.classList.toggle('dark', dark);
+        $('darkModeToggle').checked = dark;
+        $('themeLabel').textContent = dark ? '다크모드' : '라이트모드';
+    })();
+    $('darkModeToggle').addEventListener('change', function () {
+        document.documentElement.classList.toggle('dark', this.checked);
+        localStorage.setItem('theme', this.checked ? 'dark' : 'light');
+        $('themeLabel').textContent = this.checked ? '다크모드' : '라이트모드';
+    });
+    document.querySelectorAll('#sidebar .sb-link').forEach(a => a.classList.remove('active'));
+    const sbLink = document.querySelector('#sidebar a[href="/jongsuk/calc"]');
+    if (sbLink) sbLink.classList.add('active');
+
+    // ───────────────────────── 입력오류 필드 정의
+    // parts : 한 메시지가 길어서 나뉘어 저장되는 필드들 (_1 이 1800자를 넘으면 _2, _3 로 이어짐)
+    const MORE_MSG = '입력오류메시지가 추가로 있으니 필히 <입력오류 확인> 버튼을 클릭하여 전체 내용을 확인할 것!!!';
+    const zerr = (code) => ({ code: code, parts: [code + '_1', code + '_2', code + '_3'] });
+    const ZERR_GROUPS = {
+        mec:    { label: '기계', items: ['EL_ZERR_M1', 'EL_ZERR_M2', 'EL_ZERR_M3', 'EL_ZERR_M4', 'EL_ZERR_M5', 'EL_ZERR_M6'].map(zerr) },
+        elec:   { label: '전기', items: ['EL_ZERR_E1', 'EL_ZERR_E2', 'EL_ZERR_E3', 'EL_ZERR_E4', 'EL_ZERR_E5', 'EL_ZERR_E6'].map(zerr) },
+        common: { label: '공통 · 자동입력', items: ['EL_ZERR_C', 'EL_ZERR_A'].map(zerr) },
+        floor:  { label: '층별 취합 (기존)', items: [
+            { code: 'EL_ZERR1', parts: ['EL_ZERR1', 'EL_ZERR3'] },
+            { code: 'EL_ZERR2', parts: ['EL_ZERR2'] }
+        ] }
+    };
+    const FALLBACK_TITLE = {
+        EL_ZERR1: '층별 오류 메시지', EL_ZERR2: '층별 미품목 (층 묶음)',
+        EL_ZERR_C: '공통 에러 메시지', EL_ZERR_A: '자동 입력 오류'
+    };
+    const LINES_PREVIEW = 8;
+
+    // ───────────────────────── 상태
+    let result = null;
+    let zerrFilter = 'all';
+    let controller = null;
+    let timer = null;
+
+    // ───────────────────────── 유틸
+    const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmtSec = (ms) => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+    const fmtDur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + '초' : Math.floor(s / 60) + '분 ' + (s % 60) + '초'; };
+    const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); };
+
+    function showState(name) {
+        ['stateIdle', 'stateLoading', 'stateError'].forEach(id => $(id).classList.toggle('is-off', id !== name));
+        $('resultArea').classList.toggle('is-off', name !== 'result');
+        if (name === 'result') $('stateArea').querySelectorAll('.panel').forEach(p => p.classList.add('is-off'));
+    }
+
+    /** 나뉘어 저장된 메시지를 하나로 합친다 (_1 끝의 "추가로 있으니…" 안내문은 뺀다) */
+    function joinParts(map, parts) {
+        const vals = parts.map(k => String(map[k] == null ? '' : map[k]));
+        if (vals.length > 1 && vals.slice(1).some(v => v.trim())) {
+            const i = vals[0].indexOf(MORE_MSG);
+            if (i >= 0) vals[0] = vals[0].substring(0, i).replace(/\s+$/, '');
+        }
+        return vals.filter(v => v.trim()).join('\n').trim();
+    }
+    const toLines = (text) => text ? text.split('\n').map(s => s.trim()).filter(Boolean) : [];
+
+    // ───────────────────────── 실행
+    $('hogi').addEventListener('input', function () {
+        if (this.getAttribute('aria-invalid') === 'true') setFieldError('');
+    });
+
+    function setFieldError(msg) {
+        const input = $('hogi'), err = $('hogiError');
+        input.setAttribute('aria-invalid', msg ? 'true' : 'false');
+        err.textContent = msg;
+        err.classList.toggle('is-off', !msg);
+    }
+
+    $('calcForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        run();
+    });
+    $('retryBtn').addEventListener('click', run);
+    $('cancelBtn').addEventListener('click', function () {
+        if (controller) controller.abort();
+    });
+
+    async function run() {
+        const hogi = $('hogi').value.trim().toUpperCase();
+        if (!hogi) {
+            setFieldError('호기번호를 입력하세요.');
+            $('hogi').focus();
+            return;
+        }
+        if (!/^[0-9A-Z_\-]+$/.test(hogi)) {
+            setFieldError('호기번호는 영문 대문자, 숫자만 입력할 수 있습니다. (예: 206663L01)');
+            $('hogi').focus();
+            return;
+        }
+        setFieldError('');
+        $('hogi').value = hogi;
+        history.replaceState(null, '', '?hogi=' + encodeURIComponent(hogi));
+
+        const params = new URLSearchParams({
+            hogi: hogi,
+            iterations: $('iterations').value,
+            stopWhenStable: $('stopWhenStable').checked
+        });
+
+        controller = new AbortController();
+        startLoading(hogi);
+        try {
+            const res = await fetch('/jongsuk/api/calc?' + params, { signal: controller.signal });
+            let body = null;
+            try { body = await res.json(); } catch (ignore) { body = null; }
+            if (!res.ok) throw new Error((body && body.error) || ('서버 오류 (HTTP ' + res.status + ')'));
+            result = body;
+            render();
+            showState('result');
+            toast(hogi + ' 산출 완료 · ' + fmtDur(result.elapsedMs));
+            $('sumTitle').setAttribute('tabindex', '-1');
+            $('sumTitle').focus({ preventScroll: true });
+            $('sumTitle').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+        } catch (err) {
+            if (err.name === 'AbortError') {
+                showState(result ? 'result' : 'stateIdle');
+                toast('대기를 취소했습니다. 서버 산출은 계속 진행됩니다.');
+            } else {
+                $('errorMsg').textContent = err.message || String(err);
+                showState('stateError');
+            }
+        } finally {
+            stopLoading();
+        }
+    }
+
+    function startLoading(hogi) {
+        $('runBtn').disabled = true;
+        $('runBtn').setAttribute('aria-busy', 'true');
+        $('loadingHogi').textContent = hogi;
+        showState('stateLoading');
+        const t0 = Date.now();
+        const steps = Array.from(document.querySelectorAll('#stepList li'));
+        const tick = () => {
+            const sec = (Date.now() - t0) / 1000;
+            $('elapsed').textContent = fmtSec(Date.now() - t0);
+            steps.forEach(li => li.classList.toggle('on', sec >= Number(li.dataset.at)));
+        };
+        tick();
+        timer = setInterval(tick, 1000);
+    }
+
+    function stopLoading() {
+        clearInterval(timer);
+        controller = null;
+        $('runBtn').disabled = false;
+        $('runBtn').removeAttribute('aria-busy');
+    }
+
+    // ───────────────────────── 렌더
+    function render() {
+        renderSummary();
+        renderZerrFilter();
+        renderZerr();
+        renderChanges();
+        renderFloors();
+        renderDiag();
+    }
+
+    function renderSummary() {
+        const r = result;
+        $('sumHogi').textContent = r.hogi;
+        $('sumDesc').textContent = [r.description, r.iOuid, r.version ? '버전 ' + r.version : ''].filter(Boolean).join(' · ');
+
+        const filled = countFilled();
+        const kpis = [
+            { label: '입력오류 항목', value: filled.total, sub: '기계 ' + filled.mec + ' · 전기 ' + filled.elec },
+            { label: '바뀐 사양', value: r.changes.length, sub: 'PLM 현재값 대비' },
+            { label: '층별사양', value: r.floors.length, sub: '전체 ' + r.totalFloors.length + '개 층' },
+            { label: '실행 회차', value: r.executedIterations + ' / ' + r.requestedIterations,
+              sub: r.stableAt ? r.stableAt + '회차부터 안정' : '끝까지 변경됨' },
+            { label: 'PID 오류', value: r.pidErrors.length, sub: r.pidErrors.length ? '아래 실행 정보 확인' : '없음' },
+            { label: '소요 시간', value: fmtDur(r.elapsedMs), sub: '조회 전용 · 저장 안 함' }
+        ];
+        $('kpiRow').innerHTML = kpis.map(k =>
+            '<div class="kpi"><div class="kpi-label">' + esc(k.label) + '</div>'
+            + '<div class="kpi-value">' + esc(k.value) + '</div>'
+            + '<div class="kpi-sub">' + esc(k.sub) + '</div></div>').join('');
+
+        $('iterChips').innerHTML = r.iterations.map(it => {
+            const cls = it.changedCount ? 'pill-blue' : 'pill-green';
+            const txt = it.changedCount ? it.changedCount + '건 변경' : '변경 없음';
+            return '<span class="pill ' + cls + '" title="' + esc(it.changedFields.join(', ')) + '">'
+                + it.no + '회차 · ' + txt + ' · ' + fmtDur(it.elapsedMs) + '</span>';
+        }).join('');
+    }
+
+    function zerrItem(it) {
+        const after = joinParts(result.after, it.parts);
+        const before = joinParts(result.before, it.parts);
+        const firstPart = it.parts[0];
+        const title = result.fieldTitles[firstPart] || result.fieldTitles[it.code] || FALLBACK_TITLE[it.code] || it.code;
+        return { code: it.code, title: title, after: after, before: before, lines: toLines(after), changed: after !== before };
+    }
+
+    function countFilled() {
+        const c = { total: 0, mec: 0, elec: 0 };
+        Object.keys(ZERR_GROUPS).forEach(g => ZERR_GROUPS[g].items.forEach(it => {
+            if (joinParts(result.after, it.parts)) { c.total++; if (c[g] !== undefined) c[g]++; }
+        }));
+        return c;
+    }
+
+    function renderZerrFilter() {
+        const opts = [{ key: 'all', label: '전체' }].concat(Object.keys(ZERR_GROUPS).map(k => ({ key: k, label: ZERR_GROUPS[k].label })));
+        $('zerrFilter').innerHTML = opts.map(o => {
+            const items = o.key === 'all' ? Object.values(ZERR_GROUPS).flatMap(g => g.items) : ZERR_GROUPS[o.key].items;
+            const n = items.filter(it => joinParts(result.after, it.parts)).length;
+            return '<button type="button" data-key="' + o.key + '" aria-pressed="' + (zerrFilter === o.key) + '">'
+                + esc(o.label) + '<span class="cnt">' + n + '</span></button>';
+        }).join('');
+    }
+
+    $('zerrFilter').addEventListener('click', function (e) {
+        const b = e.target.closest('button[data-key]');
+        if (!b) return;
+        zerrFilter = b.dataset.key;
+        this.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        renderZerr();
+    });
+    $('onlyFilled').addEventListener('change', renderZerr);
+
+    function renderZerr() {
+        const onlyFilled = $('onlyFilled').checked;
+        const keys = zerrFilter === 'all' ? Object.keys(ZERR_GROUPS) : [zerrFilter];
+        let html = '';
+        keys.forEach(g => {
+            const items = ZERR_GROUPS[g].items.map(zerrItem).filter(x => !onlyFilled || x.lines.length);
+            const filled = items.filter(x => x.lines.length).length;
+            html += '<div><div class="flex items-center gap-2 mb-3">'
+                + '<h4 class="text-[15px] font-bold">' + esc(ZERR_GROUPS[g].label) + '</h4>'
+                + '<span class="pill ' + (filled ? 'pill-amber' : 'pill-gray') + '">' + filled + '개 항목에 내용 있음</span></div>';
+            if (!items.length) {
+                html += '<p class="text-[13px] muted">내용이 있는 항목이 없습니다.</p></div>';
+                return;
+            }
+            html += '<div class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3">' + items.map(zerrCard).join('') + '</div></div>';
+        });
+        $('zerrGroups').innerHTML = html;
+    }
+
+    function zerrCard(x) {
+        const has = x.lines.length > 0;
+        let h = '<article class="zerr-card ' + (has ? 'has-msg' : 'is-empty') + '" aria-label="' + esc(x.title) + '">'
+            + '<div class="zerr-head"><div class="flex-1 min-w-0">'
+            + '<div class="zerr-title">' + esc(x.title) + '</div>'
+            + '<div class="zerr-code">' + esc(x.code) + '</div></div>'
+            + '<div class="flex items-center gap-1.5 flex-wrap justify-end">'
+            + (x.changed ? '<span class="pill pill-blue">변경</span>' : '')
+            + (has ? '<span class="pill pill-amber">' + x.lines.length + '줄</span>' : '<span class="pill pill-green">없음</span>')
+            + (has ? '<button type="button" class="icon-btn" data-copy="' + esc(x.code) + '" aria-label="' + esc(x.title) + ' 복사" title="복사">'
+                + '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg></button>' : '')
+            + '</div></div>';
+
+        if (has) {
+            h += '<ol class="zerr-lines">' + x.lines.map((ln, i) =>
+                '<li' + (i >= LINES_PREVIEW ? ' class="is-off" data-more' : '') + '><span class="ln">' + (i + 1) + '</span><span>' + esc(ln) + '</span></li>').join('') + '</ol>';
+        } else {
+            h += '<p class="zerr-empty">산출 결과 메시지가 없습니다.</p>';
+        }
+
+        const foot = [];
+        if (x.lines.length > LINES_PREVIEW)
+            foot.push('<button type="button" class="link-btn" data-expand aria-expanded="false">' + (x.lines.length - LINES_PREVIEW) + '줄 더 보기</button>');
+        if (x.changed)
+            foot.push('<details class="prev w-full"><summary>산출 전 값 (PLM 현재값) 보기</summary><pre>' + (x.before ? esc(x.before) : '(비어 있음)') + '</pre></details>');
+        if (foot.length) h += '<div class="zerr-foot">' + foot.join('') + '</div>';
+        return h + '</article>';
+    }
+
+    $('zerrGroups').addEventListener('click', async function (e) {
+        const exp = e.target.closest('[data-expand]');
+        if (exp) {
+            const card = exp.closest('.zerr-card');
+            const open = exp.getAttribute('aria-expanded') !== 'true';
+            card.querySelectorAll('li[data-more]').forEach(li => li.classList.toggle('is-off', !open));
+            exp.setAttribute('aria-expanded', String(open));
+            exp.textContent = open ? '접기' : card.querySelectorAll('li[data-more]').length + '줄 더 보기';
+            return;
+        }
+        const cp = e.target.closest('[data-copy]');
+        if (cp) {
+            const it = Object.values(ZERR_GROUPS).flatMap(g => g.items).find(i => i.code === cp.dataset.copy);
+            const text = it ? joinParts(result.after, it.parts) : '';
+            try { await navigator.clipboard.writeText(text); toast('복사했습니다.'); }
+            catch (ignore) { fallbackCopy(text); }
+        }
+    });
+
+    function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); toast('복사했습니다.'); } catch (ignore) { toast('복사하지 못했습니다.'); }
+        ta.remove();
+    }
+
+    // 바뀐 사양
+    function renderChanges() {
+        const q = $('chgSearch').value.trim().toLowerCase();
+        const rows = result.changes.filter(c => !q || c.field.toLowerCase().includes(q) || String(c.title || '').toLowerCase().includes(q));
+        $('chgCount').textContent = result.changes.length + '건';
+        if (!result.changes.length) {
+            $('chgBody').innerHTML = '<tr><td colspan="4" class="muted" style="padding:20px 12px">바뀐 사양이 없습니다. PLM 현재값과 산출 결과가 같습니다.</td></tr>';
+            return;
+        }
+        if (!rows.length) {
+            $('chgBody').innerHTML = '<tr><td colspan="4" class="muted" style="padding:20px 12px">"' + esc(q) + '" 에 해당하는 사양이 없습니다.</td></tr>';
+            return;
+        }
+        $('chgBody').innerHTML = rows.map(c =>
+            '<tr><td class="sticky-col nowrap" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px">' + esc(c.field) + '</td>'
+            + '<td class="nowrap">' + esc(c.title || '') + '</td>'
+            + '<td class="val">' + (c.before ? '<span class="v-before">' + esc(c.before) + '</span>' : '<span class="muted">(비어 있음)</span>') + '</td>'
+            + '<td class="val">' + (c.after ? '<span class="v-after">' + esc(c.after) + '</span>' : '<span class="muted">(비어 있음)</span>') + '</td></tr>'
+        ).join('');
+    }
+    $('chgSearch').addEventListener('input', () => { if (result) renderChanges(); });
+
+    // 층별사양
+    const FLOOR_FIRST = ['md$index', 'FLOOR_NAME', 'EL_AFFT', 'EL_ARFT', 'EL_EFT', 'EL_EFPO', 'EL_EFLOORH', 'EL_EFLOORQ'];
+    const FLOOR_HIDE = ['md$number', 'md$description'];
+    const FLOOR_LABEL = { 'md$index': '순번', FLOOR_NAME: '층', EL_AFFT: '층표기 FRONT', EL_ARFT: '층표기 REAR' };
+
+    function renderFloors() {
+        const floors = result.floors;
+        $('floorCount').textContent = floors.length + '개';
+        $('floorDesc').textContent = floors.length
+            ? '전체 층 ' + result.totalFloors.join(', ')
+            : '층표기(EL_AFFT/EL_ARFT)가 없어 층별사양을 만들지 않았습니다.';
+
+        const all = $('floorAllCols').checked;
+        const keySet = new Set();
+        floors.forEach(f => Object.keys(f).forEach(k => keySet.add(k)));
+        const filled = (k) => floors.some(f => String(f[k] == null ? '' : f[k]).trim() !== '');
+        const rest = Array.from(keySet).filter(k => !FLOOR_FIRST.includes(k) && !FLOOR_HIDE.includes(k)).sort();
+        const cols = FLOOR_FIRST.filter(k => keySet.has(k)).concat(rest).filter(k => all || FLOOR_FIRST.includes(k) || filled(k));
+
+        const sorted = floors.slice().sort((a, b) => Number(a['md$index'] || 0) - Number(b['md$index'] || 0));
+        const th = (k, i) => '<th' + (i === 0 ? ' class="sticky-col"' : '') + '>'
+            + esc(FLOOR_LABEL[k] || result.floorFieldTitles[k] || k)
+            + (FLOOR_LABEL[k] || result.floorFieldTitles[k] ? '<span class="code">' + esc(k) + '</span>' : '') + '</th>';
+        const table = $('floorTable');
+        table.tHead.innerHTML = '<tr>' + cols.map(th).join('') + '</tr>';
+        table.tBodies[0].innerHTML = sorted.length ? sorted.map(f => '<tr>' + cols.map((k, i) => {
+            const v = f[k] == null ? '' : f[k];
+            const cls = i === 0 ? 'sticky-col num' : (k === 'md$index' || k === 'EL_EFLOORH' || k === 'EL_EFLOORQ' ? 'num' : 'nowrap');
+            return '<td class="' + cls + '">' + esc(v) + '</td>';
+        }).join('') + '</tr>').join('')
+            : '<tr><td class="muted" style="padding:20px 12px">층별사양이 없습니다.</td></tr>';
+    }
+    $('floorAllCols').addEventListener('change', () => { if (result) renderFloors(); });
+
+    // 실행 정보
+    function renderDiag() {
+        const r = result;
+        let h = '';
+        h += '<div><p class="text-[13.5px] font-semibold mb-2">회차별 변경</p><div class="dtbl-wrap" style="max-height:none"><table class="dtbl">'
+            + '<thead><tr><th>회차</th><th>바뀐 필드</th><th>층</th><th>PID 오류</th><th>소요</th></tr></thead><tbody>'
+            + r.iterations.map(it => '<tr><td class="num">' + it.no + '</td>'
+                + '<td class="val">' + (it.changedCount ? '<b>' + it.changedCount + '건</b> · ' + esc(it.changedFields.join(', ')) : '<span class="muted">변경 없음 (안정)</span>') + '</td>'
+                + '<td class="num">' + it.floorCount + '</td><td class="num">' + it.pidErrorCount + '</td><td class="num nowrap">' + fmtDur(it.elapsedMs) + '</td></tr>').join('')
+            + '</tbody></table></div></div>';
+
+        if (r.warnings.length)
+            h += '<div><p class="text-[13.5px] font-semibold mb-2">참고</p><ul class="space-y-1">'
+                + r.warnings.map(w => '<li class="text-[13px] flex gap-2"><span class="pill pill-amber">주의</span><span style="overflow-wrap:anywhere">' + esc(w) + '</span></li>').join('') + '</ul></div>';
+
+        h += '<div><p class="text-[13.5px] font-semibold mb-2">PID 오류 (마지막 회차)</p>';
+        h += r.pidErrors.length
+            ? '<div class="dtbl-wrap" style="max-height:360px"><table class="dtbl"><thead><tr><th>대상</th><th>PID</th><th>오류</th></tr></thead><tbody>'
+                + r.pidErrors.map(e => '<tr><td class="nowrap">' + esc(e.target) + '</td><td class="nowrap">' + esc(e.pid) + '</td><td class="val">' + esc(e.message) + '</td></tr>').join('')
+                + '</tbody></table></div>'
+            : '<p class="text-[13px] flex items-center gap-2"><span class="pill pill-green">정상</span>AUTO PID 실행 오류가 없습니다.</p>';
+        h += '</div>';
+
+        if (r.notApplied.length)
+            h += '<div><p class="text-[13.5px] font-semibold mb-2">반영되지 않은 AUTO 결과 <span class="muted font-normal">(PLM 도 반영하지 않는 값)</span></p>'
+                + '<div class="dtbl-wrap" style="max-height:300px"><table class="dtbl"><thead><tr><th>대상</th><th>특성코드</th><th>값</th><th>사유</th></tr></thead><tbody>'
+                + r.notApplied.map(n => '<tr><td class="nowrap">' + esc(n.target) + '</td><td class="nowrap">' + esc(n.field) + '</td><td class="val">' + esc(n.value) + '</td><td>' + esc(n.reason) + '</td></tr>').join('')
+                + '</tbody></table></div></div>';
+
+        $('diagBody').innerHTML = h;
+    }
+
+    // ───────────────────────── 시작 : ?hogi= 로 열면 입력칸만 채운다 (수 분 걸리므로 자동 실행하지 않음)
+    const qHogi = new URLSearchParams(location.search).get('hogi');
+    if (qHogi) $('hogi').value = qHogi.toUpperCase();
+    $('hogi').focus();
+})();
+</script>
+</body>
+</html>
