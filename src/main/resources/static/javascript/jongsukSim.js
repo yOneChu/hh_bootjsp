@@ -843,6 +843,14 @@
             + (cmt ? line('주석', diffText(oldCmt, cmt).html, 'pinfo-cmt') : oldCmt ? line('주석', markNew('없어짐'), 'pinfo-cmt') : '')
             + (p.spec ? line('사양', esc(p.spec), 'pinfo-spec') : '') + '</dl>';
     }
+    /** PID 로 계산된 하위부품 표 (펼침 행). 현재 PLM 과 비교하지 않는다 */
+    function childRow(r, idx) {
+        const hasColor = r.simChildren.some(c => c.color);
+        return '<tr class="child-row" id="bomChild_' + idx + '"><td colspan="4"><div class="child-box"><table class="child-tbl"><thead><tr><th>하위부품</th><th>자재명</th><th class="num">수량</th><th>주석</th>' + (hasColor ? '<th>도장</th>' : '') + '<th>사양</th><th>G/L</th></tr></thead><tbody>'
+            + r.simChildren.map(c => '<tr><td class="nowrap mono part">' + esc(c.partNo) + '</td><td>' + esc(c.partName) + '</td><td class="num">' + esc(c.qty || '-') + '</td><td class="val">' + esc(c.cmt) + '</td>'
+                + (hasColor ? '<td class="val">' + esc(c.color) + '</td>' : '') + '<td class="val">' + esc(c.spec) + '</td><td class="nowrap mono">' + esc(c.glCode) + '</td></tr>').join('')
+            + '</tbody></table></div></td></tr>';
+    }
     function renderBomTab() {
         const bom = state.result.bom;
         const s = bom.summary;
@@ -859,8 +867,9 @@
         let h = '<div class="flex flex-wrap items-center gap-3 mb-3">'
             + '<div class="seg" role="group" aria-label="변경 구분" id="bomFilter">' + filters.map(f => '<button type="button" data-f="' + f[0] + '" aria-pressed="' + (state.bomFilter === f[0]) + '">' + esc(f[1]) + '<span class="cnt">' + fmtN(f[2]) + '</span></button>').join('') + '</div>'
             + '<label for="bomQ" class="sr-only">BOM 검색</label><input id="bomQ" type="search" class="form-input sm" style="width:240px" placeholder="블럭, 자재번호, 사양, 주석" value="' + esc(state.bomQ) + '">'
-            + '<button type="button" id="bomCsv" class="btn-ghost sm ml-auto">CSV 받기</button></div>'
-            + '<p class="text-[12.5px] muted mb-3">현재 PLM BOM(1레벨 오더대상)과 시뮬레이션 결과를 블럭별로 비교합니다. <mark class="chg">노란 배경</mark> 은 수량·주석이 달라진 부분이고, <span class="pill pill-gray" style="height:18px">수정</span> 은 사람이 직접 고친 현재 BOM 항목입니다.</p>';
+            + '<button type="button" id="bomCsv" class="btn-ghost sm ml-auto">CSV 받기</button>'
+            + '<button type="button" id="bomExcel" class="btn-ghost sm">Excel 받기</button></div>'
+            + '<p class="text-[12.5px] muted mb-3">현재 PLM BOM(1레벨 오더대상)과 시뮬레이션 결과를 블럭별로 비교합니다. <mark class="chg">노란 배경</mark> 은 수량·주석이 달라진 부분이고, <span class="pill pill-gray" style="height:18px">수정</span> 은 사람이 직접 고친 현재 BOM 항목입니다.<br><b>하위부품</b> 은 시뮬레이션 자재 아래에서 수량·주석·도장이 PID 로 계산된 부품만 보여 주며, 현재 PLM 과 비교하지 않고 변경 건수에도 넣지 않습니다. 수량 <b>-</b> 는 PID 로 계산된 수량이 없다는 뜻입니다.</p>';
         if (bom.warnings.length) h += bom.warnings.map(w => '<p class="text-[13px] mb-2"><span class="pill pill-amber">주의</span> ' + esc(w) + '</p>').join('');
         const rows = bomRows();
         if (!rows.length) {
@@ -873,7 +882,7 @@
         const perBlock = new Map();
         rows.forEach(r => perBlock.set(r.blockNo, (perBlock.get(r.blockNo) || 0) + 1));
         let prev = null, body = '';
-        shown.forEach(r => {
+        shown.forEach((r, idx) => {
             if (r.blockNo !== prev) {
                 const blk = state.blockByNo.get(upper(r.blockNo));
                 body += '<tr class="grp"><td colspan="4"><span class="mono">' + esc(r.blockNo) + '</span>' + (blk && blk.name ? ' <span class="muted font-normal">' + esc(blk.name) + '</span>' : '') + '<span class="pill pill-gray grp-cnt">' + fmtN(perBlock.get(r.blockNo)) + '건</span></td></tr>';
@@ -884,13 +893,25 @@
             const simPart = { no: r.simPartNo, qty: r.simQty, cmt: r.simCmt, spec: r.simSpec };
             body += '<tr class="bom-row"><td class="nowrap"><span class="pill ' + t.cls + '">' + esc(t.label) + '</span></td>'
                 + '<td>' + partCell(bomPart, null, r.changeType === 'DELETE' || r.changeType === 'REPLACE') + '</td>'
-                + '<td class="sim-col">' + partCell(simPart, r.bomPartNo ? bomPart : null, false) + '</td>'
-                + '<td class="nowrap mono text-[12px]">' + esc(r.simGlcode || r.bomGlcode || '') + '</td></tr>';
+                + '<td class="sim-col">' + partCell(simPart, r.bomPartNo ? bomPart : null, false)
+                + (r.simChildren.length ? '<button type="button" class="link-btn child-btn" data-child="' + idx + '" aria-expanded="' + !!r.childOpen + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>하위부품 ' + fmtN(r.simChildren.length) + '개</button>' : '') + '</td>'
+                + '<td class="nowrap mono text-[12px]">' + esc(r.simGlcode || r.bomGlcode || '') + '</td></tr>'
+                + (r.childOpen ? childRow(r, idx) : '');
         });
         h += '<div class="dtbl-wrap"><table class="dtbl bom-tbl"><colgroup><col style="width:128px"><col><col><col style="width:88px"></colgroup><thead><tr><th>구분</th><th>현재 PLM BOM</th><th class="sim-col">시뮬레이션</th><th>G/L</th></tr></thead><tbody>' + body + '</tbody></table></div>';
         if (rows.length > shown.length) h += '<div class="text-center mt-3"><button type="button" class="btn-ghost" id="bomMore">' + fmtN(Math.min(BOM_PAGE, rows.length - shown.length)) + '건 더 보기 (' + fmtN(shown.length) + ' / ' + fmtN(rows.length) + ')</button></div>';
         $('tabPanel').innerHTML = h;
         bindBom();
+        // 하위부품 펼치기 : 스크롤 위치가 유지되도록 그 행만 넣고 뺀다
+        $('tabPanel').querySelector('.bom-tbl').addEventListener('click', e => {
+            const b = e.target.closest('[data-child]');
+            if (!b) return;
+            const idx = Number(b.dataset.child), r = shown[idx];
+            r.childOpen = !r.childOpen;
+            b.setAttribute('aria-expanded', String(r.childOpen));
+            if (r.childOpen) b.closest('tr').insertAdjacentHTML('afterend', childRow(r, idx));
+            else $('bomChild_' + idx).remove();
+        });
     }
     function bindBom() {
         const f = $('bomFilter');
@@ -901,23 +922,53 @@
         if (m) m.addEventListener('click', () => { state.bomShown += BOM_PAGE; renderBomTab(); });
         const c = $('bomCsv');
         if (c) c.addEventListener('click', bomCsv);
+        const x = $('bomExcel');
+        if (x) x.addEventListener('click', () => bomExcel(x));
+    }
+    /** 서버에 남아 있는 작업 결과로 엑셀을 만든다 (CSV 와 같이 현재 필터 · 검색 결과만) */
+    async function bomExcel(btn) {
+        const hogi = state.result.jongsuk.hogi;
+        btn.disabled = true;
+        btn.textContent = '만드는 중…';
+        try {
+            const res = await fetch('/jongsuk/api/sim/' + encodeURIComponent(state.resultMeta.jobId) + '/excel?' + new URLSearchParams({ filter: state.bomFilter, q: state.bomQ }));
+            if (!res.ok) {
+                const body = await res.json().catch(() => null);
+                throw new Error((body && body.error) || ('서버 오류 (HTTP ' + res.status + ')'));
+            }
+            saveBlob(await res.blob(), hogi, 'xlsx');
+        } catch (e) {
+            toast(e.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Excel 받기';
+        }
+    }
+    function saveBlob(blob, hogi, ext) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'SPEC_SIM_' + hogi + '_' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.' + ext;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
     function bomCsv() {
         const j = state.result.jongsuk;
         const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-        const head = ['호기', '블럭', '구분', '현재 자재', '현재 수량', '현재 주석', '현재 사양', '수정 여부', '시뮬 자재', '시뮬 수량', '시뮬 주석', '시뮬 사양', 'G/L'];
+        const head = ['호기', '블럭', '구분', '현재 자재', '현재 수량', '현재 주석', '현재 사양', '수정 여부', '시뮬 자재', '시뮬 수량', '시뮬 주석', '시뮬 사양', 'G/L',
+            '상위 자재', '하위 자재', '하위 자재명', '하위 수량', '하위 주석', '하위 도장', '하위 사양', '하위 G/L'];
         const lines = [head.map(q).join(',')];
-        bomRows().forEach(r => lines.push([j.hogi, r.blockNo, (CHANGE_TYPES[r.changeType] || {}).label || r.changeType, r.bomPartNo, r.bomQty, r.bomCmt, r.bomSpec, r.bomUCheck ? 'Y' : '',
-            r.simPartNo, r.simQty, r.simCmt, r.simSpec, r.simGlcode || r.bomGlcode].map(q).join(',')));
+        // 하위부품은 시뮬 자재 바로 아래에 한 행씩. 자재 수량 합계가 중복되지 않도록 자재 열은 비우고 뒤쪽 하위 열에만 적는다
+        bomRows().forEach(r => {
+            lines.push([j.hogi, r.blockNo, (CHANGE_TYPES[r.changeType] || {}).label || r.changeType, r.bomPartNo, r.bomQty, r.bomCmt, r.bomSpec, r.bomUCheck ? 'Y' : '',
+                r.simPartNo, r.simQty, r.simCmt, r.simSpec, r.simGlcode || r.bomGlcode, '', '', '', '', '', '', '', ''].map(q).join(','));
+            r.simChildren.forEach(c => lines.push([j.hogi, r.blockNo, '하위부품', '', '', '', '', '', '', '', '', '', '',
+                r.simPartNo, c.partNo, c.partName, c.qty, c.cmt, c.color, c.spec, c.glCode].map(q).join(',')));
+        });
         lines.push('');
         lines.push(q('지정한 영업사양'));
         j.overrides.forEach(o => lines.push([o.field, o.title, o.before, o.value, o.after].map(q).join(',')));
         const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'SPEC_SIM_' + j.hogi + '_' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.csv';
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        saveBlob(blob, j.hogi, 'csv');
     }
 
     // ── 지정한 영업사양

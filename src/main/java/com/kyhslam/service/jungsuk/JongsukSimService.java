@@ -3,6 +3,7 @@ package com.kyhslam.service.jungsuk;
 import com.kyhslam.service.simulate.BlockSimulateService;
 import com.kyhslam.util.jongsuk.JongsukBlockSpecLoader;
 import com.kyhslam.util.jongsuk.JongsukBomResult;
+import com.kyhslam.util.jongsuk.JongsukSimExcel;
 import com.kyhslam.util.jongsuk.JongsukCalc;
 import com.kyhslam.util.jongsuk.JongsukConsts;
 import com.kyhslam.util.jongsuk.JongsukException;
@@ -221,6 +222,22 @@ public class JongsukSimService {
     public Job getJob(String id) {
         purge();
         return id == null ? null : jobs.get(id);
+    }
+
+    /**
+     * 끝난 작업의 결과 엑셀 (다시 계산하지 않는다)
+     * @param filter 화면에서 고른 변경 구분 (CHANGED / ALL / ADD / DELETE / REPLACE / UPDATE / SAME)
+     * @param q      화면의 BOM 검색어
+     */
+    public byte[] excel(Job job, String filter, String q) throws Exception {
+        if (!JongsukSimExcel.isFilter(filter))
+            throw new JongsukException("변경 구분이 올바르지 않습니다 : " + filter);
+        if (job.result == null || job.result.get("bom") == null)
+            throw new JongsukException("엑셀로 받을 BOM 계산 결과가 없습니다.");
+        Map<String, String> names = new HashMap<>();
+        for (Map<String, String> b : blockList())
+            names.put(b.get("no").toUpperCase(), b.get("name"));
+        return JongsukSimExcel.create((JongsukResult) job.result.get("jongsuk"), (JongsukBomResult) job.result.get("bom"), names, filter, q);
     }
 
     /** 같은 호기 중복 실행 방지 (종속사양산출 화면용). 실행 중이면 false */

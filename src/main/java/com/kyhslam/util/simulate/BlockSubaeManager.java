@@ -284,8 +284,9 @@ public class BlockSubaeManager {
 						variableList.add(variable);
 					}
 				}
+				// 같은 파트가 다시 pick 되면 수량을 계산하지 않으므로(isCalculated) 수량이 있는 처음 목록을 유지한다 (주석/도장은 setTempVariableList 에서 처음 객체에 합쳐진다)
 				if (variablePartMap4Simulate != null && variableList.size() > 0)
-					variablePartMap4Simulate.put(partOuid, variableList);
+					variablePartMap4Simulate.putIfAbsent(partOuid, variableList);
 				setTempVariableList(variableList);
 			}
 		}

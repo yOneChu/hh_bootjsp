@@ -6,7 +6,9 @@ import com.kyhslam.util.jongsuk.JongsukConsts;
 import com.kyhslam.util.jongsuk.JongsukException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +36,7 @@ import java.util.UUID;
  *   GET  /jongsuk/api/blocks        : 블럭 목록 (블럭번호, 블럭명, 품목)
  *   POST /jongsuk/api/sim           : 시뮬레이션 작업 시작 { hogi, overrides{코드:값}, iterations, stopWhenStable, bomMode, opts[], blocks[] } → { jobId }
  *   GET  /jongsuk/api/sim/{jobId}   : 작업 상태 (끝나면 result 포함)
+ *   GET  /jongsuk/api/sim/{jobId}/excel?filter=&q= : 결과 엑셀
  *
  * 모두 PLM DB 를 조회만 하고 저장하지 않는다.
  */
@@ -164,6 +167,31 @@ public class JongsukController {
         if (job == null)
             return error(HttpStatus.NOT_FOUND, "작업을 찾을 수 없습니다. 끝난 지 1시간이 지났거나 서버가 다시 시작되었습니다.");
         return ResponseEntity.ok(status(job, true));
+    }
+
+    /**
+     * @apiNote 끝난 작업의 결과 엑셀 (BOM 변경 / 하위부품 / 지정한 영업사양 시트). 파일 이름은 화면에서 정한다
+     */
+    @GetMapping("/api/sim/{jobId}/excel")
+    @ResponseBody
+    public ResponseEntity<Object> simExcel(@PathVariable String jobId,
+                                           @RequestParam(defaultValue = "CHANGED") String filter,
+                                           @RequestParam(defaultValue = "") String q) {
+        JongsukSimService.Job job = jongsukSimService.getJob(jobId);
+        if (job == null)
+            return error(HttpStatus.NOT_FOUND, "시뮬레이션이 끝난 지 1시간이 지났거나 서버가 다시 시작되어 엑셀을 만들 수 없습니다. 다시 실행한 뒤 받으세요.");
+        try {
+            byte[] file = jongsukSimService.excel(job, filter, q);
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"SPEC_SIM_" + job.hogi + ".xlsx\"")
+                    .body(file);
+        } catch (JongsukException e) {
+            return error(HttpStatus.BAD_REQUEST, e.getMessage());
+        } catch (Exception e) {
+            log.error("[통합 사양 시뮬레이터] 엑셀 생성 실패 : {}", job.hogi, e);
+            return error(HttpStatus.INTERNAL_SERVER_ERROR, "엑셀을 만들지 못했습니다 : " + e.getMessage());
+        }
     }
 
     private static Map<String, Object> status(JongsukSimService.Job job, boolean withResult) {
