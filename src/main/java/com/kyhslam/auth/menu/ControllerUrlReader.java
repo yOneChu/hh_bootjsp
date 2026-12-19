@@ -60,7 +60,7 @@ public class ControllerUrlReader {
     }
 
     /** 화면 요청인지: @ResponseBody(@RestController 포함)·ResponseEntity·void(직접 응답 작성)가 아니면 화면 */
-    private static boolean isPage(HandlerMethod hm) {
+    static boolean isPage(HandlerMethod hm) {
         if (AnnotatedElementUtils.hasAnnotation(hm.getMethod(), ResponseBody.class)) return false;
         if (AnnotatedElementUtils.hasAnnotation(hm.getBeanType(), ResponseBody.class)) return false;
         Class<?> rt = hm.getMethod().getReturnType();

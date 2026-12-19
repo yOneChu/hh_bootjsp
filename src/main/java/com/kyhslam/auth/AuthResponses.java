@@ -46,12 +46,13 @@ public final class AuthResponses {
             return;
         }
         response.setStatus(status);
+        response.setHeader("X-Menu-Denied", "1");   // 미리보기 화면에서 권한 안내 창을 띄우는 데 쓴다
         if (authRequired) response.setHeader("X-Auth-Required", "1");
         response.setContentType("application/json;charset=UTF-8");
         response.getWriter().write("{\"error\":\"" + json(message) + "\",\"login\":\"" + json(redirect) + "\"}");
     }
 
-    static boolean isPageRequest(HttpServletRequest request) {
+    public static boolean isPageRequest(HttpServletRequest request) {
         if (!"GET".equalsIgnoreCase(request.getMethod())) return false;
         if ("XMLHttpRequest".equals(request.getHeader("X-Requested-With"))) return false;
         String accept = request.getHeader("Accept");

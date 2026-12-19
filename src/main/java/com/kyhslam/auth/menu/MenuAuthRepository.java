@@ -24,6 +24,16 @@ public class MenuAuthRepository {
         return map;
     }
 
+    /** 미리보기를 켠 잠금 URL */
+    public List<String> findPreviewUrls() {
+        return jdbcTemplate.queryForList("SELECT URL FROM dbo.WEB_MENU_LOCK WHERE PREVIEW_YN = 'Y'", String.class);
+    }
+
+    /** @return 바뀐 행 수 (잠기지 않은 URL 이면 0) */
+    public int updatePreview(String url, boolean preview) {
+        return jdbcTemplate.update("UPDATE dbo.WEB_MENU_LOCK SET PREVIEW_YN = ? WHERE URL = ?", preview ? "Y" : "N", url);
+    }
+
     /** 잠금 등록 — 이미 있으면 이름만 변경 */
     public void upsertLock(String url, String menuName, String by) {
         jdbcTemplate.update("""

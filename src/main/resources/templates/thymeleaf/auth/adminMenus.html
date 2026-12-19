@@ -65,7 +65,9 @@
         <p class="hint">
             목록은 컨트롤러(@GetMapping, @PostMapping …)에 등록된 URL 을 자동으로 읽습니다. 사이드바와는 무관합니다.<br>
             잠근 URL 만 권한이 있는 사람이 쓸 수 있고, 잠그지 않은 URL 은 지금처럼 누구나 사용합니다. ADMIN 은 모두 사용.<br>
-            잠그면 <b>하위 경로까지</b> 같이 막힙니다. 예) <span class="url">/extract/gongsa</span> 잠금 → <span class="url">/extract/gongsa/search</span> 도 잠김
+            잠그면 <b>하위 경로까지</b> 같이 막힙니다. 예) <span class="url">/extract/gongsa</span> 잠금 → <span class="url">/extract/gongsa/search</span> 도 잠김<br>
+            <b>미리보기</b>를 켜면 권한이 없는 사람에게도 <b>첫 화면만</b> 열립니다. 그 화면에서 하는 조회·실행·다운로드는 모두 막힙니다.
+            첫 화면에 데이터가 바로 나오는 메뉴는 켜지 마세요.
         </p>
 
         <div class="row-form" style="margin-bottom:12px;">
@@ -105,8 +107,12 @@
                         <span th:if="${r.locked}" class="badge b-warn" th:text="'잠김 · 허용 ' + ${r.userCount} + '명'">잠김</span>
                         <span th:if="${r.coveredBy != null}" class="badge b-off" th:title="${r.coveredBy} + ' 잠금에 포함'"
                               th:text="'상위 잠금'">상위 잠금</span>
+                        <span th:if="${r.preview}" class="badge b-ok" style="margin-top:4px;">미리보기 켜짐</span>
+                        <div class="sub-info" th:if="${r.locked and r.page and r.openApis > 0}" style="margin-top:4px;"
+                             title="이 컨트롤러의 API 중 잠기지 않은 것이 있습니다. 'API 도 보기'로 확인해서 같이 잠그세요. 미리보기 화면에서는 막히지만, 주소를 직접 호출하면 권한 없이도 응답합니다."
+                             th:text="'⚠ 안 잠긴 API ' + ${r.openApis} + '개'">안 잠긴 API</div>
                     </td>
-                    <td style="width:300px; text-align:right;">
+                    <td style="width:390px; text-align:right;">
                         <div class="actions" style="justify-content:flex-end;">
                             <form th:action="@{/admin/menus/lock}" action="/admin/menus/lock" method="post" class="inline-form">
                                 <input type="hidden" name="url" th:value="${r.url}">
@@ -116,6 +122,13 @@
                                        th:value="${r.locked and r.name != r.url} ? ${r.name} : ''">
                                 <button type="submit" class="btn-sm" th:classappend="${!r.locked} ? 'danger'"
                                         th:text="${r.locked} ? '이름 저장' : '잠그기'">잠그기</button>
+                            </form>
+                            <form th:if="${r.locked and r.page}" th:action="@{/admin/menus/preview}" action="/admin/menus/preview" method="post"
+                                  th:attr="data-open-apis=${r.preview ? 0 : r.openApis}" class="preview-form">
+                                <input type="hidden" name="url" th:value="${r.url}">
+                                <input type="hidden" name="preview" th:value="${!r.preview}">
+                                <input type="hidden" name="userId" th:value="${selected != null} ? ${selected.userId} : ''">
+                                <button type="submit" class="btn-sm" th:text="${r.preview} ? '미리보기 끄기' : '미리보기 켜기'">미리보기 켜기</button>
                             </form>
                             <form th:if="${r.locked}" th:action="@{/admin/menus/lock}" action="/admin/menus/lock" method="post">
                                 <input type="hidden" name="url" th:value="${r.url}">
@@ -225,6 +238,14 @@
         c.addEventListener('change', refreshGrantStates);
     });
     refreshGrantStates();
+
+    /* ── 미리보기를 켤 때 잠기지 않은 API 가 있으면 한 번 확인 ── */
+    document.querySelectorAll('form.preview-form').forEach(function (f) {
+        f.addEventListener('submit', function (e) {
+            var n = Number(f.getAttribute('data-open-apis') || 0);
+            if (n && !confirm('같은 컨트롤러에 잠기지 않은 API 가 ' + n + '개 있습니다.\n미리보기 화면에서는 막히지만, 주소를 직접 호출하면 권한 없이도 응답합니다.\n미리보기를 켤까요?')) e.preventDefault();
+        });
+    });
 
     /* ── URL 목록 필터 (검색어 / API 보기 / 잠긴 것만) ── */
     (function () {

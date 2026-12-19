@@ -3,6 +3,7 @@ package com.kyhslam.auth.menu;
 import com.kyhslam.auth.LoginUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +34,8 @@ public class MenuAuthService {
 
     /** 잠금 URL -> 이름 (null 이면 아직 안 읽음) */
     private volatile Map<String, String> locks;
+    /** 미리보기를 켠 잠금 URL (locks 와 같이 읽는다) */
+    private volatile Set<String> previews = Set.of();
     /** 사용자 ID -> 허용 URL */
     private final Map<String, Set<String>> grantCache = new ConcurrentHashMap<>();
 
@@ -65,6 +68,19 @@ public class MenuAuthService {
 
     public String deniedCsv(LoginUser user) {
         return String.join(",", deniedUrls(user));
+    }
+
+    /**
+     * 권한이 없어도 화면만 열어 줄 경로인지 — 미리보기를 켠 잠금 URL "그 자체"만 true (하위 경로는 계속 차단)
+     * 상위 경로도 잠겨 있으면 findLock 이 상위 URL 을 돌려주므로 false 가 된다.
+     */
+    public boolean isPreview(String path) {
+        return path.equals(findLock(path)) && previews.contains(path);
+    }
+
+    /** 이 사용자에게 권한은 없지만 미리보기로 열리는 URL (사이드바용) */
+    public String previewCsv(LoginUser user) {
+        return String.join(",", deniedUrls(user).stream().filter(this::isPreview).toList());
     }
 
     /** 표시 이름 (잠글 때 입력한 이름, 없으면 경로) */
@@ -110,6 +126,21 @@ public class MenuAuthService {
         repository.deleteLock(url);
         reloadLocks();
         log.info("[MENU] 잠금 해제 {} by {}", url, by);
+    }
+
+    /** 미리보기 켜기/끄기 (잠긴 URL 만) */
+    public void setPreview(String rawUrl, boolean preview, String by) {
+        String url = normalize(rawUrl);
+        int updated;
+        try {
+            updated = url == null ? 0 : repository.updatePreview(url, preview);
+        } catch (BadSqlGrammarException e) {
+            log.error("[MENU] 미리보기 저장 실패 (PREVIEW_YN 컬럼 확인)", e);
+            throw new IllegalArgumentException("DB 에 미리보기 컬럼(PREVIEW_YN)이 없습니다. auth_schema.sql 을 먼저 실행하세요.");
+        }
+        if (updated == 0) throw new IllegalArgumentException("잠긴 메뉴만 미리보기를 설정할 수 있습니다.");
+        reloadLocks();
+        log.info("[MENU] 미리보기 {} {} by {}", preview ? "켬" : "끔", url, by);
     }
 
     /**
@@ -160,11 +191,22 @@ public class MenuAuthService {
         try {
             Map<String, String> fresh = new LinkedHashMap<>();
             repository.findLocks().forEach((k, v) -> fresh.put(k, v == null ? "" : v));
+            previews = readPreviews();
             locks = java.util.Collections.unmodifiableMap(fresh);
         } catch (Exception e) {
             // 잠금 정보를 못 읽었을 때 빈 목록으로 두면 잠긴 메뉴가 풀려 버리므로 예외를 그대로 올린다 (다음 요청에서 재시도)
             log.error("[MENU] 잠금 URL 읽기 실패", e);
             throw new IllegalStateException("메뉴 권한 정보를 읽지 못했습니다.", e);
+        }
+    }
+
+    /** 못 읽으면(컬럼 추가 전 등) 미리보기 없이 모두 차단한다 — 잠금 자체는 그대로 동작 */
+    private Set<String> readPreviews() {
+        try {
+            return Set.copyOf(repository.findPreviewUrls());
+        } catch (Exception e) {
+            log.warn("[MENU] 미리보기 설정을 읽지 못해 모두 차단합니다 (auth_schema.sql 의 PREVIEW_YN 확인): {}", e.getMessage());
+            return Set.of();
         }
     }
 

@@ -74,3 +74,13 @@ BEGIN
     );
 END
 GO
+
+-- 잠긴 메뉴의 첫 화면 미리보기 (Y: 권한이 없어도 화면만 열림, 하위 경로·API 는 계속 차단)
+IF COL_LENGTH('dbo.WEB_MENU_LOCK', 'PREVIEW_YN') IS NULL
+BEGIN
+    ALTER TABLE dbo.WEB_MENU_LOCK ADD
+        PREVIEW_YN CHAR(1) NOT NULL
+            CONSTRAINT DF_WEB_MENU_LOCK_PREVIEW DEFAULT 'N'
+            CONSTRAINT CK_WEB_MENU_LOCK_PREVIEW CHECK (PREVIEW_YN IN ('Y', 'N'));
+END
+GO
