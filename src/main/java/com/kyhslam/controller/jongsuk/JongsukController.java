@@ -24,12 +24,12 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 종속사양산출 (PLM autoSpecCalc4_ACTION 조회 전용 버전) / 종속사양 시뮬레이션 화면 / API
+ * 종속사양산출 (PLM autoSpecCalc4_ACTION 조회 전용 버전) / 통합 사양 시뮬레이터 화면 / API
  *
  *   GET  /jongsuk/calc              : 종속사양산출 화면
  *   GET  /jongsuk/api/calc?hogi=    : 종속사양산출 실행 (동기)
  *
- *   GET  /jongsuk/sim               : 종속사양 시뮬레이션 화면 (영업사양 지정 → 종속사양 산출 → BOM 계산)
+ *   GET  /jongsuk/sim               : 통합 사양 시뮬레이터 화면 (영업사양 지정 → 종속사양 산출 → BOM 계산)
  *   GET  /jongsuk/api/spec?hogi=    : 호기의 현재 영업사양
  *   GET  /jongsuk/api/blocks        : 블럭 목록 (블럭번호, 블럭명, 품목)
  *   POST /jongsuk/api/sim           : 시뮬레이션 작업 시작 { hogi, overrides{코드:값}, iterations, stopWhenStable, bomMode, opts[], blocks[] } → { jobId }
@@ -91,10 +91,10 @@ public class JongsukController {
         }
     }
 
-    // ================================================================ 종속사양 시뮬레이션
+    // ================================================================ 통합 사양 시뮬레이터
 
     /**
-     * @apiNote 종속사양 시뮬레이션 화면 (영업사양 지정 → 종속사양 산출 → BOM 계산)
+     * @apiNote 통합 사양 시뮬레이터 화면 (영업사양 지정 → 종속사양 산출 → BOM 계산)
      */
     @GetMapping("/sim")
     public String jongsukSimView() {
@@ -113,7 +113,7 @@ public class JongsukController {
         } catch (JongsukException e) {
             return error(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (Exception e) {
-            log.error("[종속사양 시뮬레이션] 영업사양 조회 실패 : {}", hogi, e);
+            log.error("[통합 사양 시뮬레이터] 영업사양 조회 실패 : {}", hogi, e);
             return error(HttpStatus.INTERNAL_SERVER_ERROR, "영업사양을 조회하지 못했습니다 : " + e.getMessage());
         }
     }
@@ -127,7 +127,7 @@ public class JongsukController {
         try {
             return ResponseEntity.ok(jongsukSimService.blockList());
         } catch (Exception e) {
-            log.error("[종속사양 시뮬레이션] 블럭 목록 조회 실패", e);
+            log.error("[통합 사양 시뮬레이터] 블럭 목록 조회 실패", e);
             return error(HttpStatus.INTERNAL_SERVER_ERROR, "블럭 목록을 조회하지 못했습니다 : " + e.getMessage());
         }
     }
@@ -149,7 +149,7 @@ public class JongsukController {
         } catch (JongsukException e) {
             return error(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (Exception e) {
-            log.error("[종속사양 시뮬레이션] 시작 실패", e);
+            log.error("[통합 사양 시뮬레이터] 시작 실패", e);
             return error(HttpStatus.INTERNAL_SERVER_ERROR, "작업을 시작하지 못했습니다 : " + e.getMessage());
         }
     }

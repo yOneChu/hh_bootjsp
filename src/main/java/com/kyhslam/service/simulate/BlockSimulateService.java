@@ -329,7 +329,7 @@ public class BlockSimulateService {
     }
 
     /**
-     * 호기 1건을 주어진 DB / 영업사양 로더로 시뮬레이션한다 (종속사양 시뮬레이션 화면용).
+     * 호기 1건을 주어진 DB / 영업사양 로더로 시뮬레이션한다 (통합 사양 시뮬레이터 화면용).
      * PID 는 최신 버전(공유 캐시), variant_errorlog 는 저장하지 않는다.
      * @param db         호출한 쪽이 열고 닫는다
      * @param specLoader 공사정보/층 정보를 돌려줄 로더 (메모리에서 바꾼 사양을 넣을 수 있다)

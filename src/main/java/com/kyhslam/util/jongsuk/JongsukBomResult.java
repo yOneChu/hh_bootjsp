@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 종속사양 시뮬레이션의 BOM 계산 결과 (블럭 BOM 엔진 결과 + 현재 PLM BOM 비교). 저장하지 않는다.
+ * 통합 사양 시뮬레이터의 BOM 계산 결과 (블럭 BOM 엔진 결과 + 현재 PLM BOM 비교). 저장하지 않는다.
  */
 public class JongsukBomResult {
 

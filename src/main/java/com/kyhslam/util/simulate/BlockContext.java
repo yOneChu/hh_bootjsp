@@ -44,7 +44,7 @@ public class BlockContext {
 	}
 
 	/**
-	 * 영업사양 로더를 직접 넘긴다 (ex. 종속사양 시뮬레이션 : DB 값 대신 메모리에서 바꾼 사양으로 BOM 계산)
+	 * 영업사양 로더를 직접 넘긴다 (ex. 통합 사양 시뮬레이터 : DB 값 대신 메모리에서 바꾼 사양으로 BOM 계산)
 	 */
 	public BlockContext(BlockDb db, BlockPidRepository pidRepository, BlockSpecLoader specLoader, boolean saveErrorLog) {
 		this(db, pidRepository, null, null, null, specLoader, saveErrorLog);

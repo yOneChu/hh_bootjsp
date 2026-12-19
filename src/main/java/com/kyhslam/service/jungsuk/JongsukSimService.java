@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
- * 종속사양 시뮬레이션 (조회 전용, 저장하지 않음)
+ * 통합 사양 시뮬레이터 (조회 전용, 저장하지 않음)
  *
  *   1. 호기의 영업사양 일부를 지정값으로 바꾼다 (메모리)
  *   2. 바뀐 영업사양으로 종속사양을 산출한다 (JongsukCalc)
@@ -285,16 +285,16 @@ public class JongsukSimService {
         } finally {
             job.finishedAt = System.currentTimeMillis();
             runningHogi.remove(job.hogi, job.id);
-            log.info("[종속사양 시뮬레이션] {} {} ({}ms, 지정 {}건, BOM {})", job.hogi, job.status,
+            log.info("[통합 사양 시뮬레이터] {} {} ({}ms, 지정 {}건, BOM {})", job.hogi, job.status,
                     job.finishedAt - (job.startedAt == null ? job.createdAt : job.startedAt), job.overrideCount, job.bomMode);
         }
     }
 
     private void fail(Job job, String message, Throwable e) {
         if (e == null)
-            log.warn("[종속사양 시뮬레이션] {} : {}", job.hogi, message);
+            log.warn("[통합 사양 시뮬레이터] {} : {}", job.hogi, message);
         else
-            log.error("[종속사양 시뮬레이션] {} 실패", job.hogi, e);
+            log.error("[통합 사양 시뮬레이터] {} 실패", job.hogi, e);
         job.error = message;
         job.status = "ERROR";
         job.step("error", message);
