@@ -27,6 +27,10 @@
     const ALL_OPTS = ['C', 'M', 'F', '1', '2', '3'];
     /** 기타 품목(ALL_OPTS 외) 선택을 임시로 막는다. 다시 쓰려면 false 로 바꾼다 */
     const ETC_OPTS_LOCKED = true;
+    /** BOM 계산 범위 '전체 블럭' 선택을 임시로 막는다. 다시 쓰려면 false 로 바꾼다 */
+    const ALL_MODE_LOCKED = true;
+    /** '블럭 품목 선택' 에서 고를 수 있는 최대 품목 수 */
+    const MAX_OPTS = 3;
     const DRAFT_KEY = 'jongsukSimDraft';
     const DICT_LIMIT = 150;
     const BOM_PAGE = 300;
@@ -59,7 +63,7 @@
         spec: null,             // { hogi, iOuid, version, description, values }
         rows: [],               // [{ code, value, err }]
         blocks: [], blockByNo: new Map(), blocksReady: false,
-        bomMode: 'ALL', opts: new Set(ALL_OPTS), picked: [], blockOpt: '',
+        bomMode: ALL_MODE_LOCKED ? 'OPT' : 'ALL', opts: new Set(), picked: [], blockOpt: '',
         job: null, poll: null, tick: null,
         result: null, tab: null, bomFilter: 'CHANGED', bomQ: '', bomShown: BOM_PAGE, chgQ: '',
         zerr: [], zerrOnlyChanged: false
@@ -130,8 +134,10 @@
             if (!d) return;
             if (d.hogi) $('hogi').value = d.hogi;
             state.rows = (d.rows || []).filter(r => r && r.code).map(r => ({ code: r.code, value: r.value == null ? '' : String(r.value), err: '' }));
-            if (['NONE', 'ALL', 'OPT', 'BLOCK'].includes(d.bomMode)) state.bomMode = d.bomMode;
+            if (['NONE', 'ALL', 'OPT', 'BLOCK'].includes(d.bomMode) && !(ALL_MODE_LOCKED && d.bomMode === 'ALL')) state.bomMode = d.bomMode;
             if (Array.isArray(d.opts) && d.opts.length) state.opts = new Set(d.opts.filter(k => !ETC_OPTS_LOCKED || ALL_OPTS.includes(k)));
+            // 최대 개수 제한 전에 저장된 초안(기본값 = 전체 품목)은 버리고 다시 고르게 한다
+            if (state.opts.size > MAX_OPTS) state.opts = new Set();
             if (Array.isArray(d.picked)) state.picked = d.picked.filter(Boolean);
             if (['1', '2', '3', '4'].includes(String(d.iterations))) $('iterations').value = String(d.iterations);
             if (typeof d.stopWhenStable === 'boolean') $('stopWhenStable').checked = d.stopWhenStable;
@@ -390,10 +396,15 @@
     const MODE_HELP = {
         NONE: '종속사양 산출까지만 합니다. 가장 빠릅니다.',
         ALL: 'PLM BOM 계산(C·M·F·1·2·3)과 같은 범위의 모든 블럭을 계산합니다. 블럭이 많아 오래 걸릴 수 있습니다.',
-        OPT: '고른 품목의 블럭만 계산합니다.',
+        OPT: '고른 품목의 블럭만 계산합니다. 품목은 최대 ' + MAX_OPTS + '개까지 고를 수 있습니다.',
         BLOCK: '입력하거나 고른 블럭만 계산합니다. 확인하고 싶은 블럭이 정해져 있을 때 가장 빠릅니다.'
     };
+    if (ALL_MODE_LOCKED) {
+        const allBtn = document.querySelector('#bomModeSeg button[data-mode="ALL"]');
+        allBtn.disabled = true; allBtn.title = '지금은 선택할 수 없습니다.';
+    }
     function setMode(mode) {
+        if (ALL_MODE_LOCKED && mode === 'ALL') return;
         state.bomMode = mode;
         document.querySelectorAll('#bomModeSeg button').forEach(b => {
             const on = b.dataset.mode === mode;
@@ -408,7 +419,7 @@
     $('bomModeSeg').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
     $('bomModeSeg').addEventListener('keydown', e => {
         if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-        const btns = Array.from(document.querySelectorAll('#bomModeSeg button'));
+        const btns = Array.from(document.querySelectorAll('#bomModeSeg button:not(:disabled)'));
         const i = btns.findIndex(b => b.dataset.mode === state.bomMode);
         const n = btns[(i + (e.key === 'ArrowRight' ? 1 : btns.length - 1)) % btns.length];
         setMode(n.dataset.mode); n.focus(); e.preventDefault();
@@ -438,7 +449,7 @@
     /** 품목 칩 : PLM BOM 계산 품목(C·M·F·1·2·3)은 바로 보이고, 그 외는 "기타 품목" 아래에 접어 둔다 */
     function renderOpts() {
         const c = optCounts();
-        const chip = (k) => '<button type="button" class="chip"' + (ETC_OPTS_LOCKED && !ALL_OPTS.includes(k) ? ' disabled' : '') + ' data-opt="' + esc(k) + '" aria-pressed="' + state.opts.has(k) + '">'
+        const chip = (k) => '<button type="button" class="chip" data-opt="' + esc(k) + '" aria-pressed="' + state.opts.has(k) + '">'
             + esc(k) + (c[k] != null ? '<span class="n">' + fmtN(c[k]) + '</span>' : '') + '</button>';
         const etc = Object.keys(c).filter(k => !ALL_OPTS.includes(k)).sort();
         $('optChips').innerHTML = ALL_OPTS.map(chip).join('');
@@ -447,7 +458,15 @@
         $('optEtcBox').classList.toggle('is-off', !etc.length);
         // 기타 품목을 고른 상태면 (저장된 입력 등) 펼쳐서 보이게 한다
         if (etc.some(k => state.opts.has(k))) $('optEtcBox').open = true;
-        renderEtcSummary();
+        syncOptLimit(); renderEtcSummary();
+    }
+    /** 최대 개수를 고르면 나머지 칩을 잠그고, 하나를 빼면 다시 푼다 */
+    function syncOptLimit() {
+        const full = state.opts.size >= MAX_OPTS;
+        $('optBox').querySelectorAll('[data-opt]').forEach(b => {
+            const k = b.dataset.opt;
+            b.disabled = (ETC_OPTS_LOCKED && !ALL_OPTS.includes(k)) || (full && !state.opts.has(k));
+        });
     }
     function renderEtcSummary() {
         const picked = Array.from(state.opts).filter(k => !ALL_OPTS.includes(k));
@@ -458,10 +477,10 @@
         const b = e.target.closest('[data-opt]');
         if (!b) return;
         const k = b.dataset.opt;
-        if (state.opts.has(k)) state.opts.delete(k); else state.opts.add(k);
+        if (state.opts.has(k)) state.opts.delete(k); else if (state.opts.size < MAX_OPTS) state.opts.add(k); else return;
         b.setAttribute('aria-pressed', String(state.opts.has(k)));
         $('optError').classList.add('is-off');
-        renderEtcSummary(); updateRunSummary(); saveDraft();
+        syncOptLimit(); renderEtcSummary(); updateRunSummary(); saveDraft();
     });
 
     /** 블럭 찾기(필터 버튼·목록)에서 숨기는 품목. 블럭번호를 직접 입력하면 지정할 수 있다 */
@@ -549,7 +568,7 @@
         const hogi = upper($('hogi').value);
         const n = bomBlockCount();
         const bomTxt = state.bomMode === 'NONE' ? 'BOM 계산 안 함'
-            : 'BOM ' + (state.bomMode === 'ALL' ? '전체 블럭' : state.bomMode === 'OPT' ? '품목 ' + Array.from(state.opts).join('·') : '지정 블럭') + (n == null ? '' : ' ' + fmtN(n) + '개');
+            : 'BOM ' + (state.bomMode === 'ALL' ? '전체 블럭' : state.bomMode === 'OPT' ? '품목 ' + (Array.from(state.opts).join('·') || '미선택') : '지정 블럭') + (n == null ? '' : ' ' + fmtN(n) + '개');
         $('runSummary').innerHTML = '<b>' + esc(hogi || '호기 미입력') + '</b> · 영업사양 지정 <b>' + state.rows.length + '건</b> · 종속사양 ' + esc($('iterations').value) + '회 · ' + esc(bomTxt)
             + (state.job ? ' <span class="pill pill-blue">실행 중</span>' : '');
     }

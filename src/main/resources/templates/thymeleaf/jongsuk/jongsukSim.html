@@ -182,6 +182,7 @@
         }
         .seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
         .dark .seg button[aria-pressed="true"], .dark .seg button[aria-selected="true"] { background: #3A3A3C; }
+        .seg button:disabled { opacity: .4; cursor: not-allowed; }
         .seg .cnt { margin-left: 5px; font-variant-numeric: tabular-nums; opacity: .65; }
         .seg.sm button { height: 28px; padding: 0 10px; font-size: 12px; }
 
@@ -478,8 +479,8 @@
     <!-- ═══════════ Hero ═══════════ -->
     <section class="flex flex-wrap items-end justify-between gap-4">
         <div>
-            <h2 class="text-[28px] font-bold tracking-tight leading-tight">영업사양을 바꾸면 무엇이 달라질까</h2>
-            <p class="text-[14.5px] muted mt-1">영업사양 지정 → 종속사양 산출 → BOM 계산을 한 번에 실행. 모든 값은 메모리에서만 바꾸고 <b>PLM 에 저장되지 않음.</b></p>
+            <h2 class="text-[28px] font-bold tracking-tight leading-tight">통합 시뮬 테스트</h2>
+            <p class="text-[14.5px] muted mt-1">영업사양 지정 → 종속사양 산출 → BOM 계산을 한 번에 실행. <b>모든 값은 메모리에서만 바꾸고 실제 PLM 에 저장되지 않음.</b></p>
         </div>
         <ol class="flow" aria-label="실행 순서">
             <li><span class="step-no">1</span>영업사양 지정</li>
@@ -594,8 +595,8 @@
                     <span class="field-label" id="bomModeLabel">BOM 계산 범위</span>
                     <div class="seg" role="radiogroup" aria-labelledby="bomModeLabel" id="bomModeSeg">
                         <button type="button" role="radio" data-mode="NONE" aria-checked="false" aria-pressed="false">계산 안 함</button>
-                        <button type="button" role="radio" data-mode="ALL" aria-checked="true" aria-pressed="true">전체 블럭</button>
-                        <button type="button" role="radio" data-mode="OPT" aria-checked="false" aria-pressed="false">블럭 품목 선택</button>
+                        <button type="button" role="radio" data-mode="ALL" aria-checked="false" aria-pressed="false" disabled>전체 블럭</button>
+                        <button type="button" role="radio" data-mode="OPT" aria-checked="true" aria-pressed="true">블럭 품목 선택</button>
                         <button type="button" role="radio" data-mode="BLOCK" aria-checked="false" aria-pressed="false">블럭 지정</button>
                     </div>
                     <p id="bomModeHelp" class="text-[12.5px] muted mt-2"></p>
@@ -603,7 +604,7 @@
 
                 <!-- 품목 선택 -->
                 <div id="optBox" class="is-off">
-                    <span class="field-label" id="optLabel">블럭 품목 <span class="font-normal">(여러 개 선택)</span></span>
+                    <span class="field-label" id="optLabel">블럭 품목 <span class="font-normal">(최대 3개 선택)</span></span>
                     <div class="flex flex-wrap gap-2" role="group" aria-labelledby="optLabel" id="optChips"></div>
                     <details class="disclose mt-3 is-off" id="optEtcBox">
                         <summary><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>기타 품목 <span id="optEtcSummary" class="muted font-normal"></span></summary>
@@ -713,6 +714,6 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="/resources/javascript/jongsuk/jongsukSim.js?v=20261219d"></script>
+<script src="/resources/javascript/jongsuk/jongsukSim.js?v=20261221a"></script>
 </body>
 </html>
