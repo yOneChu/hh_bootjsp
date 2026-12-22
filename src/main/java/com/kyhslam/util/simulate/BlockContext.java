@@ -101,6 +101,11 @@ public class BlockContext {
 		return value;
 	}
 
+	/** cached 로 저장한 값을 지운다 (빈 결과처럼 다시 조회해야 하는 값) */
+	public void uncache(String key) {
+		javaMethodCache.remove(key);
+	}
+
 	/** StringUtil.isPidPattern */
 	public boolean isPidPattern(String value) throws Exception {
 		if (value == null)

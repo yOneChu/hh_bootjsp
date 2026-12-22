@@ -129,16 +129,25 @@ public class SimPidRepository {
 	 * doDebug 이면 null 인 SPEC/KEY 도 자리를 유지하고(화면 열 맞춤), 행마다 실행결과를 기록하므로 캐시하지 않는다.
 	 */
 	public SimVariantMap getLogic(SimDb db, String pid, int version, boolean doDebug) {
+		try {
+			List<Map<String, String>> logicDataList = db.queryForList(
+					" select b.* from variant_h a, variant_d b where a.houid = b.houid AND a.pid = ? AND a.version = ? order by DOUID ",
+					pid, version);
+			return parseLogic(logicDataList, doDebug);
+		} catch (Exception e) {
+			e.printStackTrace();
+			return new SimVariantMap();
+		}
+	}
+
+	/** variant_d 행 (DOUID 순) → 로직 */
+	private static SimVariantMap parseLogic(List<Map<String, String>> logicDataList, boolean doDebug) {
 		int maxSpecIdx = 0;
 		int maxResIdx = 0;
 		SimVariantMap res = new SimVariantMap();
 		List<Map<String, Object>> data = new ArrayList<Map<String, Object>>();
 
-		try {
-			List<Map<String, String>> logicDataList = db.queryForList(
-					" select b.* from variant_h a, variant_d b where a.houid = b.houid AND a.pid = ? AND a.version = ? order by DOUID ",
-					pid, version);
-
+		{
 			for (Map<String, String> row : logicDataList) {
 				ArrayList specList = new ArrayList();
 				ArrayList conList = new ArrayList();
@@ -190,10 +199,78 @@ public class SimPidRepository {
 			res.put("data", data);
 			res.put("maxSpecIdx", String.valueOf(maxSpecIdx));
 			res.put("maxResIdx", String.valueOf(maxResIdx));
-		} catch (Exception e) {
-			e.printStackTrace();
 		}
 
 		return res;
+	}
+
+	// ------------------------------------------------------------------------ 미리 읽기
+
+	/** 묶음 조회 1회에 넣는 PID 수 (Oracle IN 목록 1000개 제한, (pid, version) 은 2개씩) */
+	private static final int PREFETCH_CHUNK = 300;
+
+	/**
+	 * 캐시를 새로 만들 때, 이전 캐시가 읽었던 PID 의 헤더/로직을 묶음 조회로 미리 채운다.
+	 * PID 마다 따로 조회하던 것(산출 1건에 약 1,700회)을 수십 회로 줄인다.
+	 *  - 내용은 지금 DB 값이고, 조회 조건/정렬은 getLastPid / getLogic 과 같다 (결과 동일).
+	 *  - 묶음 조회에서 못 찾은 PID 는 채우지 않는다 → 쓸 때 원래처럼 하나씩 조회한다.
+	 *  - 조회에 실패하면 거기서 멈춘다 (나머지는 원래처럼 쓸 때 조회).
+	 * @return 채운 로직 수
+	 */
+	public int prefetchFrom(SimPidRepository old, SimDb db) {
+		if (old == null || db == null)
+			return 0;
+		try {
+			// 헤더 (getLastPid)
+			List<String> pids = new ArrayList<String>(old.lastPidCache.keySet());
+			for (int start = 0; start < pids.size(); start += PREFETCH_CHUNK) {
+				List<String> chunk = pids.subList(start, Math.min(start + PREFETCH_CHUNK, pids.size()));
+				StringBuilder sql = new StringBuilder(
+						" select a.pid, a.name, a.method, a.version, a.isfloorspec from variant_h a, variant_id b where a.houid = b.last_houid and a.pid in (");
+				for (int i = 0; i < chunk.size(); i++)
+					sql.append(i == 0 ? "?" : ",?");
+				sql.append(")");
+				for (Map<String, String> row : db.queryForList(sql.toString(), chunk.toArray())) {
+					PidInfo info = toPidInfo(row);
+					if (info.pid != null)
+						lastPidCache.putIfAbsent(info.pid, info);
+				}
+			}
+
+			// 로직 (getLogic, 운영용)
+			List<String> keys = new ArrayList<String>(old.logicCache.keySet());
+			int filled = 0;
+			for (int start = 0; start < keys.size(); start += PREFETCH_CHUNK) {
+				List<String> chunk = keys.subList(start, Math.min(start + PREFETCH_CHUNK, keys.size()));
+				Set<String> wanted = new HashSet<String>(chunk);
+				List<Object> params = new ArrayList<Object>();
+				StringBuilder sql = new StringBuilder(
+						" select b.*, a.pid PREFETCH_PID, a.version PREFETCH_VER from variant_h a, variant_d b where a.houid = b.houid and (a.pid, a.version) in (");
+				for (String key : chunk) {
+					int sep = key.lastIndexOf('#');
+					sql.append(params.isEmpty() ? "(?,?)" : ",(?,?)");
+					params.add(key.substring(0, sep));
+					params.add(Integer.parseInt(key.substring(sep + 1)));	// getLogic 과 같은 숫자 바인딩
+				}
+				// 같은 PID/버전의 행은 getLogic 과 같은 DOUID 순서가 된다
+				sql.append(") order by a.pid, DOUID ");
+
+				Map<String, List<Map<String, String>>> rowsByKey = new LinkedHashMap<String, List<Map<String, String>>>();
+				for (Map<String, String> row : db.queryForList(sql.toString(), params.toArray())) {
+					String key = row.get("PREFETCH_PID") + "#" + SimUtil.parseInt(row.get("PREFETCH_VER"));
+					rowsByKey.computeIfAbsent(key, k -> new ArrayList<Map<String, String>>()).add(row);
+				}
+				for (Map.Entry<String, List<Map<String, String>>> e : rowsByKey.entrySet()) {
+					if (!wanted.contains(e.getKey()))
+						continue;
+					logicCache.putIfAbsent(e.getKey(), parseLogic(e.getValue(), false));
+					filled++;
+				}
+			}
+			return filled;
+		} catch (Exception e) {
+			e.printStackTrace();
+			return -1;
+		}
 	}
 }

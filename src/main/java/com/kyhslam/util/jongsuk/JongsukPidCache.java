@@ -52,8 +52,11 @@ public final class JongsukPidCache {
 			reason = "유효시간 경과";
 
 		if (reason != null) {
-			log.info("[jongsuk] PID 캐시 새로 생성 ({})", reason);
-			repository = new SimPidRepository();
+			SimPidRepository fresh = new SimPidRepository();
+			// 이전 캐시가 쓰던 PID 를 묶음 조회로 미리 채운다 (PID 마다 하던 조회를 줄임. 내용은 지금 DB 값)
+			int filled = fresh.prefetchFrom(repository, db);
+			log.info("[jongsuk] PID 캐시 새로 생성 ({}) : 미리 읽은 로직 {}건, {}ms", reason, filled, System.currentTimeMillis() - t);
+			repository = fresh;
 			stamp = now;
 			loadedAt = t;
 		}

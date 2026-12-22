@@ -31,7 +31,6 @@
     const ALL_MODE_LOCKED = true;
     /** '블럭 품목 선택' 에서 고를 수 있는 최대 품목 수 */
     const MAX_OPTS = 3;
-    const DRAFT_KEY = 'jongsukSimDraft';
     const DICT_LIMIT = 150;
     const BOM_PAGE = 300;
     const MORE_MSG = '입력오류메시지가 추가로 있으니 필히 <입력오류 확인> 버튼을 클릭하여 전체 내용을 확인할 것!!!';
@@ -118,32 +117,6 @@
         return p ? p[0] : '';
     }
 
-    // ═══════════════════════════════ 초안 저장 (새로고침해도 입력 유지)
-    function saveDraft() {
-        try {
-            localStorage.setItem(DRAFT_KEY, JSON.stringify({
-                hogi: $('hogi').value.trim(), rows: state.rows.map(r => ({ code: r.code, value: r.value })),
-                bomMode: state.bomMode, opts: Array.from(state.opts), picked: state.picked,
-                iterations: $('iterations').value, stopWhenStable: $('stopWhenStable').checked
-            }));
-        } catch (ignore) { /* 저장 공간 없음 */ }
-    }
-    function loadDraft() {
-        try {
-            const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-            if (!d) return;
-            if (d.hogi) $('hogi').value = d.hogi;
-            state.rows = (d.rows || []).filter(r => r && r.code).map(r => ({ code: r.code, value: r.value == null ? '' : String(r.value), err: '' }));
-            if (['NONE', 'ALL', 'OPT', 'BLOCK'].includes(d.bomMode) && !(ALL_MODE_LOCKED && d.bomMode === 'ALL')) state.bomMode = d.bomMode;
-            if (Array.isArray(d.opts) && d.opts.length) state.opts = new Set(d.opts.filter(k => !ETC_OPTS_LOCKED || ALL_OPTS.includes(k)));
-            // 최대 개수 제한 전에 저장된 초안(기본값 = 전체 품목)은 버리고 다시 고르게 한다
-            if (state.opts.size > MAX_OPTS) state.opts = new Set();
-            if (Array.isArray(d.picked)) state.picked = d.picked.filter(Boolean);
-            if (['1', '2', '3', '4'].includes(String(d.iterations))) $('iterations').value = String(d.iterations);
-            if (typeof d.stopWhenStable === 'boolean') $('stopWhenStable').checked = d.stopWhenStable;
-        } catch (ignore) { /* 깨진 초안은 무시 */ }
-    }
-
     // ═══════════════════════════════ 1. 호기 · 현재 사양
     function setHogiError(msg) {
         $('hogi').setAttribute('aria-invalid', msg ? 'true' : 'false');
@@ -166,7 +139,7 @@
             state.spec = await getJson('/jongsuk/api/spec?hogi=' + encodeURIComponent(hogi));
             $('hogiInfo').innerHTML = '<span class="pill pill-green">불러옴</span> <b>' + esc(state.spec.hogi) + '</b> · '
                 + esc([state.spec.description, state.spec.version ? '버전 ' + state.spec.version : '', state.spec.iOuid].filter(Boolean).join(' · '));
-            renderRows(); renderDict(); saveDraft();
+            renderRows(); renderDict();
         } catch (e) {
             state.spec = null;
             setHogiError(e.message);
@@ -187,9 +160,25 @@
             $('hogiInfo').textContent = '호기가 바뀌었습니다. 불러오기를 누르면 현재값이 보입니다.';
             renderRows(); renderDict();
         }
-        updateRunSummary(); saveDraft();
+        updateRunSummary();
     });
     $('hogi').addEventListener('change', () => { if (validHogi(upper($('hogi').value))) loadSpec(); });
+
+    // 대상 호기 · 블럭번호 : 영문 소문자는 입력(붙여넣기 포함)하는 즉시 대문자로
+    //  - 커서 위치는 그대로, 한글 조합 중에는 건드리지 않음 (조합이 끝나면 한 번 더 맞춤)
+    function liveUpperCase(el) {
+        const apply = () => {
+            const v = el.value, up = v.toUpperCase();
+            if (v === up) return;
+            const s = el.selectionStart, e = el.selectionEnd;
+            el.value = up;
+            if (s != null) el.setSelectionRange(s, e);
+        };
+        el.addEventListener('input', ev => { if (!ev.isComposing) apply(); });
+        el.addEventListener('compositionend', apply);
+    }
+    liveUpperCase($('hogi'));
+    liveUpperCase($('blockInput'));
 
     // ═══════════════════════════════ 2. 특성 찾기 (특성코드 목록 : /mlb/codeListData, 육상만)
     async function loadDict() {
@@ -283,7 +272,7 @@
         const exist = state.rows.find(r => upper(r.code) === upper(c));
         if (exist) {
             if (value != null) { exist.value = value; exist.err = ''; }
-            renderRows(); renderDict(); saveDraft();
+            renderRows(); renderDict();
             if (focus) focusRow(exist.code);
             return false;
         }
@@ -291,7 +280,7 @@
         let v = value;
         if (v == null) { const cur = currentValue(c); v = cur == null ? '' : cur; }   // 처음엔 현재값으로 채운다
         state.rows.push({ code: it ? it.c : c, value: String(v), err: '' });
-        renderRows(); renderDict(); saveDraft(); updateRunSummary();
+        renderRows(); renderDict(); updateRunSummary();
         if (focus) focusRow(it ? it.c : c);
         return true;
     }
@@ -354,7 +343,7 @@
         const r = state.rows[+el.dataset.i];
         if (!r) return;
         r.value = el.value.trim(); r.err = '';
-        renderRows(); saveDraft(); updateRunSummary();
+        renderRows(); updateRunSummary();
         focusRow(r.code);
     });
     $('ovBody').addEventListener('keydown', e => {
@@ -364,13 +353,13 @@
         const b = e.target.closest('[data-del]');
         if (!b) return;
         const r = state.rows.splice(+b.dataset.del, 1)[0];
-        renderRows(); renderDict(); saveDraft(); updateRunSummary();
+        renderRows(); renderDict(); updateRunSummary();
         if (r) toast(r.code + ' 를 뺐습니다.');
     });
     $('clearOvBtn').addEventListener('click', () => {
         if (!state.rows.length || !confirm('지정한 영업사양 ' + state.rows.length + '건을 모두 지울까요?')) return;
         state.rows = [];
-        renderRows(); renderDict(); saveDraft(); updateRunSummary();
+        renderRows(); renderDict(); updateRunSummary();
     });
 
     // 일괄 입력
@@ -414,7 +403,7 @@
         $('optBox').classList.toggle('is-off', mode !== 'OPT');
         $('blockBox').classList.toggle('is-off', mode !== 'BLOCK');
         if ((mode === 'OPT' || mode === 'BLOCK' || mode === 'ALL') && !state.blocksReady) loadBlocks();
-        updateRunSummary(); saveDraft();
+        updateRunSummary();
     }
     $('bomModeSeg').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
     $('bomModeSeg').addEventListener('keydown', e => {
@@ -480,7 +469,7 @@
         if (state.opts.has(k)) state.opts.delete(k); else if (state.opts.size < MAX_OPTS) state.opts.add(k); else return;
         b.setAttribute('aria-pressed', String(state.opts.has(k)));
         $('optError').classList.add('is-off');
-        syncOptLimit(); renderEtcSummary(); updateRunSummary(); saveDraft();
+        syncOptLimit(); renderEtcSummary(); updateRunSummary();
     });
 
     /** 블럭 찾기(필터 버튼·목록)에서 숨기는 품목. 블럭번호를 직접 입력하면 지정할 수 있다 */
@@ -519,7 +508,7 @@
         const no = b.dataset.no;
         const i = state.picked.indexOf(no);
         if (i >= 0) state.picked.splice(i, 1); else state.picked.push(no);
-        renderBlockList(); renderTags(); updateRunSummary(); saveDraft();
+        renderBlockList(); renderTags(); updateRunSummary();
     });
     function addBlocksFromInput() {
         const parts = $('blockInput').value.split(/[\s,;]+/).map(upper).filter(Boolean);
@@ -529,7 +518,7 @@
         parts.forEach(p => { if (!state.picked.includes(p)) { state.picked.push(p); n++; } });
         $('blockInput').value = '';
         setBlockError('');
-        renderBlockList(); renderTags(); updateRunSummary(); saveDraft();
+        renderBlockList(); renderTags(); updateRunSummary();
         if (n) toast('블럭 ' + n + '개를 추가했습니다.');
     }
     function setBlockError(msg) {
@@ -553,9 +542,9 @@
         const b = e.target.closest('[data-untag]');
         if (!b) return;
         state.picked = state.picked.filter(x => x !== b.dataset.untag);
-        renderBlockList(); renderTags(); updateRunSummary(); saveDraft();
+        renderBlockList(); renderTags(); updateRunSummary();
     });
-    $('blockClearBtn').addEventListener('click', () => { state.picked = []; renderBlockList(); renderTags(); updateRunSummary(); saveDraft(); });
+    $('blockClearBtn').addEventListener('click', () => { state.picked = []; renderBlockList(); renderTags(); updateRunSummary(); });
 
     function bomBlockCount() {
         if (state.bomMode === 'NONE') return 0;
@@ -572,8 +561,7 @@
         $('runSummary').innerHTML = '<b>' + esc(hogi || '호기 미입력') + '</b> · 영업사양 지정 <b>' + state.rows.length + '건</b> · 종속사양 ' + esc($('iterations').value) + '회 · ' + esc(bomTxt)
             + (state.job ? ' <span class="pill pill-blue">실행 중</span>' : '');
     }
-    $('iterations').addEventListener('change', () => { updateRunSummary(); saveDraft(); });
-    $('stopWhenStable').addEventListener('change', saveDraft);
+    $('iterations').addEventListener('change', () => { updateRunSummary(); });
 
     // ═══════════════════════════════ 실행
     $('simForm').addEventListener('submit', e => { e.preventDefault(); start(); });
@@ -1177,11 +1165,15 @@
     }
 
     // ═══════════════════════════════ 시작
-    loadDraft();
+    // 새로고침하면 항상 빈 화면에서 시작한다 (입력값을 저장하지 않고, 브라우저가 되살린 값도 지운다)
+    $('simForm').reset();
+    try { localStorage.removeItem('jongsukSimDraft'); } catch (ignore) { /* 예전 버전이 저장한 초안 정리 */ }
     setMode(state.bomMode);
     renderRows(); renderTags(); updateRunSummary();
     loadDict();
-    if (validHogi(upper($('hogi').value))) loadSpec();
+    // ?job= 주소를 새로 열면 결과를 이어서 보고, 새로고침이면 주소에서 지우고 초기화한다
+    const nav = performance.getEntriesByType('navigation')[0];
+    if (nav && nav.type === 'reload' && location.search) history.replaceState(null, '', location.pathname);
     const qJob = new URLSearchParams(location.search).get('job');
     if (qJob) attach(qJob, null);
     else $('hogi').focus();

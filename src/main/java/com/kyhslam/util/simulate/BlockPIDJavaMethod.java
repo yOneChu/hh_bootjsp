@@ -1,13 +1,9 @@
 package com.kyhslam.util.simulate;
 
-import com.kyhslam.util.PLMDBConnection;
 
 import com.kyhslam.util.simulate.BlockExceptions.InputValueUnvalidException;
 
 import java.lang.reflect.Method;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.*;
@@ -696,8 +692,10 @@ public class BlockPIDJavaMethod {
 			}
 			Map<String, String> plmBomData = null;
 			// JdbcTemplate.queryForMap : 0건이면 null, 2건 이상이면 예외
-			List<Map<String, String>> rows = ctx.getDb().queryForList(
-					" SELECT MD$NUMBER, EL_ZFDA, EL_ZFDB, EL_ZFDC, EL_ZFDD from ABENGBYSALES$SF where MD$NUMBER = ? ", sujuNum);
+			// 같은 실행 안에서는 층/PID 마다 같은 수주번호로 반복 호출되므로 한 번만 조회한다 (조회 오류는 저장하지 않음)
+			final String sujuKey = sujuNum;
+			List<Map<String, String>> rows = ctx.cached("ABENGBYSALES#" + sujuKey, () -> Collections.unmodifiableList(ctx.getDb().queryForList(
+					" SELECT MD$NUMBER, EL_ZFDA, EL_ZFDB, EL_ZFDC, EL_ZFDD from ABENGBYSALES$SF where MD$NUMBER = ? ", sujuKey)));
 			if (rows.size() > 1)
 				throw new Exception("Incorrect result size: expected 1, actual " + rows.size());
 			if (rows.size() == 1)
@@ -2173,7 +2171,9 @@ public class BlockPIDJavaMethod {
 		try
 		{
 			// JdbcTemplate.queryForObject : 1건이 아니면 예외
-			List<Map<String, String>> rows = ctx.getDb().queryForList(" SELECT EL_ZORINO FROM ELV_INFO$VF, ELV_INFO$ID WHERE VF$OUID = ID$WIP AND MD$NUMBER = ?", hogiNum);
+			// 같은 실행 안에서는 호기마다 한 번만 조회한다 (조회 오류는 저장하지 않음)
+			List<Map<String, String>> rows = ctx.cached("EL_ZORINO#" + hogiNum, () -> Collections.unmodifiableList(ctx.getDb().queryForList(
+					" SELECT EL_ZORINO FROM ELV_INFO$VF, ELV_INFO$ID WHERE VF$OUID = ID$WIP AND MD$NUMBER = ?", hogiNum)));
 			if (rows.size() == 1)
 				el_zorino = rows.get(0).get("EL_ZORINO");
 		}
@@ -3047,8 +3047,9 @@ public class BlockPIDJavaMethod {
 		PidVariantMap result = new PidVariantMap();
 		String hogiNum  = BlockUtil.NVL(elvEnt.get("V_STRING"),"");//V_STRING 송근원 매니저 요청
 		
-		PidComDb commonDbDao = new PidComDb();
-		List<Map> ZMASTER02 = commonDbDao.getZMASTER02TXT04(hogiNum);
+		// 공통DB ZMASTER02 : 같은 실행 안에서는 호기마다 한 번만 조회한다 (호출마다 새로 접속하던 것. 조회 오류는 저장하지 않음)
+		List<Map> ZMASTER02 = ctx.cached("ZMASTER02#" + hogiNum,
+				() -> Collections.unmodifiableList(new PidComDb().getZMASTER02TXT04(hogiNum)));
 
 		
 		if(ZMASTER02.size()!=0) {
@@ -3060,19 +3061,35 @@ public class BlockPIDJavaMethod {
 		return result;
 	}
 
-	private 	 PidVariantMap getelvinfo(String hogiNum_project_no)
+	/**
+	 * 같은 실행 안에서는 호기마다 한 번만 조회한다. 복사본을 돌려준다.
+	 * 원본은 호출마다 PLMDBConnection 으로 새로 접속하고, 조회 오류를 삼켜 빈 값을 돌려줬다.
+	 * 그래서 빈 결과(오류/없음)는 저장하지 않는다 (다음 호출에서 다시 조회 = 원래 동작).
+	 */
+	private PidVariantMap getelvinfo(String hogiNum_project_no)
 	{
-		PidVariantMap resultList = new PidVariantMap();
-		Connection con = null;
-		PreparedStatement pstmt = null;
-		StringBuffer sql = new StringBuffer();
-		ResultSet rs = null;
-
+		String key = "ELVINFO#" + hogiNum_project_no;
+		PidVariantMap copy = new PidVariantMap();
 		try
 		{
-			con = PLMDBConnection.getConnection();
+			PidVariantMap cached = ctx.cached(key, () -> getelvinfoRaw(hogiNum_project_no));
+			if (cached.isEmpty())
+				ctx.uncache(key);
+			copy.putAll(cached);
+		}
+		catch(Exception e)
+		{
+			e.printStackTrace();
+		}
+		return copy;
+	}
 
-			sql.append(" select cod(EL_AUSE) EL_AUSE,EL_AMAN EL_AMAN,cod(EL_ACAPA) EL_ACAPA,"
+	/** 실행 중에 열려 있는 연결(ctx.getDb())로 조회한다 (원본은 호출마다 새로 접속). 실패하면 예외를 던진다 */
+	private PidVariantMap getelvinfoRaw(String hogiNum_project_no) throws Exception
+	{
+		PidVariantMap resultList = new PidVariantMap();
+		StringBuffer sql = new StringBuffer();
+		sql.append(" select cod(EL_AUSE) EL_AUSE,EL_AMAN EL_AMAN,cod(EL_ACAPA) EL_ACAPA,"
 					+" cod(CO_LAND1) CO_LAND1, cod(EL_ABRAND) EL_ABRAND, cod(EL_AMS) EL_AMS, cod(EL_ARDR) EL_ARDR,"
 					+"cod(EL_ASPC) EL_ASPC, cod(EL_ASPCD) EL_ASPCD, cod(EL_ASPLY) EL_ASPLY, cod(EL_BCLCD) EL_BCLCD, cod(EL_BCLCD2) EL_BCLCD2,"
 					+"cod(EL_CHLCDT0) EL_CHLCDT0, cod(EL_CHLCDT1) EL_CHLCDT1, cod(EL_CHLCDT2) EL_CHLCDT2, cod(EL_CHLCDT3) EL_CHLCDT3, cod(EL_CHLCDT4) EL_CHLCDT4, cod(EL_CHLCDT5) EL_CHLCDT5, cod(EL_CHLCDT6) EL_CHLCDT6, cod(EL_CHLCDT7) EL_CHLCDT7,"
@@ -3084,87 +3101,70 @@ public class BlockPIDJavaMethod {
 					+ "cod(EL_AARRT) EL_AARRT, cod(EL_ECGP) EL_ECGP, cod(EL_ESPBS) EL_ESPBS, cod(EL_ECWTP) EL_ECWTP, cod(EL_DETS) EL_DETS, cod(EL_DCCA) EL_DCCA, EL_AARGRP,cod(EL_DELDTY) EL_DELDTY"
 					+ " from elv_info$vf, elv_info$id where vf$ouid=id$wip and md$Number =? ");
 
-			pstmt = con.prepareStatement(sql.toString());
-			int idx = 1;
-			pstmt.setString(idx++,hogiNum_project_no);
-
-			rs = pstmt.executeQuery();
-
-			while(rs.next())
-			{
-				resultList.put("EL_AUSE",  BlockUtil.NVL(rs.getString("EL_AUSE"),""));
-				resultList.put("EL_AMAN",  BlockUtil.NVL(rs.getString("EL_AMAN"),""));
-				resultList.put("EL_ACAPA", BlockUtil.NVL(rs.getString("EL_ACAPA"),""));
-				resultList.put("EL_AOPEN", BlockUtil.NVL(rs.getString("EL_AOPEN"),""));
-				resultList.put("EL_ASPD",  BlockUtil.NVL(rs.getString("EL_ASPD"),""));
-				resultList.put("EL_AFQ",   BlockUtil.NVL(rs.getString("EL_AFQ"),""));
-				resultList.put("EL_ASTQ",  BlockUtil.NVL(rs.getString("EL_ASTQ"),""));
-				resultList.put("EL_ADRV",  BlockUtil.NVL(rs.getString("EL_ADRV"),""));
-				resultList.put("EL_ATYP",  BlockUtil.NVL(rs.getString("EL_ATYP"),""));
-				resultList.put("EL_ECN",   BlockUtil.NVL(rs.getString("EL_ECN"),""));
-				resultList.put("EL_ATF",   BlockUtil.NVL(rs.getString("EL_ATF"),""));
-				resultList.put("EL_EMF",   BlockUtil.NVL(rs.getString("EL_EMF"),""));
-				resultList.put("EL_AFF",   BlockUtil.NVL(rs.getString("EL_AFF"),""));
-				resultList.put("EL_ARF",   BlockUtil.NVL(rs.getString("EL_ARF"),""));
-				resultList.put("EL_ANST",  BlockUtil.NVL(rs.getString("EL_ANST"),""));
-				resultList.put("EL_AGRS",  BlockUtil.NVL(rs.getString("EL_AGRS"),""));
-				resultList.put("EL_ACD2",  BlockUtil.NVL(rs.getString("EL_ACD2"),""));
-				resultList.put("CO_LAND1",  BlockUtil.NVL(rs.getString("CO_LAND1"),""));
-				resultList.put("EL_ABRAND",  BlockUtil.NVL(rs.getString("EL_ABRAND"),""));
-				resultList.put("EL_AMS",  BlockUtil.NVL(rs.getString("EL_AMS"),""));
-				resultList.put("EL_ARDR",  BlockUtil.NVL(rs.getString("EL_ARDR"),""));
-				resultList.put("EL_ASPC",  BlockUtil.NVL(rs.getString("EL_ASPC"),""));
-				resultList.put("EL_ASPCD",  BlockUtil.NVL(rs.getString("EL_ASPCD"),""));
-				resultList.put("EL_ASPLY",  BlockUtil.NVL(rs.getString("EL_ASPLY"),""));
-				resultList.put("EL_BCLCD",  BlockUtil.NVL(rs.getString("EL_BCLCD"),""));
-				resultList.put("EL_BCLCD2",  BlockUtil.NVL(rs.getString("EL_BCLCD2"),""));
-				resultList.put("EL_CHLCDT0",  BlockUtil.NVL(rs.getString("EL_CHLCDT0"),""));
-				resultList.put("EL_CHLCDT1",  BlockUtil.NVL(rs.getString("EL_CHLCDT1"),""));
-				resultList.put("EL_CHLCDT2",  BlockUtil.NVL(rs.getString("EL_CHLCDT2"),""));
-				resultList.put("EL_CHLCDT3",  BlockUtil.NVL(rs.getString("EL_CHLCDT3"),""));
-				resultList.put("EL_CHLCDT4",  BlockUtil.NVL(rs.getString("EL_CHLCDT4"),""));
-				resultList.put("EL_CHLCDT5",  BlockUtil.NVL(rs.getString("EL_CHLCDT5"),""));
-				resultList.put("EL_CHLCDT6",  BlockUtil.NVL(rs.getString("EL_CHLCDT6"),""));
-				resultList.put("EL_CHLCDT7",  BlockUtil.NVL(rs.getString("EL_CHLCDT7"),""));
-				resultList.put("EL_DINTQ",  BlockUtil.NVL(rs.getString("EL_DINTQ"),""));
-				resultList.put("EL_DSV1",  BlockUtil.NVL(rs.getString("EL_DSV1"),""));
-				resultList.put("EL_DSV2",  BlockUtil.NVL(rs.getString("EL_DSV2"),""));
-				resultList.put("EL_ASPSC",  BlockUtil.NVL(rs.getString("EL_ASPSC"),""));
-				resultList.put("EL_ACONST",  BlockUtil.NVL(rs.getString("EL_ACONST"),""));
-				resultList.put("EL_AFFQ",  BlockUtil.NVL(rs.getString("EL_AFFQ"),""));
-				resultList.put("EL_AMNO",  BlockUtil.NVL(rs.getString("EL_AMNO"),""));
-				resultList.put("EL_ANSTQ",  BlockUtil.NVL(rs.getString("EL_ANSTQ"),""));
-				resultList.put("EL_ARFQ",  BlockUtil.NVL(rs.getString("EL_ARFQ"),""));
-				resultList.put("EL_ASNO",  BlockUtil.NVL(rs.getString("EL_ASNO"),""));
-				resultList.put("EL_BCLCDQ",  BlockUtil.NVL(rs.getString("EL_BCLCDQ"),""));
-				resultList.put("EL_EFLOORQ0",  BlockUtil.NVL(rs.getString("EL_EFLOORQ0"),""));
-				resultList.put("EL_EFLOORQ1",  BlockUtil.NVL(rs.getString("EL_EFLOORQ1"),""));
-				resultList.put("EL_EFLOORQ2",  BlockUtil.NVL(rs.getString("EL_EFLOORQ2"),""));
-				resultList.put("EL_EFLOORQ3",  BlockUtil.NVL(rs.getString("EL_EFLOORQ3"),""));
-				resultList.put("EL_EFLOORQ4",  BlockUtil.NVL(rs.getString("EL_EFLOORQ4"),""));
-				resultList.put("EL_EFLOORQ5",  BlockUtil.NVL(rs.getString("EL_EFLOORQ5"),""));
-				resultList.put("EL_EFLOORQ6",  BlockUtil.NVL(rs.getString("EL_EFLOORQ6"),""));
-				resultList.put("EL_EFLOORQ7",  BlockUtil.NVL(rs.getString("EL_EFLOORQ7"),""));
-				resultList.put("EL_AARRT",  BlockUtil.NVL(rs.getString("EL_AARRT"),""));
-				resultList.put("EL_ECGP",  BlockUtil.NVL(rs.getString("EL_ECGP"),""));
-				resultList.put("EL_ESPBS",  BlockUtil.NVL(rs.getString("EL_ESPBS"),""));
-				resultList.put("EL_ECWTP",  BlockUtil.NVL(rs.getString("EL_ECWTP"),""));
-				resultList.put("EL_DETS",  BlockUtil.NVL(rs.getString("EL_DETS"),""));
-				resultList.put("EL_DCCA",  BlockUtil.NVL(rs.getString("EL_DCCA"),""));
-				resultList.put("EL_AARGRP",  BlockUtil.NVL(rs.getString("EL_AARGRP"),""));
-				resultList.put("EL_DELDTY",  BlockUtil.NVL(rs.getString("EL_DELDTY"),""));
-				resultList.put("remarks",  BlockUtil.NVL(rs.getString("remarks"),""));
-
-
-			}
-		}
-		catch(Exception e)
+		for (Map<String, String> row : ctx.getDb().queryForList(sql.toString(), hogiNum_project_no))
 		{
-			e.printStackTrace();
-		}
-		finally
-		{
-			PLMDBConnection.disconnect(con, pstmt, rs);
+			resultList.put("EL_AUSE", BlockUtil.NVL(row.get("EL_AUSE"), ""));
+			resultList.put("EL_AMAN", BlockUtil.NVL(row.get("EL_AMAN"), ""));
+			resultList.put("EL_ACAPA", BlockUtil.NVL(row.get("EL_ACAPA"), ""));
+			resultList.put("EL_AOPEN", BlockUtil.NVL(row.get("EL_AOPEN"), ""));
+			resultList.put("EL_ASPD", BlockUtil.NVL(row.get("EL_ASPD"), ""));
+			resultList.put("EL_AFQ", BlockUtil.NVL(row.get("EL_AFQ"), ""));
+			resultList.put("EL_ASTQ", BlockUtil.NVL(row.get("EL_ASTQ"), ""));
+			resultList.put("EL_ADRV", BlockUtil.NVL(row.get("EL_ADRV"), ""));
+			resultList.put("EL_ATYP", BlockUtil.NVL(row.get("EL_ATYP"), ""));
+			resultList.put("EL_ECN", BlockUtil.NVL(row.get("EL_ECN"), ""));
+			resultList.put("EL_ATF", BlockUtil.NVL(row.get("EL_ATF"), ""));
+			resultList.put("EL_EMF", BlockUtil.NVL(row.get("EL_EMF"), ""));
+			resultList.put("EL_AFF", BlockUtil.NVL(row.get("EL_AFF"), ""));
+			resultList.put("EL_ARF", BlockUtil.NVL(row.get("EL_ARF"), ""));
+			resultList.put("EL_ANST", BlockUtil.NVL(row.get("EL_ANST"), ""));
+			resultList.put("EL_AGRS", BlockUtil.NVL(row.get("EL_AGRS"), ""));
+			resultList.put("EL_ACD2", BlockUtil.NVL(row.get("EL_ACD2"), ""));
+			resultList.put("CO_LAND1", BlockUtil.NVL(row.get("CO_LAND1"), ""));
+			resultList.put("EL_ABRAND", BlockUtil.NVL(row.get("EL_ABRAND"), ""));
+			resultList.put("EL_AMS", BlockUtil.NVL(row.get("EL_AMS"), ""));
+			resultList.put("EL_ARDR", BlockUtil.NVL(row.get("EL_ARDR"), ""));
+			resultList.put("EL_ASPC", BlockUtil.NVL(row.get("EL_ASPC"), ""));
+			resultList.put("EL_ASPCD", BlockUtil.NVL(row.get("EL_ASPCD"), ""));
+			resultList.put("EL_ASPLY", BlockUtil.NVL(row.get("EL_ASPLY"), ""));
+			resultList.put("EL_BCLCD", BlockUtil.NVL(row.get("EL_BCLCD"), ""));
+			resultList.put("EL_BCLCD2", BlockUtil.NVL(row.get("EL_BCLCD2"), ""));
+			resultList.put("EL_CHLCDT0", BlockUtil.NVL(row.get("EL_CHLCDT0"), ""));
+			resultList.put("EL_CHLCDT1", BlockUtil.NVL(row.get("EL_CHLCDT1"), ""));
+			resultList.put("EL_CHLCDT2", BlockUtil.NVL(row.get("EL_CHLCDT2"), ""));
+			resultList.put("EL_CHLCDT3", BlockUtil.NVL(row.get("EL_CHLCDT3"), ""));
+			resultList.put("EL_CHLCDT4", BlockUtil.NVL(row.get("EL_CHLCDT4"), ""));
+			resultList.put("EL_CHLCDT5", BlockUtil.NVL(row.get("EL_CHLCDT5"), ""));
+			resultList.put("EL_CHLCDT6", BlockUtil.NVL(row.get("EL_CHLCDT6"), ""));
+			resultList.put("EL_CHLCDT7", BlockUtil.NVL(row.get("EL_CHLCDT7"), ""));
+			resultList.put("EL_DINTQ", BlockUtil.NVL(row.get("EL_DINTQ"), ""));
+			resultList.put("EL_DSV1", BlockUtil.NVL(row.get("EL_DSV1"), ""));
+			resultList.put("EL_DSV2", BlockUtil.NVL(row.get("EL_DSV2"), ""));
+			resultList.put("EL_ASPSC", BlockUtil.NVL(row.get("EL_ASPSC"), ""));
+			resultList.put("EL_ACONST", BlockUtil.NVL(row.get("EL_ACONST"), ""));
+			resultList.put("EL_AFFQ", BlockUtil.NVL(row.get("EL_AFFQ"), ""));
+			resultList.put("EL_AMNO", BlockUtil.NVL(row.get("EL_AMNO"), ""));
+			resultList.put("EL_ANSTQ", BlockUtil.NVL(row.get("EL_ANSTQ"), ""));
+			resultList.put("EL_ARFQ", BlockUtil.NVL(row.get("EL_ARFQ"), ""));
+			resultList.put("EL_ASNO", BlockUtil.NVL(row.get("EL_ASNO"), ""));
+			resultList.put("EL_BCLCDQ", BlockUtil.NVL(row.get("EL_BCLCDQ"), ""));
+			resultList.put("EL_EFLOORQ0", BlockUtil.NVL(row.get("EL_EFLOORQ0"), ""));
+			resultList.put("EL_EFLOORQ1", BlockUtil.NVL(row.get("EL_EFLOORQ1"), ""));
+			resultList.put("EL_EFLOORQ2", BlockUtil.NVL(row.get("EL_EFLOORQ2"), ""));
+			resultList.put("EL_EFLOORQ3", BlockUtil.NVL(row.get("EL_EFLOORQ3"), ""));
+			resultList.put("EL_EFLOORQ4", BlockUtil.NVL(row.get("EL_EFLOORQ4"), ""));
+			resultList.put("EL_EFLOORQ5", BlockUtil.NVL(row.get("EL_EFLOORQ5"), ""));
+			resultList.put("EL_EFLOORQ6", BlockUtil.NVL(row.get("EL_EFLOORQ6"), ""));
+			resultList.put("EL_EFLOORQ7", BlockUtil.NVL(row.get("EL_EFLOORQ7"), ""));
+			resultList.put("EL_AARRT", BlockUtil.NVL(row.get("EL_AARRT"), ""));
+			resultList.put("EL_ECGP", BlockUtil.NVL(row.get("EL_ECGP"), ""));
+			resultList.put("EL_ESPBS", BlockUtil.NVL(row.get("EL_ESPBS"), ""));
+			resultList.put("EL_ECWTP", BlockUtil.NVL(row.get("EL_ECWTP"), ""));
+			resultList.put("EL_DETS", BlockUtil.NVL(row.get("EL_DETS"), ""));
+			resultList.put("EL_DCCA", BlockUtil.NVL(row.get("EL_DCCA"), ""));
+			resultList.put("EL_AARGRP", BlockUtil.NVL(row.get("EL_AARGRP"), ""));
+			resultList.put("EL_DELDTY", BlockUtil.NVL(row.get("EL_DELDTY"), ""));
+			resultList.put("remarks", BlockUtil.NVL(row.get("REMARKS"), ""));
 		}
 
 		return resultList;

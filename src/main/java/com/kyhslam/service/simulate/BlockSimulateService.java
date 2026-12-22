@@ -295,19 +295,41 @@ public class BlockSimulateService {
     }
 
     /**
+     * 공유 PID 캐시를 반환한다. 확인용 커넥션을 풀에서 잠깐 받아 쓴다.
+     */
+    private BlockPidRepository getPidRepository() {
+        BlockDb db = null;
+        try {
+            db = BlockDb.openPooled();
+        } catch (Exception e) {
+            log.warn("[simulateBlock] PID 변경 확인 실패, PID 캐시를 새로 만듭니다.", e);
+        }
+        try {
+            return getPidRepository(db);
+        } finally {
+            if (db != null)
+                db.close();
+        }
+    }
+
+    /**
      * 공유 PID 캐시를 반환한다.
      * B. 요청마다 VARIANT_ID 의 건수/LAST_HOUID 해시를 비교해 PID 가 새 버전으로 바뀌었으면 새로 만든다.
      * A. 같은 버전을 직접 수정한 경우는 감지 못 하므로 PID_CACHE_TTL_MS 가 지나도 새로 만든다.
+     * 새로 만들 때는 이전 캐시가 쓰던 PID 를 묶음 조회로 미리 채운다 (내용은 지금 DB 값).
+     * @param db 이미 열려 있는 커넥션 (null 이면 변경 확인 실패로 보고 새로 만든다). 닫지 않는다.
      */
-    private synchronized BlockPidRepository getPidRepository() {
-        String stamp;
-        try (BlockDb db = BlockDb.openPooled()) {
-            Map<String, String> row = db.queryForFirst(
-                    " SELECT COUNT(1) CNT, SUM(ORA_HASH(PID || '#' || LAST_HOUID)) HSUM FROM VARIANT_ID ");
-            stamp = row == null ? null : row.get("CNT") + "#" + row.get("HSUM");
-        } catch (Exception e) {
-            log.warn("[simulateBlock] PID 변경 확인 실패, PID 캐시를 새로 만듭니다.", e);
-            stamp = null;
+    private synchronized BlockPidRepository getPidRepository(BlockDb db) {
+        String stamp = null;
+        if (db != null) {
+            try {
+                Map<String, String> row = db.queryForFirst(
+                        " SELECT COUNT(1) CNT, SUM(ORA_HASH(PID || '#' || LAST_HOUID)) HSUM FROM VARIANT_ID ");
+                stamp = row == null ? null : row.get("CNT") + "#" + row.get("HSUM");
+            } catch (Exception e) {
+                log.warn("[simulateBlock] PID 변경 확인 실패, PID 캐시를 새로 만듭니다.", e);
+                stamp = null;
+            }
         }
 
         long now = System.currentTimeMillis();
@@ -320,8 +342,10 @@ public class BlockSimulateService {
             reason = "유효시간 경과";
 
         if (reason != null) {
-            log.info("[simulateBlock] PID 캐시 새로 생성 ({})", reason);
-            pidRepository = new BlockPidRepository();
+            BlockPidRepository fresh = new BlockPidRepository();
+            int filled = fresh.prefetchFrom(pidRepository, db);
+            log.info("[simulateBlock] PID 캐시 새로 생성 ({}) : 미리 읽은 로직 {}건, {}ms", reason, filled, System.currentTimeMillis() - now);
+            pidRepository = fresh;
             pidStamp = stamp;
             pidLoadedAt = now;
         }
@@ -338,7 +362,8 @@ public class BlockSimulateService {
         List<String> blocks = blockList.stream().filter(b -> !"".equals(BlockUtil.NVL(b, ""))).distinct().collect(Collectors.toList());
         if (blocks.isEmpty())
             throw new HdelBusinessException("no blockList");
-        BlockContext ctx = new BlockContext(db, getPidRepository(), specLoader, false);
+        // 받은 커넥션으로 PID 캐시를 확인한다 (풀에서 커넥션을 하나 더 받지 않도록)
+        BlockContext ctx = new BlockContext(db, getPidRepository(db), specLoader, false);
         List<SimulateBomVO> result = simulateBlock(ctx, productNo, blocks);
         result.sort(Comparator.comparing(SimulateBomVO::getBlockNo4Order));
         return result;

@@ -24,6 +24,11 @@ public class JongsukReadOnlyDb extends SimDb {
 		return new JongsukReadOnlyDb(con);
 	}
 
+	/** 통합 사양 시뮬레이터 전용 커넥션 풀(JongsukDbPool)에서 받는다. close() 하면 풀로 반납된다. */
+	public static JongsukReadOnlyDb openPooled() throws SQLException {
+		return new JongsukReadOnlyDb(JongsukDbPool.getConnection());
+	}
+
 	/** 종속사양산출은 조회만 한다. */
 	@Override
 	public int update(String sql, Object... params) {

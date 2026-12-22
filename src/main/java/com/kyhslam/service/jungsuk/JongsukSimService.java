@@ -267,7 +267,7 @@ public class JongsukSimService {
             Map<String, String> elvOverlay = new LinkedHashMap<>();
             Map<String, String> codeNameOverlay = new LinkedHashMap<>();
 
-            try (JongsukReadOnlyDb db = JongsukReadOnlyDb.open()) {
+            try (JongsukReadOnlyDb db = JongsukReadOnlyDb.openPooled()) {
                 jr = JongsukCalc.run(db, job.hogi, iterations, stopWhenStable, overrides, progress);
 
                 // BOM 엔진에 넘길 공사정보 변경분 (지정값 포함) + 코드 필드 표시값
@@ -363,7 +363,7 @@ public class JongsukSimService {
         if (!HOGI_PATTERN.matcher(key).matches())
             throw new JongsukException("호기번호 형식이 올바르지 않습니다 : " + hogi);
 
-        try (JongsukReadOnlyDb db = JongsukReadOnlyDb.open()) {
+        try (JongsukReadOnlyDb db = JongsukReadOnlyDb.openPooled()) {
             SimSpecLoader loader = new SimContext(db, new SimPidRepository(), false).getSpecLoader();
             Map<String, String> project = loader.findProject(key);
             if (project == null)
