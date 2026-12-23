@@ -257,28 +257,19 @@ function initHandsontable(rr) {
             indicators: true
         },
 
-        // 컨텍스트 메뉴
+        // 조회 전용 : 셀 편집 / 붙여넣기 / 채우기 / 행·열 삽입·삭제 막음 (복사는 가능)
+        readOnly: true,
+        fillHandle: false,
         contextMenu: {
             items: {
-                'row_above': { name: '위에 행 삽입' },
-                'row_below': { name: '아래에 행 삽입' },
-                'col_left': { name: '왼쪽에 열 삽입' },
-                'col_right': { name: '오른쪽에 열 삽입' },
-                'separator1': Handsontable.plugins.ContextMenu.SEPARATOR,
-                'remove_row': { name: '행 삭제' },
-                'remove_col': { name: '열 삭제' },
-                'separator2': Handsontable.plugins.ContextMenu.SEPARATOR,
-                'copy': { name: '복사' },
-                'cut': { name: '잘라내기' },
-                'paste': { name: '붙여넣기' }
+                'copy': { name: '복사' }
             }
         },
 
-        dropdownMenu: true,
+        dropdownMenu: ['filter_by_condition', 'filter_by_value', 'filter_action_bar'],
         filters: true,
-        formulas: { engine: HyperFormula },
 
-        columns: COL_HEADERS.map(() => ({ type: 'text' })),
+        columns: COL_HEADERS.map(() => ({ type: 'text', readOnly: true })),
 
         // 셀 색상 (SPEC 회색 / KEY 분홍)
         cells: function (row, col) {
@@ -289,6 +280,8 @@ function initHandsontable(rr) {
             else if (SPEC_COLOR_COLS.includes(h)) cls.push('gery-col');
             if (row === flashRow) cls.push('goto-hit');      // 라인 이동으로 도착한 행 (row 는 물리 행 번호)
             if (cls.length) props.className = cls.join(' ');
+            // KEY 가 CALL 이면 옆 VAL 값(호출하는 PID)을 링크로 표시 (row, col 은 물리 번호)
+            if (isCallValCell(this.instance, row, col)) props.renderer = callLinkRenderer;
             return props;
         },
 
@@ -312,30 +305,50 @@ function initHandsontable(rr) {
             hideRowTooltip();
         },
         afterScrollVertically: hideRowTooltip,
-        afterScrollHorizontally: hideRowTooltip,
-
-        afterChange: function (changes) {
-            if (changes) {
-                updateStatusBar();
-                $id('statusText').textContent = '수정됨 (저장되지 않음)';
-                refreshAddrList();
-                updateFollowButton();
-            }
-        },
-
-        beforeKeyDown: function (event) {
-            // F2 키로 편집 모드 진입
-            if (event.keyCode === 113) {
-                hot.getActiveEditor().beginEditing();
-                event.preventDefault();
-            }
-        }
+        afterScrollHorizontally: hideRowTooltip
     }, zoomedSizes()));
 
     $id('btnCsv').disabled = false;
     enableGoto();
     updateStatusBar();
 }
+
+// ---------- CALL 링크 : KEY 가 CALL 인 칸의 VAL(PID)을 누르면 같은 화면을 팝업으로 열어 그 로직을 조회 ----------
+function isCallValCell(inst, row, col) {
+    if (!/^VAL\d+$/.test(COL_HEADERS[col] || '')) return false;
+    const k = inst.getSourceDataAtCell(row, col - 1);            // COL_HEADERS 에서 KEYn 은 VALn 바로 앞
+    if (k == null || String(k).trim().toUpperCase() !== 'CALL') return false;
+    const v = inst.getSourceDataAtCell(row, col);
+    return v != null && String(v).trim() !== '';
+}
+
+function callLinkRenderer(instance, td, row, col, prop, value, cellProperties) {
+    Handsontable.renderers.TextRenderer.apply(this, arguments);
+    const pid = String(value).trim().toUpperCase();
+    td.textContent = '';
+    const a = document.createElement('a');
+    a.className = 'call-link';
+    a.href = '/subae/logicView?pid=' + encodeURIComponent(pid);
+    a.dataset.pid = pid;
+    a.textContent = String(value);
+    a.title = pid + ' 로직을 새 창에서 조회';
+    td.appendChild(a);
+}
+
+function openCallPopup(pid) {
+    const w = window.open('/subae/logicView?pid=' + encodeURIComponent(pid),
+        'logicCall_' + pid.replace(/\W/g, '_'),
+        'width=1500,height=900,top=60,left=60,resizable=yes,scrollbars=yes');
+    if (w) w.focus();
+    else $id('statusText').textContent = '팝업이 차단되었습니다. 브라우저에서 팝업을 허용해 주세요.';
+}
+
+$id('handsontable-container').addEventListener('click', (e) => {
+    const a = e.target.closest('a.call-link');
+    if (!a) return;
+    e.preventDefault();
+    openCallPopup(a.dataset.pid);
+});
 
 // 셀 참조 표시 (예: 12행 · SPEC3)
 function updateCellReference(row, col) {
@@ -666,7 +679,7 @@ $id('gotoForm').addEventListener('submit', (e) => { e.preventDefault(); doGoto()
 document.querySelectorAll('#gotoForm .seg button').forEach(b =>
     b.addEventListener('click', () => { setGotoMode(b.dataset.mode); $id('gotoInput').focus(); }));
 $id('gotoInput').addEventListener('input', () => setGotoMsg(''));
-// 입력칸에 커서가 있는 동안 표가 키 입력(Enter 등)을 가져가 셀 편집을 시작하지 않도록
+// 입력칸에 커서가 있는 동안 표가 키 입력(Enter, 방향키 등)을 가져가지 않도록
 ['gotoInput', 'searchInput'].forEach(id =>
     $id(id).addEventListener('focus', () => { if (hot) hot.unlisten(); }));
 $id('btnFollow').addEventListener('click', followGoto);

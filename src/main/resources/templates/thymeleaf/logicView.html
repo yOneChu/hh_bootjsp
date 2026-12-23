@@ -231,6 +231,13 @@
         .htCore td.pink-col { background-color: var(--key-bg) !important; }
         .handsontable thead th.pink-col-header { background-color: var(--key-head) !important; color: var(--text) !important; }
 
+        /* KEY 가 CALL 인 VAL : 호출하는 PID 링크 (누르면 팝업으로 조회) */
+        #handsontable-container .handsontable td a.call-link {
+            color: var(--primary-dark); font-weight: 700;
+            text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+        }
+        #handsontable-container .handsontable td a.call-link:hover { color: #1e40af; background: rgba(37, 99, 235, .12); }
+
         /* 행에 마우스를 올리면 나오는 KEY/VAL 요약 */
         #hot-row-tooltip {
             position: fixed; z-index: 9999; display: none;
@@ -362,7 +369,7 @@
     <div class="empty-state" id="emptyState">
         <svg class="ico lg" aria-hidden="true"><use href="#i-search"/></svg>
         <h2 id="emptyTitle">PID 를 입력하고 검색하세요</h2>
-        <p id="emptyDesc">로직의 ADDR · SPEC/CON · KEY/VAL · GOTO 를 표로 보여 줍니다. 행에 마우스를 올리면 그 행의 KEY/VAL 요약이 나옵니다.</p>
+        <p id="emptyDesc">로직의 ADDR · SPEC/CON · KEY/VAL · GOTO 를 표로 보여 줍니다. 행에 마우스를 올리면 그 행의 KEY/VAL 요약이 나옵니다. KEY 가 CALL 인 VAL 값을 누르면 그 로직이 팝업으로 열립니다.</p>
         <button type="button" id="btnRetry" hidden>
             <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>다시 검색
         </button>
@@ -380,13 +387,12 @@
     <span>행 <b id="rowCount">0</b></span>
     <span>열 <b id="colCount">0</b></span>
     <span>선택 <b id="selectedCell">-</b></span>
-    <span><kbd>Ctrl</kbd>+<kbd>G</kbd> 라인 이동 · <kbd>Alt</kbd>+<kbd>G</kbd> GOTO 따라가기 · <kbd>Alt</kbd>+<kbd>B</kbd> 이전 위치 · <kbd>Ctrl</kbd>+휠 확대/축소 · <kbd>F2</kbd> 셀 편집</span>
+    <span><kbd>Ctrl</kbd>+<kbd>G</kbd> 라인 이동 · <kbd>Alt</kbd>+<kbd>G</kbd> GOTO 따라가기 · <kbd>Alt</kbd>+<kbd>B</kbd> 이전 위치 · <kbd>Ctrl</kbd>+휠 확대/축소</span>
     <span class="credit">v1.0.0 · &copy; 2026 수배로직설계팀-김영환 M</span>
 </footer>
 
 <script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/handsontable/12.4.0/handsontable.full.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/hyperformula@2.2.0/dist/hyperformula.full.min.js"></script>
 
 <script src="/resources/javascript/logicView.js"></script>
 
