@@ -1,5 +1,6 @@
 // 로직 특성값 View (logicView.html)
 //  - PID 로직을 Handsontable 로 보여 준다 (조회 /subae/findPIDLineView)
+//  - 결과 표 글꼴 선택 : 툴바의 글꼴 목록. 선택한 글꼴은 브라우저에 기억
 //  - 결과 표 확대/축소 : 버튼, 결과 표 위에서 Ctrl+휠. 배율은 브라우저에 기억
 
 let sampleData;
@@ -38,19 +39,101 @@ function zoomedSizes() {
     };
 }
 
+// ---------- 열 너비 ----------
+// Handsontable 의 autoColumnSize 는 화면을 다시 그릴 때마다 전체 행의 셀을 모두 훑어서 행이 많으면 느려진다.
+// 그래서 끄고, 조회 · 배율 · 글꼴이 바뀔 때만 열마다 가장 넓은 값 몇 개를 실제로 그려 너비를 재 둔다
+let colWidths = [];        // 물리 열 번호별 너비 (px)
+
+// 열마다 가장 넓을 것 같은 값 3개 (글자별 폭의 합으로 비교)
+function widestValues(rows, font) {
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = font;
+    const charWidth = new Map();
+    const textWidth = (s) => {
+        let w = 0;
+        for (const ch of s) {
+            let c = charWidth.get(ch);
+            if (c === undefined) { c = ctx.measureText(ch).width; charWidth.set(ch, c); }
+            w += c;
+        }
+        return w;
+    };
+    return COL_HEADERS.map((h, c) => {
+        const seen = new Set();
+        const top = [];
+        const isVal = /^VAL\d+$/.test(h);
+        for (const r of rows) {
+            const v = r && r[c];
+            if (v == null || v === '') continue;
+            const text = String(v);
+            const call = isVal && isCallKey(r[c - 1]);          // CALL 링크는 굵은 글씨라 더 넓음
+            const key = (call ? '1' : '0') + text;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const w = textWidth(text) * (call ? 1.1 : 1);
+            if (top.length === 3 && w <= top[2].w) continue;
+            top.push({ text, call, w });
+            top.sort((a, b) => b.w - a.w);
+            if (top.length > 3) top.pop();
+        }
+        return top;
+    });
+}
+
+function measureColWidths(rows) {
+    const container = $id('handsontable-container');
+    const gridFont = getComputedStyle(document.documentElement).getPropertyValue('--grid-font');
+    const values = widestValues(rows, '13px ' + gridFont);
+
+    // 실제 표와 같은 스타일의 보이지 않는 표에 제목과 값을 넣어 한 번에 잰다
+    const probe = document.createElement('div');
+    probe.className = 'handsontable';
+    probe.style.cssText = 'position:absolute;visibility:hidden;width:0;height:0;overflow:hidden';
+    const table = document.createElement('table');
+    table.className = 'htCore';
+    table.style.cssText = 'table-layout:auto;width:max-content';
+    const headRow = table.createTHead().insertRow();
+    COL_HEADERS.forEach(h => {
+        const th = document.createElement('th');
+        th.innerHTML = '<div class="relative"><button class="changeType"></button><span class="colHeader">' + h + '</span></div>';
+        headRow.appendChild(th);
+    });
+    const body = table.createTBody();
+    for (let i = 0; i < 3; i++) {
+        const tr = body.insertRow();
+        values.forEach(top => {
+            const td = tr.insertCell();
+            const t = top[i];
+            if (!t) return;
+            const el = document.createElement(t.call ? 'a' : 'span');
+            if (t.call) el.className = 'call-link';
+            el.textContent = t.text;
+            td.appendChild(el);
+        });
+    }
+    probe.appendChild(table);
+    container.appendChild(probe);
+    colWidths = Array.from(headRow.cells, th => Math.max(50, Math.ceil(th.getBoundingClientRect().width) + 1));
+    probe.remove();
+}
+
+// 글자 크기 · 글꼴이 바뀌면 열 너비를 다시 잰다 (사용자가 직접 바꾼 열 너비는 유지)
+function remeasureGrid() {
+    if (!hot) return;
+    measureColWidths(hot.getSourceData());
+    hot.updateSettings(zoomedSizes());
+}
+
 function setZoom(z, save = true) {
     gridZoom = Math.round(Math.min(ZOOM.max, Math.max(ZOOM.min, z)) * 10) / 10;
     document.documentElement.style.setProperty('--grid-zoom', gridZoom);
+    // 줄 높이는 정수 px 로 : 소수점이면 고정 열(행 번호 · ADDR)과 본문의 행 높이가 달라져 아래로 갈수록 어긋남
+    document.documentElement.style.setProperty('--grid-line', (zoomedSizes().rowHeights - 2) + 'px');
     $id('zoomLevel').textContent = Math.round(gridZoom * 100) + '%';
     $id('btnZoomOut').disabled = gridZoom <= ZOOM.min;
     $id('btnZoomIn').disabled = gridZoom >= ZOOM.max;
 
-    if (hot) {
-        // 글자 크기가 바뀌었으니 열 너비를 다시 잰다 (사용자가 직접 바꾼 열 너비는 유지)
-        const acs = hot.getPlugin('autoColumnSize');
-        if (acs && typeof acs.clearCache === 'function') acs.clearCache();
-        hot.updateSettings(zoomedSizes());
-    }
+    remeasureGrid();
 
     if (!save) return;
     try { localStorage.setItem(ZOOM.key, String(gridZoom)); } catch (e) { /* 무시 */ }
@@ -68,6 +151,70 @@ $id('workspace').addEventListener('wheel', (e) => {
 }, { passive: false, capture: true });
 
 try { setZoom(Number(localStorage.getItem(ZOOM.key)) || 1, false); } catch (e) { setZoom(1, false); }
+
+
+// ---------- 결과 표 글꼴 ----------
+// 사내망에서도 쓰도록 PC 에 설치된 글꼴만 사용. 설치되지 않은 글꼴은 목록에서 선택할 수 없게 표시
+const FONT_KEY = 'logicView.gridFont';
+const GRID_FONTS = [
+    { id: 'default',  group: '고정폭 (자릿수 맞춤)', label: '기본 (Consolas)', css: '' },
+    { id: 'd2coding', group: '고정폭 (자릿수 맞춤)', label: 'D2Coding',        css: 'D2Coding' },
+    { id: 'cascadia', group: '고정폭 (자릿수 맞춤)', label: 'Cascadia Mono',   css: 'Cascadia Mono' },
+    { id: 'courier',  group: '고정폭 (자릿수 맞춤)', label: 'Courier New',     css: 'Courier New' },
+    { id: 'gulimche', group: '고정폭 (자릿수 맞춤)', label: '굴림체',          css: 'GulimChe' },
+    { id: 'dotumche', group: '고정폭 (자릿수 맞춤)', label: '돋움체',          css: 'DotumChe' },
+    { id: 'malgun',   group: '일반',                 label: '맑은 고딕',       css: 'Malgun Gothic' },
+    { id: 'gulim',    group: '일반',                 label: '굴림',            css: 'Gulim' },
+    { id: 'dotum',    group: '일반',                 label: '돋움',            css: 'Dotum' },
+    { id: 'segoe',    group: '일반',                 label: 'Segoe UI',        css: 'Segoe UI' }
+];
+
+// 설치 여부 : 대체 글꼴만 썼을 때와 글자 폭이 하나라도 다르면 설치된 것
+function isFontInstalled(name) {
+    const ctx = document.createElement('canvas').getContext('2d');
+    const width = (font) => { ctx.font = '72px ' + font; return ctx.measureText('mmmMWli10한글특성').width; };
+    return ['monospace', 'sans-serif', 'serif'].some(g => width('"' + name + '", ' + g) !== width(g));
+}
+
+function setGridFont(id, save = true) {
+    const sel = $id('fontSelect');
+    const opt = Array.from(sel.options).find(o => o.value === id && !o.disabled);
+    const font = GRID_FONTS.find(f => f.id === (opt ? id : 'default'));
+    sel.value = font.id;
+
+    const root = document.documentElement.style;
+    if (font.css) root.setProperty('--grid-font', '"' + font.css + '", var(--mono)');
+    else root.removeProperty('--grid-font');
+    remeasureGrid();
+
+    if (!save) return;
+    try { localStorage.setItem(FONT_KEY, font.id); } catch (e) { /* 무시 */ }
+}
+
+(function initFontSelect() {
+    const sel = $id('fontSelect');
+    const groups = {};
+    GRID_FONTS.forEach(f => {
+        if (!groups[f.group]) {
+            groups[f.group] = document.createElement('optgroup');
+            groups[f.group].label = f.group;
+            sel.appendChild(groups[f.group]);
+        }
+        const o = document.createElement('option');
+        o.value = f.id;
+        o.disabled = !!f.css && !isFontInstalled(f.css);
+        o.textContent = f.label + (o.disabled ? ' (미설치)' : '');
+        if (f.css) o.style.fontFamily = '"' + f.css + '"';
+        groups[f.group].appendChild(o);
+    });
+    sel.addEventListener('change', () => setGridFont(sel.value));
+    // 목록에 커서가 있는 동안 표가 방향키 등을 가져가지 않도록
+    sel.addEventListener('focus', () => { if (hot) hot.unlisten(); });
+
+    let saved = 'default';
+    try { saved = localStorage.getItem(FONT_KEY) || 'default'; } catch (e) { /* 무시 */ }
+    setGridFont(saved, false);
+})();
 
 
 // ---------- 화면 상태 (빈 화면 / 결과 없음 / 오류 / 조회 중) ----------
@@ -202,12 +349,15 @@ function hideEmptyColumns() {
 
     const hiddenCols = [];
     if ($id('chkHideEmpty').checked) {
-        const data = hot.getData();
+        // 화면에 있는(필터로 숨기지 않은) 행만 원본에서 바로 읽는다 (hot.getData() 는 행이 많으면 느림)
+        const source = hot.getSourceData();
+        const data = Array.from({ length: hot.countRows() }, (_, r) => source[hot.toPhysicalRow(r)]);
         const colCount = hot.countCols();
         for (let col = 0; col < colCount; col++) {
+            const physCol = hot.toPhysicalColumn(col);
             let hasValue = false;
             for (let row = 0; row < data.length; row++) {
-                const cellValue = data[row][col];
+                const cellValue = data[row][physCol];
                 if (cellValue !== null && cellValue !== undefined && cellValue.toString().trim() !== '') {
                     hasValue = true;
                     break;
@@ -237,6 +387,7 @@ function initHandsontable(rr) {
     destroyTable();
 
     sampleData = rr;
+    measureColWidths(sampleData);
     hot = new Handsontable(container, Object.assign({
         data: sampleData,
         rowHeaders: true,
@@ -247,6 +398,17 @@ function initHandsontable(rr) {
 
         // 기본 설정
         stretchH: 'all',
+        autoColumnSize: false,   // 행이 많을 때 느려지는 원인. measureColWidths 로 대신함
+        colWidths: function (col) {
+            return colWidths[hot ? hot.toPhysicalColumn(col) : col];
+        },
+        // 열 경계를 더블클릭하면 내용에 맞는 너비로
+        beforeColumnResize: function (newSize, col, isDoubleClick) {
+            return isDoubleClick ? colWidths[this.toPhysicalColumn(col)] : newSize;
+        },
+        wordWrap: false,         // 모든 행을 한 줄 높이로 통일 (줄바꿈된 행 때문에 라인이 어긋나지 않게)
+        currentRowClassName: 'row-current',   // 선택한 셀의 행 전체 강조 (고정 열 · 행 번호 포함)
+        outsideClickDeselects: false,         // 툴바를 눌러도 선택한 행 강조 유지
         fixedColumnsStart: 1,    // ADDR 열은 가로 스크롤해도 고정
         manualRowResize: true,
         manualColumnResize: true,
@@ -257,19 +419,25 @@ function initHandsontable(rr) {
             indicators: true
         },
 
-        // 조회 전용 : 셀 편집 / 붙여넣기 / 채우기 / 행·열 삽입·삭제 막음 (복사는 가능)
-        readOnly: true,
-        fillHandle: false,
+        // 셀 편집 가능 (화면에서만 바뀌고 서버에는 저장하지 않음)
         contextMenu: {
             items: {
-                'copy': { name: '복사' }
+                'row_above': { name: '위에 행 삽입' },
+                'row_below': { name: '아래에 행 삽입' },
+                'remove_row': { name: '행 삭제' },
+                'separator1': Handsontable.plugins.ContextMenu.SEPARATOR,
+                'undo': { name: '실행 취소' },
+                'redo': { name: '다시 실행' },
+                'separator2': Handsontable.plugins.ContextMenu.SEPARATOR,
+                'copy': { name: '복사' },
+                'cut': { name: '잘라내기' }
             }
         },
 
         dropdownMenu: ['filter_by_condition', 'filter_by_value', 'filter_action_bar'],
         filters: true,
 
-        columns: COL_HEADERS.map(() => ({ type: 'text', readOnly: true })),
+        columns: COL_HEADERS.map(() => ({ type: 'text' })),
 
         // 셀 색상 (SPEC 회색 / KEY 분홍)
         cells: function (row, col) {
@@ -279,9 +447,10 @@ function initHandsontable(rr) {
             if (KEY_COLOR_COLS.includes(h)) cls.push('pink-col');
             else if (SPEC_COLOR_COLS.includes(h)) cls.push('gery-col');
             if (row === flashRow) cls.push('goto-hit');      // 라인 이동으로 도착한 행 (row 는 물리 행 번호)
-            if (cls.length) props.className = cls.join(' ');
+            props.className = cls.join(' ');     // 빈 값도 넣어야 이전 강조(goto-hit)가 지워짐
             // KEY 가 CALL 이면 옆 VAL 값(호출하는 PID)을 링크로 표시 (row, col 은 물리 번호)
-            if (isCallValCell(this.instance, row, col)) props.renderer = callLinkRenderer;
+            // CALL 이 아니면 'text' 로 되돌려야 편집으로 CALL 을 지웠을 때 링크가 남지 않음
+            props.renderer = isCallValCell(this.instance, row, col) ? callLinkRenderer : 'text';
             return props;
         },
 
@@ -297,7 +466,7 @@ function initHandsontable(rr) {
             updateFollowButton();
         },
 
-        // 행 Hover 시 KEY/VAL 요약 툴팁 표시
+        // 행 Hover 시 KEY/VAL · GOTO 요약 툴팁 표시
         afterOnCellMouseOver: function (event, coords) {
             showRowTooltip(event, coords);
         },
@@ -305,7 +474,13 @@ function initHandsontable(rr) {
             hideRowTooltip();
         },
         afterScrollVertically: hideRowTooltip,
-        afterScrollHorizontally: hideRowTooltip
+        afterScrollHorizontally: hideRowTooltip,
+
+        afterChange: function (changes) {
+            if (changes) onDataEdited();
+        },
+        afterCreateRow: onDataEdited,
+        afterRemoveRow: onDataEdited
     }, zoomedSizes()));
 
     $id('btnCsv').disabled = false;
@@ -313,11 +488,27 @@ function initHandsontable(rr) {
     updateStatusBar();
 }
 
+// 셀 값이나 행이 바뀐 뒤 : 열 너비(값이 길어졌을 수 있음) · ADDR 목록 · 상태 표시를 맞춘다
+function onDataEdited() {
+    if (!hot) return;
+    const before = colWidths.join();
+    measureColWidths(hot.getSourceData());
+    if (colWidths.join() !== before) hot.render();
+    updateStatusBar();
+    $id('statusText').textContent = '수정됨 (저장되지 않음)';
+    refreshAddrList();
+    updateFollowButton();
+}
+
 // ---------- CALL 링크 : KEY 가 CALL 인 칸의 VAL(PID)을 누르면 같은 화면을 팝업으로 열어 그 로직을 조회 ----------
+function isCallKey(k) {
+    return k != null && String(k).trim().toUpperCase() === 'CALL';
+}
+
 function isCallValCell(inst, row, col) {
     if (!/^VAL\d+$/.test(COL_HEADERS[col] || '')) return false;
     const k = inst.getSourceDataAtCell(row, col - 1);            // COL_HEADERS 에서 KEYn 은 VALn 바로 앞
-    if (k == null || String(k).trim().toUpperCase() !== 'CALL') return false;
+    if (!isCallKey(k)) return false;
     const v = inst.getSourceDataAtCell(row, col);
     return v != null && String(v).trim() !== '';
 }
@@ -366,7 +557,7 @@ function updateStatusBar() {
 }
 
 
-// ---------- 행 KEY/VAL 요약 툴팁 ----------
+// ---------- 행 KEY/VAL · GOTO 요약 툴팁 ----------
 function getTooltipEl() {
     let tip = $id('hot-row-tooltip');
     if (!tip) {
@@ -418,12 +609,22 @@ function showRowTooltip(event, coords) {
             if (ks || vs) lines.push('<div><b>' + escapeHtml(ks) + '</b> = <span>' + escapeHtml(vs) + '</span></div>');
         }
 
+        // GOTO 값 (열을 옮겨도 따라가도록 물리 열 번호를 화면 열 번호로 변환)
+        const g = hot.getDataAtCell(rowIndex, hot.toVisualColumn(GOTO_COL));
+        const gs = (g == null ? '' : String(g).trim());
+        const titles = [];
+        if (lines.length) titles.push('KEY / VAL');
+        if (gs) {
+            titles.push('GOTO');
+            lines.push('<div class="tt-goto">GOTO → <b>' + escapeHtml(gs) + '</b></div>');
+        }
+
         if (lines.length === 0) {
             tip.style.display = 'none';
             return;
         }
 
-        tip.innerHTML = '<div class="tt-title">' + (rowIndex + 1) + '행 KEY / VAL</div>' + lines.join('');
+        tip.innerHTML = '<div class="tt-title">' + (rowIndex + 1) + '행 ' + titles.join(' · ') + '</div>' + lines.join('');
         tip.style.display = 'block';
 
         // 마우스 위치 기준, 화면 밖으로 나가지 않게
@@ -543,7 +744,7 @@ function findAddrRows(addr) {
     return rows;
 }
 
-// 물리 행으로 이동 : 행 전체 선택 + 위쪽에 몇 줄 여유를 두고 스크롤 + 잠깐 강조
+// 물리 행으로 이동 : ADDR 셀 선택 + 위쪽에 몇 줄 여유를 두고 스크롤 + 잠깐 강조
 function moveToPhysicalRow(physRow, keepInputFocus) {
     const vr = hot.toVisualRow(physRow);
     if (vr == null || vr < 0) return false;          // 필터 등으로 화면에 없는 행
@@ -555,7 +756,7 @@ function moveToPhysicalRow(physRow, keepInputFocus) {
     }
     $id('btnBack').disabled = backStack.length === 0;
 
-    hot.selectCell(vr, 0, vr, hot.countCols() - 1, false);
+    hot.selectCell(vr, 0, vr, 0, false);      // ADDR 셀만 선택 (행은 연하게 강조됨)
     hot.scrollViewportTo(Math.max(0, vr - 3), 0);
 
     flashRow = physRow;
@@ -661,7 +862,7 @@ function goBack() {
         const p = backStack.pop();
         const vr = hot.toVisualRow(p);
         if (vr == null || vr < 0 || p >= hot.countSourceRows()) continue;
-        hot.selectCell(vr, 0, vr, hot.countCols() - 1, false);
+        hot.selectCell(vr, 0, vr, 0, false);      // ADDR 셀만 선택 (행은 연하게 강조됨)
         hot.scrollViewportTo(Math.max(0, vr - 3), 0);
         flashRow = p;
         clearTimeout(flashTimer);
@@ -679,6 +880,10 @@ $id('gotoForm').addEventListener('submit', (e) => { e.preventDefault(); doGoto()
 document.querySelectorAll('#gotoForm .seg button').forEach(b =>
     b.addEventListener('click', () => { setGotoMode(b.dataset.mode); $id('gotoInput').focus(); }));
 $id('gotoInput').addEventListener('input', () => setGotoMsg(''));
+// 표 바깥(헤더 · 툴바 · 상태줄)을 누르면 표가 키 입력을 받지 않게 한다
+// (선택은 유지되므로, 그대로 두면 Delete 등으로 선택한 셀이 모르게 지워짐)
+document.querySelectorAll('header, .toolbar, .status-bar').forEach(el =>
+    el.addEventListener('mousedown', () => { if (hot) hot.unlisten(); }));
 // 입력칸에 커서가 있는 동안 표가 키 입력(Enter, 방향키 등)을 가져가지 않도록
 ['gotoInput', 'searchInput'].forEach(id =>
     $id(id).addEventListener('focus', () => { if (hot) hot.unlisten(); }));

@@ -39,6 +39,12 @@
             --radius: 6px;
             --shadow-2: 0 8px 24px rgba(15, 23, 42, .14);
 
+            --grid-font: var(--mono);  /* 결과 표 글꼴 (setGridFont 가 바꿈) */
+            --row-current: #edf4ff;    /* 선택한 셀이 있는 행 배경 (연하게) */
+            --cell-current: #bfd7fe;   /* 선택한 셀 배경 (진하게) */
+            --row-current-line: #93b8f8;
+
+            --grid-line: 21px;         /* 결과 표 줄 높이 (정수 px, setZoom 이 바꿈) */
             --grid-zoom: 1;            /* 결과 표 배율 (logicView.js 의 setZoom 이 바꿈) */
         }
 
@@ -79,7 +85,7 @@
         button.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
         button.primary:hover:not(:disabled) { background: var(--primary-dark); }
         button:disabled { opacity: .5; cursor: not-allowed; }
-        button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+        button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
         /* ===== 상단 헤더 + 조회 조건 ===== */
         header { flex: none; background: var(--head-bg); color: var(--head-text); padding: 8px 16px; }
@@ -158,8 +164,14 @@
         #gotoMsg { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
         #gotoMsg.warn { color: var(--danger); font-weight: 700; }
 
-        /* 이동한 행 잠깐 강조 */
-        #handsontable-container .handsontable td.goto-hit { background-color: #fde68a !important; }
+        /* 결과 표 글꼴 */
+        .font-pick { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+        .font-pick select {
+            width: 150px; height: 30px; padding: 4px 6px;
+            border: 1px solid var(--border); border-radius: var(--radius);
+            background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+        }
+        .font-pick select:hover { background: #eef2f7; }
 
         /* 결과 표 확대/축소 */
         .zoom { display: flex; align-items: center; }
@@ -175,7 +187,7 @@
 
         /* ===== 작업 영역 : 결과 표가 남은 높이를 모두 사용 ===== */
         .workspace { flex: 1; min-height: 0; position: relative; background: #fff; }
-        #handsontable-container { position: absolute; inset: 0; }
+        #handsontable-container { position: absolute; inset: 0; contain: layout paint; }   /* 스크롤할 때 표 밖까지 다시 계산하지 않게 */
 
         /* 빈 화면 / 오류 / 결과 없음 안내 */
         .empty-state {
@@ -210,9 +222,10 @@
         #handsontable-container .handsontable th,
         #handsontable-container .handsontable td {
             font-size: calc(13px * var(--grid-zoom));
-            line-height: calc(21px * var(--grid-zoom));
+            line-height: var(--grid-line);
+            white-space: nowrap;       /* 값 안의 줄바꿈도 한 줄로 표시 */
         }
-        #handsontable-container .handsontable td { font-family: var(--mono); color: var(--text); }
+        #handsontable-container .handsontable td { font-family: var(--grid-font); color: var(--text); }
         #handsontable-container .handsontable thead th {
             background-color: #334155 !important;
             color: #fff !important;
@@ -222,8 +235,6 @@
         #handsontable-container .handsontable thead th .changeType { background: rgba(255,255,255,.9); border-color: transparent; }
         #handsontable-container .handsontable tbody th { background-color: var(--surface-2); color: var(--muted); }
         #handsontable-container .handsontable tbody tr:hover td { background-image: linear-gradient(rgba(37,99,235,.06), rgba(37,99,235,.06)); }
-        #handsontable-container .handsontable td.current,
-        #handsontable-container .handsontable td.area { background-color: rgba(37, 99, 235, .10) !important; }
 
         /* 열 구분 (SPEC = 회색, KEY = 분홍) */
         .htCore td.gery-col { background-color: var(--spec-bg) !important; }
@@ -238,7 +249,21 @@
         }
         #handsontable-container .handsontable td a.call-link:hover { color: #1e40af; background: rgba(37, 99, 235, .12); }
 
-        /* 행에 마우스를 올리면 나오는 KEY/VAL 요약 */
+        /* 선택한 셀의 행 전체 강조 (SPEC/KEY 열 색보다 우선) */
+        #handsontable-container .handsontable tbody td.row-current,
+        #handsontable-container .handsontable tbody th.row-current {
+            background-color: var(--row-current) !important;
+            box-shadow: inset 0 1px 0 var(--row-current-line), inset 0 -1px 0 var(--row-current-line);   /* 테두리와 달리 행 높이가 변하지 않음 */
+        }
+        /* 선택한 셀은 행보다 진하게 */
+        #handsontable-container .handsontable tbody td.current,
+        #handsontable-container .handsontable tbody td.area { background-color: var(--cell-current) !important; }
+        #handsontable-container .handsontable tbody th.row-current { color: var(--primary-dark); font-weight: 700; }
+
+        /* 라인 이동으로 도착한 행 잠깐 강조 (선택 행 강조보다 우선) */
+        #handsontable-container .handsontable tbody td.goto-hit { background-color: #fde68a !important; }
+
+        /* 행에 마우스를 올리면 나오는 KEY/VAL · GOTO 요약 */
         #hot-row-tooltip {
             position: fixed; z-index: 9999; display: none;
             max-width: 480px; max-height: 60vh; overflow: auto;
@@ -250,6 +275,7 @@
         }
         #hot-row-tooltip .tt-title { color: #93c5fd; font-size: 11.5px; margin-bottom: 4px; }
         #hot-row-tooltip b { font-family: var(--mono); color: #fde68a; font-weight: 600; }
+        #hot-row-tooltip .tt-goto:not(:nth-child(2)) { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, .25); }   /* KEY/VAL 이 있을 때만 구분선 */
 
         /* ===== 하단 상태 표시줄 ===== */
         .status-bar {
@@ -355,6 +381,9 @@
         <button type="button" id="btnCsv" disabled title="현재 결과를 CSV 파일로 저장">
             <svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>CSV 저장
         </button>
+        <label class="font-pick" title="결과 표의 글꼴을 바꿉니다 (이 브라우저에 기억)">
+            글꼴 <select id="fontSelect"></select>
+        </label>
         <div class="zoom" role="group" aria-label="결과 표 확대/축소 (결과 표 위에서 Ctrl+휠)">
             <button type="button" id="btnZoomOut" aria-label="축소" title="축소"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button>
             <button type="button" id="zoomLevel" title="100%로 되돌리기">100%</button>
@@ -369,7 +398,7 @@
     <div class="empty-state" id="emptyState">
         <svg class="ico lg" aria-hidden="true"><use href="#i-search"/></svg>
         <h2 id="emptyTitle">PID 를 입력하고 검색하세요</h2>
-        <p id="emptyDesc">로직의 ADDR · SPEC/CON · KEY/VAL · GOTO 를 표로 보여 줍니다. 행에 마우스를 올리면 그 행의 KEY/VAL 요약이 나옵니다. KEY 가 CALL 인 VAL 값을 누르면 그 로직이 팝업으로 열립니다.</p>
+        <p id="emptyDesc">로직의 ADDR · SPEC/CON · KEY/VAL · GOTO 를 표로 보여 줍니다. 행에 마우스를 올리면 그 행의 KEY/VAL · GOTO 요약이 나옵니다. KEY 가 CALL 인 VAL 값을 누르면 그 로직이 팝업으로 열립니다.</p>
         <button type="button" id="btnRetry" hidden>
             <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>다시 검색
         </button>
@@ -387,8 +416,8 @@
     <span>행 <b id="rowCount">0</b></span>
     <span>열 <b id="colCount">0</b></span>
     <span>선택 <b id="selectedCell">-</b></span>
-    <span><kbd>Ctrl</kbd>+<kbd>G</kbd> 라인 이동 · <kbd>Alt</kbd>+<kbd>G</kbd> GOTO 따라가기 · <kbd>Alt</kbd>+<kbd>B</kbd> 이전 위치 · <kbd>Ctrl</kbd>+휠 확대/축소</span>
-    <span class="credit">v1.0.0 · &copy; 2026 수배로직설계팀-김영환 M</span>
+    <span><kbd>Ctrl</kbd>+<kbd>G</kbd> 라인 이동 · <kbd>Alt</kbd>+<kbd>G</kbd> GOTO 따라가기 · <kbd>Alt</kbd>+<kbd>B</kbd> 이전 위치 · <kbd>Ctrl</kbd>+휠 확대/축소 · <kbd>F2</kbd> 셀 편집</span>
+    <span class="credit">v1.0.0 · &copy; 2027 설계DX팀-김영환 M</span>
 </footer>
 
 <script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
