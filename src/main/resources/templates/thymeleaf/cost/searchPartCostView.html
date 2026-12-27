@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>자재 단가 조회</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+    <!--
+        자재 단가 조회 화면 (조회 전용)
+          화면 : GET /cost/partprice            (?partNo=자재번호 를 붙이면 바로 조회)
+          조회 : GET /cost/partprice/search     -> { partNo, today, rows, candidates } / { error }
+          출처 : 공통DB EPRO.ESPINFO (단가), EPRO.ESMVDGL (협력사명)  — CostService.searchPartPrice
+    -->
+
+    <script>
+        // 페이지 렌더 전 다크모드/사이드바 상태 적용 (깜빡임 방지) — 기본값: 다크
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <link rel="stylesheet" href="/resources/dist/plugins/fontawesome-free/css/all.min.css">
+    <link rel="stylesheet" href="/resources/dist/css/adminlte.min.css">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+
+    <script>
+        tailwind.config = {
+            // Bootstrap(adminlte) 기반 사이드바 마크업을 쓰므로 preflight 는 끈다
+            corePlugins: { preflight: false },
+            important: true,
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { apple: { blue: '#0071E3', gray1: '#8E8E93' } },
+                    fontFamily: {
+                        sans: ['Pretendard Variable', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'Helvetica Neue', 'Arial', 'sans-serif']
+                    },
+                    boxShadow: { btn: '0 2px 10px rgba(0,113,227,.35)' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* ════════════ 토큰 (공사번호 추출 화면과 같은 용지/잉크) ════════════ */
+        :root {
+            --paper:     #F4F5F3;
+            --sheet:     #FFFFFF;
+            --ink:       #1D1F22;
+            --ink-2:     #565B61;
+            --ink-3:     #686E75;
+            --rule:      #D9DCD8;
+            --rule-soft: #ECEEEB;
+            --frame:     #1D1F22;
+            --wash:      #F8F9F7;
+            --hover:     #EDF3FB;
+            --focus:     #0071E3;
+            --accent:    #0066CC;
+            --accent-tint: rgba(0,113,227,.07);
+
+            /* 단가 등락 : 인상 / 인하 (화살표와 부호를 함께 표시) */
+            --up:   #C42B25;
+            --down: #1F5FC4;
+
+            /* 상태 : 적용 중 / 적용 예정 / 기간 종료 / 삭제 */
+            --s-on:   #17703F;  --t-on:   rgba(23,128,74,.10);
+            --s-soon: #0062C4;  --t-soon: rgba(0,113,227,.10);
+            --s-end:  #8A5000;  --t-end:  rgba(168,98,0,.11);
+            --s-off:  #5C6268;  --t-off:  rgba(110,118,126,.13);
+            --danger: #C42B25;  --t-danger: rgba(196,43,37,.08);
+
+            --mono: Consolas, "D2Coding", "SF Mono", Menlo, monospace;
+        }
+        html.dark {
+            --paper:     #000000;
+            --sheet:     #1C1C1E;
+            --ink:       #F2F2F0;
+            --ink-2:     #B0B4B8;
+            --ink-3:     #969BA0;
+            --rule:      #3A3A3C;
+            --rule-soft: #2A2A2C;
+            --frame:     #4A4A4E;
+            --wash:      #232325;
+            --hover:     #1E2833;
+            --focus:     #0A84FF;
+            --accent:    #4DA3FF;
+            --accent-tint: rgba(10,132,255,.12);
+
+            --up:   #FF7B72;
+            --down: #6CB0FF;
+
+            --s-on:   #4CD98A;  --t-on:   rgba(61,208,127,.14);
+            --s-soon: #6CB0FF;  --t-soon: rgba(10,132,255,.16);
+            --s-end:  #F0A33A;  --t-end:  rgba(240,163,58,.14);
+            --s-off:  #A7ACB1;  --t-off:  rgba(150,155,160,.16);
+            --danger: #FF7B72;  --t-danger: rgba(255,107,97,.13);
+        }
+
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+            background: var(--paper); color: var(--ink);
+            word-break: keep-all; overflow-wrap: anywhere;
+        }
+        h1, h2, h3 { margin: 0; }
+        main p, header p, footer p, main dl, main dd { margin: 0; }
+        main [hidden] { display: none !important; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+        /* ── 상단 바 (다른 화면과 공통) ── */
+        .icon-btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; border-radius: 9px; border: none; cursor: pointer;
+            background: transparent; color: var(--ink); transition: background .15s;
+        }
+        .icon-btn:hover { background: rgba(127,127,127,.12); }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob {
+            position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px;
+            border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s;
+        }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        /* ════════════ 틀 ════════════ */
+        .pp-wrap { max-width: 1240px; margin: 0 auto; padding: 28px 20px 0; }
+        .pp-box { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
+        .pp-box + .pp-box, #resultBox, .pp-cols { margin-top: 16px; }
+
+        /* ── 검색 ── */
+        .pp-search {
+            display: grid; grid-template-columns: minmax(200px, 1fr) minmax(300px, 1.5fr) auto; gap: 8px 20px; align-items: end;
+            padding: 18px 20px; border: 1.5px solid var(--frame);
+        }
+        .pp-title { align-self: center; }
+        .pp-title h2 { font-size: 18px; font-weight: 750; letter-spacing: -.02em; }
+        .pp-title p { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; line-height: 1.5; }
+        .pp-search .pp-label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600 !important; color: var(--ink-2); }
+        .pp-input {
+            width: 100%; height: 44px; padding: 0 14px; box-sizing: border-box;
+            font-family: var(--mono); font-size: 17px; font-weight: 700; letter-spacing: .02em;
+            color: var(--ink); background: var(--wash); border: 1px solid var(--rule); border-radius: 8px; outline: none;
+            transition: border-color .15s, background .15s;
+        }
+        .pp-input::placeholder { color: var(--ink-3); font-weight: 400; letter-spacing: 0; }
+        .pp-input:focus { border-color: var(--focus); background: var(--sheet); box-shadow: 0 0 0 3px rgba(0,113,227,.18); }
+        .pp-input[aria-invalid="true"] { border-color: var(--danger); }
+        .dark .pp-input::-webkit-search-cancel-button { filter: invert(1) opacity(.55); }
+        .pp-run {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            height: 44px; min-width: 112px; padding: 0 22px; border: none; border-radius: 8px; cursor: pointer;
+            font-family: inherit; font-size: 14.5px; font-weight: 700; white-space: nowrap;
+            background: var(--ink); color: var(--sheet); transition: opacity .15s;
+        }
+        .pp-run:hover { opacity: .88; }
+        .pp-run:active { opacity: .75; }
+        .pp-run:disabled { opacity: .55; cursor: progress; }
+        .pp-spin { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ppSpin .7s linear infinite; }
+        @keyframes ppSpin { to { transform: rotate(360deg); } }
+
+        .pp-below { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 26px; font-size: 12px; color: var(--ink-3); }
+        .pp-err { color: var(--danger); font-weight: 600; }
+        .pp-chip {
+            height: 26px; padding: 0 10px; border-radius: 999px; cursor: pointer;
+            font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--ink-2);
+            background: transparent; border: 1px solid var(--rule); transition: color .12s, border-color .12s;
+        }
+        .pp-chip:hover { color: var(--ink); border-color: var(--ink-3); }
+
+        /* ── 최종 단가 ── */
+        .pp-item { padding: 14px 20px; border-bottom: 1px solid var(--rule-soft); }
+        .pp-item h3 { font-size: 15px; font-weight: 700; line-height: 1.5; }
+        .pp-item h3 .no { font-family: var(--mono); margin-right: 8px; }
+        .pp-item p { font-size: 13px; color: var(--ink-2); margin-top: 2px; line-height: 1.5; }
+        .pp-now { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 1.25fr); }
+        .pp-hero { padding: 20px; }
+        .pp-hero .cap { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+        .pp-amt { margin-top: 6px !important; font-size: 42px; font-weight: 780; line-height: 1.15; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+        .pp-amt small { font-size: 18px; font-weight: 650; letter-spacing: 0; color: var(--ink-2); margin-left: 4px; }
+        .pp-hero .chg { margin-top: 8px; font-size: 13.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+        .pp-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; padding: 20px; border-left: 1px solid var(--rule-soft); align-content: center; }
+        .pp-facts dt { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+        .pp-facts dd { margin-top: 3px; font-size: 14px; font-weight: 600; line-height: 1.45; font-variant-numeric: tabular-nums; }
+        .pp-facts dd span { font-weight: 500; font-size: 12.5px; color: var(--ink-3); }
+
+        .pp-up   { color: var(--up);   font-weight: 700; white-space: nowrap; }
+        .pp-down { color: var(--down); font-weight: 700; white-space: nowrap; }
+        .pp-flat { color: var(--ink-3); white-space: nowrap; }
+
+        .pp-pill {
+            display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px;
+            font-size: 12px; font-weight: 700; white-space: nowrap; color: var(--s-off); background: var(--t-off);
+        }
+        .pp-pill.on   { color: var(--s-on);   background: var(--t-on); }
+        .pp-pill.soon { color: var(--s-soon); background: var(--t-soon); }
+        .pp-pill.end  { color: var(--s-end);  background: var(--t-end); }
+        .pp-pill.del  { color: var(--danger); background: var(--t-danger); }
+
+        /* ── 협력사 목록 + 단가 이력 ── */
+        .pp-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+        .pp-cols.multi { grid-template-columns: 300px minmax(0, 1fr); }
+        .pp-cols .pp-box { margin-top: 0; }
+        .pp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 12px 16px; border-bottom: 1px solid var(--rule); }
+        .pp-head h3 { font-size: 14.5px; font-weight: 700; }
+        .pp-head span { font-size: 12px; color: var(--ink-3); }
+
+        .pp-vendors { max-height: 560px; overflow-y: auto; }
+        .pp-vendor {
+            display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center;
+            width: 100%; padding: 11px 16px; text-align: left; cursor: pointer; font-family: inherit;
+            color: var(--ink); background: transparent; border: none; border-bottom: 1px solid var(--rule-soft);
+            transition: background .12s;
+        }
+        .pp-vendor:last-child { border-bottom: none; }
+        .pp-vendor:hover { background: var(--hover); }
+        .pp-vendor:focus-visible { outline-offset: -2px; }
+        .pp-vendor[aria-pressed="true"] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+        .pp-vendor .nm { font-size: 13.5px; font-weight: 650; line-height: 1.4; }
+        .pp-vendor .pr { font-size: 14.5px; font-weight: 750; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .pp-vendor .sd { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+        .pp-vendor .st { text-align: right; }
+
+        .pp-scroll { overflow: auto; max-height: 560px; }
+        .pp-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .pp-table th, .pp-table td { padding: 10px; text-align: left; border-bottom: 1px solid var(--rule-soft); }
+        .pp-table th { position: sticky; top: 0; z-index: 1; font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--sheet); border-bottom-color: var(--rule); }
+        .pp-table th:first-child, .pp-table td:first-child { padding-left: 16px; }
+        .pp-table .r { text-align: right; }
+        .pp-table td.price { font-size: 14.5px; font-weight: 700; }
+        .pp-table td.price small { font-size: 12px; font-weight: 500; color: var(--ink-3); }
+        .pp-table td.sub { color: var(--ink-2); }
+        .pp-table tbody tr:last-child td { border-bottom: none; }
+        .pp-table tbody tr:hover td { background: var(--hover); }
+        .pp-table tr.last td { background: var(--accent-tint); }
+        .pp-table tr.gone td.price { color: var(--ink-3); font-weight: 600; }
+
+        /* ── 빈 상태 / 조회 중 / 오류 ── */
+        .pp-state { padding: 60px 20px; text-align: center; }
+        .pp-state b { display: block; font-size: 15px; font-weight: 700; }
+        .pp-state p { font-size: 13px; color: var(--ink-2); margin-top: 6px; line-height: 1.6; }
+        .pp-state.error b { color: var(--danger); }
+        .pp-cands { max-width: 620px; margin: 20px auto 0; text-align: left; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+        .pp-cand {
+            display: flex; gap: 14px; align-items: baseline; width: 100%; padding: 9px 14px; cursor: pointer; text-align: left;
+            font-family: inherit; font-size: 13px; color: var(--ink-2); background: transparent; border: none; border-bottom: 1px solid var(--rule-soft);
+        }
+        .pp-cand:last-child { border-bottom: none; }
+        .pp-cand:hover { background: var(--hover); }
+        .pp-cand:focus-visible { outline-offset: -2px; }
+        .pp-cand .no { flex-shrink: 0; min-width: 130px; font-family: var(--mono); font-weight: 700; color: var(--ink); }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+        }
+        @media (max-width: 1419px) {
+            .pp-cols.multi { grid-template-columns: minmax(0, 1fr); }
+            .pp-vendors { max-height: 280px; }
+        }
+        @media (max-width: 899px) {
+            .pp-search { grid-template-columns: minmax(0, 1fr) auto; }
+            .pp-title, .pp-below { grid-column: 1 / -1; }
+            .pp-now { grid-template-columns: minmax(0, 1fr); }
+            .pp-facts { border-left: none; border-top: 1px solid var(--rule-soft); }
+        }
+        @media (max-width: 479px) {
+            .pp-wrap { padding: 16px 12px 0; }
+            .pp-search { padding: 14px; gap: 8px; }
+            .pp-run { min-width: 0; padding: 0 16px; }
+            .pp-amt { font-size: 34px; }
+            .pp-facts { gap: 12px; }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+<!-- ═══════════ Left Sidebar (fragments/newSideBar.html) ═══════════ -->
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+
+<div id="appContent">
+
+<!-- ═══════════ Top Bar ═══════════ -->
+<header class="sticky top-0 z-40 backdrop-blur-xl bg-white/70 dark:bg-black/60 border-b border-black/5 dark:border-white/10">
+    <div class="w-full px-5 xl:px-8 h-[58px] flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <button type="button" id="sbToggle" class="icon-btn -ml-2" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="w-8 h-8 rounded-[9px] bg-gradient-to-br from-apple-blue to-indigo-500 flex items-center justify-center shadow-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 6l4 12 4-12 4 12 4-12"/><path d="M3 11h18"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-[16px] font-bold tracking-tight leading-none">자재 단가 조회</h1>
+                <p class="text-[11px] text-apple-gray1 leading-none mt-[3px]">Logic Design Intelligence Platform</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <label for="darkModeToggle" class="text-[12.5px] font-medium text-apple-gray1 cursor-pointer" id="themeLabel" style="margin:0; white-space:nowrap;">다크모드</label>
+            <label class="ios-switch">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="track"></span><span class="knob"></span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main class="pp-wrap">
+
+    <!-- ═══════════ 검색 ═══════════ -->
+    <form class="pp-box pp-search" id="searchForm" autocomplete="off" role="search" novalidate>
+        <div class="pp-title">
+            <h2>자재 단가 조회</h2>
+            <p>최종 단가와 변경 이력을 협력사별로 봅니다.</p>
+        </div>
+        <div>
+            <label class="pp-label" for="partNo">자재번호</label>
+            <input type="search" id="partNo" class="pp-input" maxlength="40" placeholder="예) 18110824G0200"
+                   spellcheck="false" autocapitalize="characters" aria-describedby="partHint" autofocus>
+        </div>
+        <button type="submit" class="pp-run" id="searchBtn">
+            <span class="pp-spin" id="searchSpin" aria-hidden="true" hidden></span>
+            <span id="searchBtnText">조회</span>
+        </button>
+        <div class="pp-below">
+            <span class="pp-err" id="partHint" aria-live="polite" hidden></span>
+            <span id="recentLabel" hidden>최근 조회</span>
+            <span id="recent" style="display:contents;"></span>
+        </div>
+    </form>
+
+    <!-- ═══════════ 안내 / 조회 중 / 결과 없음 / 오류 ═══════════ -->
+    <section class="pp-box" id="stateBox" aria-live="polite">
+        <div class="pp-state"><b>자재번호를 입력하고 조회하세요</b><p>앞자리만 입력해도 비슷한 자재번호를 찾아 드립니다. (4자 이상)</p></div>
+    </section>
+
+    <!-- ═══════════ 결과 ═══════════ -->
+    <div id="resultBox" hidden>
+        <section class="pp-box" aria-label="최종 단가">
+            <div class="pp-item">
+                <h3><span class="no" id="itemNo"></span><span id="itemNm"></span></h3>
+                <p id="itemSpec"></p>
+            </div>
+            <div class="pp-now" id="nowBox" aria-live="polite"></div>
+        </section>
+
+        <div class="pp-cols" id="cols">
+            <section class="pp-box" id="vendorBox" aria-labelledby="vendorTitle">
+                <div class="pp-head"><h3 id="vendorTitle">협력사별 최종 단가</h3><span id="vendorCount"></span></div>
+                <div class="pp-vendors" id="vendorList"></div>
+            </section>
+            <section class="pp-box" aria-labelledby="histTitle">
+                <div class="pp-head"><h3 id="histTitle">단가 이력</h3><span id="histCount"></span></div>
+                <div class="pp-scroll" id="histBody" tabindex="0" aria-labelledby="histTitle"></div>
+            </section>
+        </div>
+    </div>
+
+    <footer class="pt-6 pb-8 text-center">
+        <p class="text-[12px]" style="color:var(--ink-3);">Copyright © 2026 <b>수배로직설계팀 김영환 M</b>. All rights reserved. Version 1.0.0</p>
+    </footer>
+</main>
+
+</div><!-- /#appContent -->
+
+<script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
+<script src="/resources/dist/plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
+
+<!-- th:inline="none" : 스크립트의 대괄호를 Thymeleaf 인라인 표현식으로 해석하지 않도록 -->
+<script th:inline="none">
+    var URL_SEARCH = "/cost/partprice/search";
+    var RECENT_KEY = "partPrice.recent";
+    var RECENT_MAX = 5;
+    var CANDIDATE_MAX = 20;                  // CostService.CANDIDATE_MAX
+
+    /** 단가 상태. rank 가 작을수록 대표 단가로 먼저 고른다 */
+    var STATUS = {
+        on:   { rank: 0, cls: "on",   text: "적용 중" },
+        soon: { rank: 1, cls: "soon", text: "적용 예정" },
+        end:  { rank: 2, cls: "end",  text: "기간 종료" },
+        off:  { rank: 3, cls: "",     text: "미사용" },
+        del:  { rank: 4, cls: "del",  text: "삭제" }
+    };
+
+    var $ = function (id) { return document.getElementById(id); };
+    var vendors = [];                        // 협력사별 { cd, nm, rows, final }
+    var today = "";
+    var searchSeq = 0;                       // 마지막 조회만 화면에 반영
+
+    /* =========================================================
+       조회
+       ========================================================= */
+
+    function search(value) {
+        var partNo = String(value == null ? $("partNo").value : value).trim().toUpperCase();
+        $("partNo").value = partNo;
+        if (!partNo) {
+            showHint("자재번호를 입력하세요.");
+            $("partNo").focus();
+            return;
+        }
+        showHint("");
+
+        var seq = ++searchSeq;
+        setBusy(true);
+        showState("<b>단가를 조회하고 있습니다</b><p>" + esc(partNo) + "</p>");
+
+        fetch(URL_SEARCH + "?partNo=" + encodeURIComponent(partNo), { headers: { "Accept": "application/json" } })
+            .then(function (res) {
+                return res.json().catch(function () { return {}; }).then(function (json) {
+                    if (!res.ok || !json.rows) throw new Error(json.error || "서버 응답이 올바르지 않습니다. (HTTP " + res.status + ")");
+                    return json;
+                });
+            })
+            .then(function (json) {
+                if (seq !== searchSeq) return;
+                if (json.rows.length) renderResult(json);
+                else renderEmpty(json);
+            })
+            .catch(function (e) {
+                if (seq !== searchSeq) return;
+                showState("<b>단가를 조회하지 못했습니다</b><p>" + esc(e.message || String(e)) + "<br>잠시 후 다시 조회해 주세요.</p>", true);
+            })
+            .then(function () { if (seq === searchSeq) setBusy(false); });
+    }
+
+    function setBusy(on) {
+        $("searchBtn").disabled = on;
+        $("searchSpin").hidden = !on;
+        $("searchBtnText").textContent = on ? "조회 중" : "조회";
+    }
+
+    function showHint(msg) {
+        $("partHint").textContent = msg;
+        $("partHint").hidden = !msg;
+        $("partNo").setAttribute("aria-invalid", String(!!msg));
+    }
+
+    function showState(html, isError) {
+        $("resultBox").hidden = true;
+        $("stateBox").hidden = false;
+        $("stateBox").innerHTML = "<div class='pp-state" + (isError ? " error" : "") + "'>" + html + "</div>";
+    }
+
+    function renderEmpty(json) {
+        var list = json.candidates || [];
+        showState("<b>" + esc(json.partNo) + " 의 단가 정보가 없습니다</b>"
+            + (list.length
+                ? "<p>이 번호로 시작하는 자재입니다. 눌러서 조회하세요." + (list.length >= CANDIDATE_MAX ? " (앞에서부터 " + CANDIDATE_MAX + "개만 표시)" : "") + "</p><div class='pp-cands'>"
+                  + list.map(function (c) {
+                        return "<button type='button' class='pp-cand' data-part='" + esc(c.ITEM_CD) + "'><span class='no'>"
+                             + esc(c.ITEM_CD) + "</span><span>" + esc(c.ITEM_NM) + "</span></button>";
+                    }).join("") + "</div>"
+                : "<p>자재번호를 다시 확인해 주세요.</p>"));
+    }
+
+    /* =========================================================
+       정리 : 협력사별로 묶고, 플랜트만 다르거나 똑같이 중복된 행은 한 줄로 합친다
+       ========================================================= */
+
+    function statusOf(r) {
+        if (r.STS === "D") return STATUS.del;
+        if (r.USE_YN === "N") return STATUS.off;
+        if (r.APPLY_SD > today) return STATUS.soon;
+        if (r.APPLY_ED && r.APPLY_ED < today) return STATUS.end;
+        return STATUS.on;
+    }
+
+    function contentKey(r) {
+        return [r.APPLY_SD, r.APPLY_ED, r.ITEM_PRICE, r.CUR, r.UNIT_CD, r.CNTR_NO, r.USE_YN, r.STS].join("|");
+    }
+
+    function groupBy(list, key) {
+        var map = new Map();
+        list.forEach(function (r) {
+            if (!map.has(r[key])) map.set(r[key], []);
+            map.get(r[key]).push(r);
+        });
+        return map;
+    }
+
+    /** 한 협력사의 행(적용 시작일 내림차순) -> 화면에 보일 이력 */
+    function mergeRows(raw) {
+        var merged = [];
+        groupBy(raw, "PLT_CD").forEach(function (rows, plant) {
+            // 같은 플랜트 안에서 내용이 똑같이 반복된 행 제거 (최종 단가 행이 항상 앞에 온다)
+            var list = rows.filter(function (r, i) { return i === 0 || contentKey(r) !== contentKey(rows[i - 1]); });
+            list.forEach(function (r, i) {
+                var prev = list[i + 1] || null;
+                var prevKey = prev ? [prev.ITEM_PRICE, prev.CUR, prev.UNIT_CD].join("|") : "";
+                var key = contentKey(r) + "|" + r.LAST_YN;
+                // 직전 단가가 서로 다르면 '직전 대비' 가 틀려지므로 합치지 않는다
+                var same = merged.find(function (m) {
+                    return m.key === key && (!m.prev || !prev || m.prevKey === prevKey) && m.plants.indexOf(plant) < 0;
+                });
+                if (same) {
+                    same.plants.push(plant);
+                    if (!same.prev) { same.prev = prev; same.prevKey = prevKey; }
+                } else {
+                    merged.push({ key: key, r: r, prev: prev, prevKey: prevKey, plants: [plant], isLast: r.LAST_YN === "Y", status: statusOf(r) });
+                }
+            });
+        });
+        merged.forEach(function (m) { m.plants.sort(); });
+        return merged.sort(function (a, b) {
+            return a.r.APPLY_SD < b.r.APPLY_SD ? 1 : a.r.APPLY_SD > b.r.APPLY_SD ? -1 : Number(b.isLast) - Number(a.isLast)
+                 || (a.isLast ? a.status.rank - b.status.rank : 0);
+        });
+    }
+
+    function byPriority(a, b) {
+        return a.status.rank - b.status.rank || (a.r.APPLY_SD < b.r.APPLY_SD ? 1 : a.r.APPLY_SD > b.r.APPLY_SD ? -1 : 0);
+    }
+
+    function buildVendors(rows) {
+        var out = [];
+        groupBy(rows, "VD_CD").forEach(function (raw, cd) {
+            var list = mergeRows(raw);
+            var finals = list.filter(function (m) { return m.isLast; });
+            out.push({
+                cd: cd, nm: raw[0].VD_NM || cd, rows: list, rawCount: raw.length,
+                final: (finals.length ? finals : list.slice(0, 1)).sort(byPriority)[0]
+            });
+        });
+        return out.sort(function (a, b) { return byPriority(a.final, b.final); });
+    }
+
+    /* =========================================================
+       결과 표시
+       ========================================================= */
+
+    function renderResult(json) {
+        today = json.today;
+        vendors = buildVendors(json.rows);
+
+        var newest = json.rows[0];
+        $("itemNo").textContent = json.partNo;
+        $("itemNm").textContent = newest.ITEM_NM;
+        $("itemSpec").textContent = newest.SPEC;
+        $("itemSpec").hidden = !newest.SPEC;
+
+        var multi = vendors.length > 1;
+        $("cols").classList.toggle("multi", multi);
+        $("vendorBox").hidden = !multi;
+        $("vendorCount").textContent = vendors.length + "곳";
+        $("vendorList").innerHTML = vendors.map(function (v, i) {
+            var f = v.final;
+            return "<button type='button' class='pp-vendor' data-i='" + i + "' aria-pressed='false'>"
+                 + "<span class='nm'>" + esc(v.nm) + "</span><span class='pr'>" + money(f.r) + "</span>"
+                 + "<span class='sd'>" + fmtDate(f.r.APPLY_SD) + " 적용</span><span class='st'>" + pill(f.status) + "</span></button>";
+        }).join("");
+        $("vendorList").scrollTop = 0;
+
+        $("stateBox").hidden = true;
+        $("resultBox").hidden = false;
+        selectVendor(0);
+
+        pushRecent(json.partNo);
+        history.replaceState(null, "", location.pathname + "?partNo=" + encodeURIComponent(json.partNo));
+        $("partNo").select();                // 이어서 다른 자재를 바로 입력할 수 있게
+    }
+
+    function selectVendor(i) {
+        var v = vendors[i], f = v.final;
+        Array.prototype.forEach.call($("vendorList").children, function (b, n) {
+            b.setAttribute("aria-pressed", String(n === i));
+        });
+
+        $("nowBox").innerHTML =
+              "<div class='pp-hero'><div class='cap'>최종 단가 " + pill(f.status) + "</div>"
+            + "<p class='pp-amt'>" + amount(f.r.ITEM_PRICE) + "<small>" + esc(curName(f.r.CUR)) + (f.r.UNIT_CD ? " / " + esc(f.r.UNIT_CD) : "") + "</small></p>"
+            + "<p class='chg'>" + (f.prev ? "직전 " + money(f.prev) + " 대비 " + change(f) : "이전 단가 없음") + "</p></div>"
+            + "<dl class='pp-facts'>"
+            + fact("협력사", esc(v.nm) + (v.nm !== v.cd ? " <span>" + esc(v.cd) + "</span>" : ""))
+            + fact("적용 기간", fmtDate(f.r.APPLY_SD) + " ~ " + fmtEnd(f.r.APPLY_ED))
+            + fact("플랜트", esc(f.plants.join(", ")))
+            + fact("계약번호", esc(f.r.CNTR_NO || "-"))
+            + "</dl>";
+
+        $("histTitle").textContent = vendors.length > 1 ? v.nm + " 단가 이력" : "단가 이력";
+        $("histCount").textContent = v.rows.length + "건"
+            + (v.rawCount > v.rows.length ? " · 플랜트만 다르거나 중복된 행은 합쳐 표시 (원본 " + v.rawCount + "행)" : "");
+        $("histBody").innerHTML =
+              "<table class='pp-table'><thead><tr><th scope='col'>적용 시작</th><th scope='col'>적용 종료</th>"
+            + "<th scope='col' class='r'>단가</th><th scope='col' class='r'>직전 대비</th>"
+            + "<th scope='col'>플랜트</th><th scope='col'>계약번호</th><th scope='col'>구분</th></tr></thead><tbody>"
+            + v.rows.map(function (m) {
+                  var gone = m.status === STATUS.off || m.status === STATUS.del;
+                  var tag = m.isLast ? "최종 " + pill(m.status) : gone ? pill(m.status) : "";
+                  return "<tr class='" + (m === f ? "last" : "") + (gone ? " gone" : "") + "'>"
+                       + "<td>" + fmtDate(m.r.APPLY_SD) + "</td><td class='sub'>" + fmtEnd(m.r.APPLY_ED) + "</td>"
+                       + "<td class='r price'>" + money(m.r) + (m.r.UNIT_CD ? "<small> / " + esc(m.r.UNIT_CD) + "</small>" : "") + "</td><td class='r'>" + change(m) + "</td>"
+                       + "<td class='sub'>" + esc(m.plants.join(", ")) + "</td>"
+                       + "<td class='sub'>" + esc(m.r.CNTR_NO || "-") + "</td><td>" + tag + "</td></tr>";
+              }).join("")
+            + "</tbody></table>";
+        $("histBody").scrollTop = 0;
+    }
+
+    function fact(label, html) { return "<div><dt>" + label + "</dt><dd>" + html + "</dd></div>"; }
+    function pill(s) { return "<span class='pp-pill " + s.cls + "'>" + s.text + "</span>"; }
+
+    /** 직전 단가 대비. 통화나 단위가 바뀌면 금액을 비교하지 않는다 */
+    function change(m) {
+        if (!m.prev) return "<span class='pp-flat'>-</span>";
+        if (m.prev.CUR !== m.r.CUR) return "<span class='pp-flat'>통화 변경</span>";
+        if (m.prev.UNIT_CD !== m.r.UNIT_CD) return "<span class='pp-flat'>단위 변경</span>";
+        if (m.r.ITEM_PRICE === "" || m.prev.ITEM_PRICE === "") return "<span class='pp-flat'>-</span>";
+        var before = Number(m.prev.ITEM_PRICE);
+        var diff = Number((Number(m.r.ITEM_PRICE) - before).toFixed(5));
+        if (diff === 0) return "<span class='pp-flat'>변동 없음</span>";
+        var up = diff > 0;
+        var pct = before ? " (" + (up ? "+" : "-") + Math.abs(diff / before * 100).toFixed(1) + "%)" : "";
+        return "<span class='" + (up ? "pp-up" : "pp-down") + "'>" + (up ? "▲ " : "▼ ") + amount(Math.abs(diff)) + pct + "</span>";
+    }
+
+    /* =========================================================
+       최근 조회 (브라우저에 저장)
+       ========================================================= */
+
+    function loadRecent() {
+        try {
+            var list = JSON.parse(localStorage.getItem(RECENT_KEY));
+            return Array.isArray(list) ? list : [];
+        } catch (e) { return []; }
+    }
+    function pushRecent(partNo) {
+        var list = [partNo].concat(loadRecent().filter(function (p) { return p !== partNo; })).slice(0, RECENT_MAX);
+        try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (e) { /* 저장 못 해도 조회에는 영향 없음 */ }
+        renderRecent();
+    }
+    function renderRecent() {
+        var list = loadRecent();
+        $("recentLabel").hidden = !list.length;
+        $("recent").innerHTML = list.map(function (p) {
+            return "<button type='button' class='pp-chip' data-part='" + esc(p) + "'>" + esc(p) + "</button>";
+        }).join("");
+    }
+
+    /* =========================================================
+       유틸
+       ========================================================= */
+
+    function amount(v) { return v === "" || v == null ? "-" : Number(v).toLocaleString("ko-KR", { maximumFractionDigits: 5 }); }
+    function curName(cur) { return cur === "KRW" ? "원" : cur || ""; }
+    function money(r) { return amount(r.ITEM_PRICE) + (r.CUR === "KRW" ? "원" : r.CUR ? " " + esc(r.CUR) : ""); }
+    function fmtDate(d) { return /^\d{8}$/.test(d) ? d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6) : esc(d || "-"); }
+    function fmtEnd(d) { return d === "99991231" ? "종료일 없음" : fmtDate(d); }
+    function esc(s) {
+        return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+
+    /* ── 시작 ── */
+    $("searchForm").addEventListener("submit", function (e) { e.preventDefault(); search(); });
+    $("partNo").addEventListener("input", function () { showHint(""); });
+    document.querySelector("main").addEventListener("click", function (e) {
+        var part = e.target.closest("[data-part]");
+        if (part) { search(part.dataset.part); return; }
+        var vendor = e.target.closest(".pp-vendor");
+        if (vendor) selectVendor(Number(vendor.dataset.i));
+    });
+    renderRecent();
+    var initial = new URLSearchParams(location.search).get("partNo");
+    if (initial) search(initial);
+
+    /* ── 다크모드 (localStorage 키 'theme' 공유) ── */
+    function applyTheme(dark) {
+        document.documentElement.classList.toggle('dark', dark);
+        localStorage.setItem('theme', dark ? 'dark' : 'light');
+        $('darkModeToggle').checked = dark;
+        $('themeLabel').textContent = dark ? '다크모드' : '라이트모드';
+    }
+    applyTheme(localStorage.getItem('theme') !== 'light');
+    $('darkModeToggle').addEventListener('change', function () { applyTheme(this.checked); });
+
+    /* ── 사이드바 현재 메뉴 활성화 ── */
+    document.querySelectorAll('#sidebar .sb-link').forEach(function (a) { a.classList.remove('active'); });
+    var navLink = document.querySelector('#sidebar a[href="/cost/partprice"]');
+    if (navLink) navLink.classList.add('active');
+</script>
+
+</body>
+</html>

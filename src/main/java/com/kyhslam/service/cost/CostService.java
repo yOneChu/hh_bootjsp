@@ -1,12 +1,18 @@
 package com.kyhslam.service.cost;
 
+import com.kyhslam.util.CommonDBConnection;
 import com.kyhslam.util.PLMDBConnection;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -265,6 +271,99 @@ public class CostService {
             PLMDBConnection.disconnect(con, pstmt, rs);
         }
         return result;
+    }
+
+    /* ══════════════════════════════════════════════════════════════
+     * 자재 단가 조회 (공통DB EPRO.ESPINFO) — SELECT 만 한다.
+     * ════════════════════════════════════════════════════════════ */
+
+    /** 단가 조회 제한 시간(초) */
+    private static final int PRICE_TIMEOUT_SEC = 20;
+    /** 자재번호가 없을 때 비슷한 번호를 찾는 최소 글자 수 / 최대 건수 */
+    private static final int CANDIDATE_MIN_LENGTH = 4;
+    private static final int CANDIDATE_MAX = 20;
+
+    private static final String[] PRICE_COLUMNS = {
+            "PLT_CD", "VD_CD", "VD_NM", "INFO_ID", "APPLY_SD", "APPLY_ED", "ITEM_PRICE", "CUR", "UNIT_CD",
+            "LAST_YN", "USE_YN", "STS", "CNTR_NO", "ITEM_NM", "SPEC"
+    };
+
+    /** ITEM_CD 인덱스(ESPINFO_ITEM_CD_IDX)를 타도록 자재번호는 가공하지 않고 = 로 비교한다 */
+    private static final String PRICE_SQL = """
+            SELECT p.PLT_CD, p.VD_CD, v.VD_NM, p.INFO_ID, p.APPLY_SD, p.APPLY_ED, p.ITEM_PRICE, p.CUR, p.UNIT_CD,
+                   p.LAST_YN, p.USE_YN, p.STS, p.CNTR_NO, p.ITEM_NM, p.SPEC
+              FROM EPRO.ESPINFO p
+              LEFT JOIN EPRO.ESMVDGL v ON v.SYS_ID = p.SYS_ID AND v.VD_CD = p.VD_CD
+             WHERE p.ITEM_CD = ?
+             ORDER BY p.APPLY_SD DESC, p.LAST_YN DESC, LENGTH(p.INFO_ID) DESC, p.INFO_ID DESC
+            """;
+
+    private static final String PRICE_CANDIDATE_SQL = """
+            SELECT c.ITEM_CD, (SELECT MAX(p.ITEM_NM) FROM EPRO.ESPINFO p WHERE p.ITEM_CD = c.ITEM_CD) AS ITEM_NM
+              FROM (SELECT DISTINCT ITEM_CD FROM EPRO.ESPINFO WHERE ITEM_CD LIKE ? ESCAPE '!' ORDER BY ITEM_CD) c
+             WHERE ROWNUM <= ?
+             ORDER BY c.ITEM_CD
+            """;
+
+    /**
+     * @param today      단가 상태(적용 중 / 기간 종료) 판단 기준일 YYYYMMDD
+     * @param rows       단가 이력 (적용 시작일 내림차순)
+     * @param candidates rows 가 없을 때, 입력값으로 시작하는 자재번호 목록 (ITEM_CD, ITEM_NM)
+     */
+    public record PartPrice(String partNo, String today,
+                            List<Map<String, String>> rows, List<Map<String, String>> candidates) {}
+
+    /** 자재번호로 협력사·플랜트별 단가 이력 조회 */
+    public PartPrice searchPartPrice(String partNo) {
+        String no = upper(partNo);
+        String today = LocalDate.now(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.BASIC_ISO_DATE);
+        List<Map<String, String>> rows = new ArrayList<>();
+        List<Map<String, String>> candidates = new ArrayList<>();
+        if (no.isEmpty()) return new PartPrice(no, today, rows, candidates);
+
+        Connection con = null;
+        try {
+            con = CommonDBConnection.getConnection();
+            if (con == null) throw new IllegalStateException("공통DB 접속 실패");   // getConnection 은 실패하면 null 을 돌려준다
+
+            try (PreparedStatement pstmt = con.prepareStatement(PRICE_SQL)) {
+                pstmt.setQueryTimeout(PRICE_TIMEOUT_SEC);
+                pstmt.setString(1, no);
+                readRows(pstmt, PRICE_COLUMNS, rows);
+            }
+
+            if (rows.isEmpty() && no.length() >= CANDIDATE_MIN_LENGTH) {
+                try (PreparedStatement pstmt = con.prepareStatement(PRICE_CANDIDATE_SQL)) {
+                    pstmt.setQueryTimeout(PRICE_TIMEOUT_SEC);
+                    pstmt.setString(1, no.replaceAll("([!%_])", "!$1") + "%");
+                    pstmt.setInt(2, CANDIDATE_MAX);
+                    readRows(pstmt, new String[]{ "ITEM_CD", "ITEM_NM" }, candidates);
+                }
+            }
+        } catch (Exception e) {
+            log.error("[CostService] searchPartPrice error partNo={}", no, e);
+            throw new IllegalStateException("자재 단가 조회 중 오류가 발생했습니다.", e);
+        } finally {
+            CommonDBConnection.disconnect(con, null, null);
+        }
+        return new PartPrice(no, today, rows, candidates);
+    }
+
+    private static void readRows(PreparedStatement pstmt, String[] columns, List<Map<String, String>> out) throws SQLException {
+        try (ResultSet rs = pstmt.executeQuery()) {
+            while (rs.next()) {
+                Map<String, String> row = new LinkedHashMap<>();
+                for (String col : columns) {
+                    if ("ITEM_PRICE".equals(col)) {
+                        BigDecimal price = rs.getBigDecimal(col);
+                        row.put(col, price == null ? "" : price.stripTrailingZeros().toPlainString());
+                    } else {
+                        row.put(col, trim(rs.getString(col)));
+                    }
+                }
+                out.add(row);
+            }
+        }
     }
 
     /** field1..fieldN 중 하나라도 만족 */

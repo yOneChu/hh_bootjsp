@@ -17,10 +17,12 @@ import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.context.annotation.Description;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.io.IOException;
@@ -32,7 +34,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 원가 로직 PID 상세 검색 (COSTVARIANT_H / COSTVARIANT_D)
+ * 원가 로직 PID 상세 검색 (COSTVARIANT_H / COSTVARIANT_D), 자재 단가 조회 (EPRO.ESPINFO)
  */
 @Slf4j
 @Controller
@@ -149,6 +151,27 @@ public class CostController {
         } finally {
             workbook.dispose();
             workbook.close();
+        }
+    }
+
+    @Description("자재 단가 조회 화면")
+    @GetMapping("/cost/partprice")
+    public String partPrice() {
+        return "thymeleaf/cost/searchPartCostView";
+    }
+
+    @Description("자재 단가 조회 (JSON) - 공통DB EPRO.ESPINFO")
+    @GetMapping("/cost/partprice/search")
+    @ResponseBody
+    public ResponseEntity<?> searchPartPrice(@RequestParam(defaultValue = "") String partNo) {
+        log.info("searchPartPrice partNo:{}", partNo);
+        if (partNo.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "자재번호를 입력하세요."));
+        }
+        try {
+            return ResponseEntity.ok(costService.searchPartPrice(partNo));
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
         }
     }
 
