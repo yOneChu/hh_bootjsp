@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>설계부서 JQPR 상세 현황</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+    <!--
+        설계부서 JQPR 상세 현황 - 실무자용 (조회 전용). 임원, 팀장용은 jqprDashboard.html
+          화면 : GET /jqpr/design/detail   (?year=2026&month=8&team=mechTeam&state=all 으로 조건 공유)
+          조회 : GET /jqpr/design/search   ?year= -> { year, today, rows: [JqprDTO] } / { error }
+          출처 : 공통DB COMPRD.ZQMT007(본문), ZQMT010(비용)  — JQPRService.findDesignJqpr
+    -->
+
+    <script>
+        // 페이지 렌더 전 다크모드/사이드바 상태 적용 (깜빡임 방지) — 기본값: 다크
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <link rel="stylesheet" h ref="/resources/dist/plugins/fontawesome-free/css/all.min.css">
+    <link rel="stylesheet" href="/resources/dist/css/adminlte.min.css">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+
+    <script>
+        tailwind.config = {
+            // Bootstrap(adminlte) 기반 사이드바 마크업을 쓰므로 preflight 는 끈다
+            corePlugins: { preflight: false },
+            important: true,
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { apple: { blue: '#0071E3', gray1: '#8E8E93' } },
+                    fontFamily: {
+                        sans: ['Pretendard Variable', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'Helvetica Neue', 'Arial', 'sans-serif']
+                    },
+                    boxShadow: { btn: '0 2px 10px rgba(0,113,227,.35)' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* ════════════ 토큰 ════════════ */
+        :root {
+            --paper:     #F4F5F3;
+            --sheet:     #FFFFFF;
+            --ink:       #1D1F22;
+            --ink-2:     #565B61;
+            --ink-3:     #686E75;
+            --rule:      #D9DCD8;
+            --rule-soft: #ECEEEB;
+            --frame:     #1D1F22;
+            --wash:      #F8F9F7;
+            --hover:     #EDF3FB;
+            --focus:     #0071E3;
+            --accent:    #0066CC;
+            --accent-tint: rgba(0,113,227,.07);
+
+            /* 단가 등락 : 인상 / 인하 (화살표와 부호를 함께 표시) */
+            --up:   #C42B25;
+            --down: #1F5FC4;
+
+            /* 상태 : 적용 중 / 적용 예정 / 기간 종료 / 삭제 */
+            --s-on:   #17703F;  --t-on:   rgba(23,128,74,.10);
+            --s-soon: #0062C4;  --t-soon: rgba(0,113,227,.10);
+            --s-end:  #8A5000;  --t-end:  rgba(168,98,0,.11);
+            --s-off:  #5C6268;  --t-off:  rgba(110,118,126,.13);
+            --danger: #C42B25;  --t-danger: rgba(196,43,37,.08);
+
+            --mono: Consolas, "D2Coding", "SF Mono", Menlo, monospace;
+        }
+        html.dark {
+            --paper:     #000000;
+            --sheet:     #1C1C1E;
+            --ink:       #F2F2F0;
+            --ink-2:     #B0B4B8;
+            --ink-3:     #969BA0;
+            --rule:      #3A3A3C;
+            --rule-soft: #2A2A2C;
+            --frame:     #4A4A4E;
+            --wash:      #232325;
+            --hover:     #1E2833;
+            --focus:     #0A84FF;
+            --accent:    #4DA3FF;
+            --accent-tint: rgba(10,132,255,.12);
+
+            --up:   #FF7B72;
+            --down: #6CB0FF;
+
+            --s-on:   #4CD98A;  --t-on:   rgba(61,208,127,.14);
+            --s-soon: #6CB0FF;  --t-soon: rgba(10,132,255,.16);
+            --s-end:  #F0A33A;  --t-end:  rgba(240,163,58,.14);
+            --s-off:  #A7ACB1;  --t-off:  rgba(150,155,160,.16);
+            --danger: #FF7B72;  --t-danger: rgba(255,107,97,.13);
+        }
+
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+            background: var(--paper); color: var(--ink);
+            word-break: keep-all; overflow-wrap: anywhere;
+        }
+        h1, h2, h3 { margin: 0; }
+        main p, header p, footer p, main dl, main dd { margin: 0; }
+        main [hidden] { display: none !important; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+        /* ── 상단 바 (다른 화면과 공통) ── */
+        .icon-btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; border-radius: 9px; border: none; cursor: pointer;
+            background: transparent; color: var(--ink); transition: background .15s;
+        }
+        .icon-btn:hover { background: rgba(127,127,127,.12); }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob {
+            position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px;
+            border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s;
+        }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        /* ════════════ JQPR 대시보드 ════════════ */
+        :root {
+            /* 팀 색상 (색각 이상 검증을 거친 고정 순서 — 순서와 색을 바꾸지 말 것) */
+            --t-mech: #257de0; --t-elec: #f47230; --t-si: #00b894; --t-dx: #f2a600; --t-mgmt: #ee7fac;
+        }
+        :root {
+            --paper: #F2F4F8; --rule: #D8DDE6; --rule-soft: #E9ECF2; --wash: #F6F8FB;
+            --lift: 0 1px 2px rgba(16,24,40,.05), 0 6px 20px rgba(16,24,40,.05);
+            --hero: linear-gradient(135deg, #0B2550 0%, #12479A 100%);
+        }
+        html.dark {
+            --paper: #0D0F13; --sheet: #181B21; --rule: #343A44; --rule-soft: #262B33; --wash: #1E222A;
+            --lift: none; --hero: linear-gradient(135deg, #0F2A58 0%, #154A9C 100%);
+        }
+        html.dark { --t-mech: #338ced; --t-elec: #e76624; --t-si: #00a888; --t-dx: #d28e05; --t-mgmt: #e24d8b; }
+
+        .jq-wrap { max-width: 2200px; margin: 0 auto; padding: 20px 32px 0; } /* 좌우 여백은 상단 바와 같게 */
+        .jq-box { background: var(--sheet); border: 1px solid var(--rule-soft); border-radius: 16px; box-shadow: var(--lift); min-width: 0; }
+        .jq-row { display: grid; gap: 16px; margin-top: 16px; }
+        .jq-row.a { grid-template-columns: minmax(0, 1.9fr) minmax(340px, 1fr); }
+        .jq-row.b { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
+        .jq-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 20px 22px 0; }
+        .jq-head h2 { font-size: 17px; font-weight: 740; letter-spacing: -.01em; }
+        .jq-head .sub { font-size: 12.5px; color: var(--ink-3); margin-top: 3px; }
+
+        /* ── 실시간 표시 (상단 바) ── */
+        .jq-live { display: inline-flex; align-items: center; gap: 7px; margin-right: 14px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .jq-live[hidden] { display: none; }
+        .jq-live i { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--s-on); }
+        .jq-live i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: jqLive 2.8s ease-out infinite; }
+        @keyframes jqLive { from { transform: scale(1); opacity: .5; } 70%, to { transform: scale(2.6); opacity: 0; } }
+
+        /* ── 조회 조건 ── */
+        .jq-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+        .jq-ctl {
+            height: 38px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--rule); box-sizing: border-box;
+            font-family: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--sheet);
+        }
+        a.jq-ctl { display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; } a.jq-ctl:hover { background: var(--hover); }
+        select.jq-ctl { cursor: pointer; }
+        button.jq-ctl { cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: background .15s; }
+        button.jq-ctl:hover:not(:disabled) { background: var(--hover); }
+        button.jq-ctl:disabled { opacity: .45; cursor: not-allowed; }
+        .jq-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: var(--rule-soft); }
+        .jq-seg button {
+            height: 32px; padding: 0 13px; border: none; border-radius: 7px; cursor: pointer; background: transparent;
+            font-family: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink-2); transition: background .15s, color .15s;
+        }
+        .jq-seg button:hover { color: var(--ink); }
+        .jq-seg button[aria-pressed="true"] { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+        .dark .jq-seg button[aria-pressed="true"] { background: #48484A; }
+        .jq-seg.main button { padding: 0 14px; }
+        .jq-seg.main button span { margin-left: 5px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .8; }
+        .jq-seg.main button[aria-pressed="true"], .dark .jq-seg.main button[aria-pressed="true"] { background: #0B5CC4; color: #fff; }
+        .jq-bar-top { padding: 12px 16px; }
+        .jq-fld { display: flex; align-items: center; gap: 8px; }
+        .jq-fld > .lb { font-size: 12.5px; font-weight: 650; color: var(--ink-2); white-space: nowrap; margin: 0; }
+        .jq-push { margin-left: auto; }
+        .jq-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+
+        /* ── 요약 ── */
+        .jq-sum { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(0, 1.75fr); margin-top: 16px; overflow: hidden; }
+        .jq-hero { padding: 28px; background: var(--hero); color: #fff; display: flex; flex-direction: column; justify-content: center; }
+        .jq-hero .cap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #DCE8FB; }
+        .jq-hero .cap span { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(255,255,255,.18); }
+        .jq-hero .amt { margin-top: 10px; font-size: 48px; font-weight: 780; line-height: 1.15; letter-spacing: -.035em; }
+        .jq-hero .amt small { font-size: 24px; font-weight: 700; letter-spacing: -.01em; margin: 0 6px 0 2px; }
+        .jq-hero .cmp { margin-top: 12px; font-size: 13.5px; line-height: 1.6; color: #DCE8FB; min-height: 22px; }
+        .jq-hero .cmp b { color: #fff; font-weight: 750; white-space: nowrap; }
+        .jq-side { display: flex; flex-direction: column; justify-content: center; }
+        .jq-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 24px 6px 20px; gap: 16px 0; }
+        .jq-facts > div { padding: 0 20px; }
+        .jq-facts > div + div { border-left: 1px solid var(--rule-soft); }
+        .jq-meter { display: block; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
+        .jq-meter i { display: block; height: 100%; background: var(--s-on); }
+        .jq-facts dt { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+        .jq-facts dd { white-space: nowrap; margin-top: 6px; font-size: 26px; font-weight: 740; letter-spacing: -.025em; line-height: 1.25; }
+        .jq-facts dd small { font-size: 14px; font-weight: 600; margin-left: 2px; letter-spacing: 0; }
+        .jq-facts .note { display: block; font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); margin-top: 3px; line-height: 1.4; }
+
+        /* ── 팀별 / 원인별 막대 ── */
+        .jq-bars { padding: 10px 10px 12px; }
+        .jq-bar {
+            display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px; border: none; border-radius: 9px;
+            background: transparent; color: var(--ink); font-family: inherit; text-align: left; cursor: pointer; transition: background .15s;
+        }
+        .jq-bar:hover { background: var(--hover); }
+        .jq-bar[aria-pressed="true"] { background: var(--accent-tint); box-shadow: inset 0 0 0 1.5px var(--accent); }
+        .jq-bar .nm { font-size: 13.5px; font-weight: 650; }
+        .jq-bar .vl { font-size: 14px; font-weight: 720; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .jq-bar .ct { min-width: 92px; font-size: 12px; color: var(--ink-3); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .jq-bar .ln { align-self: center; height: 8px; border-radius: 4px; background: var(--rule-soft); overflow: hidden; }
+        .jq-bar .ln i { display: block; height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; }
+        .jq-bar .ln i.zero { min-width: 0; }
+
+        .jq-chart { height: 330px; padding: 6px 10px 8px; }
+        .jq-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 10px 20px 0; font-size: 12.5px; color: var(--ink-2); min-height: 20px; }
+        .jq-legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .jq-legend i, .jq-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+
+        /* ── 고액 5건 ── */
+        .jq-top { list-style: none; margin: 0; padding: 8px 10px 12px; }
+        .jq-top button {
+            display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; width: 100%; padding: 10px;
+            border: none; border-radius: 9px; background: transparent; color: var(--ink); font-family: inherit; text-align: left; cursor: pointer; transition: background .15s;
+        }
+        .jq-top button:hover { background: var(--hover); }
+        .jq-top .rk { width: 28px; line-height: 28px; border-radius: 8px; font-size: 13.5px; font-weight: 750; color: var(--accent); background: var(--accent-tint); text-align: center; }
+        .jq-top .tt { font-size: 13.5px; font-weight: 650; line-height: 1.45; }
+        .jq-top .mt { font-size: 12px; color: var(--ink-3); margin-top: 2px; line-height: 1.45; }
+        .jq-top .vl { font-size: 14.5px; font-weight: 750; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+        /* ── 목록 ── */
+        .jq-chip {
+            display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; cursor: pointer;
+            font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--accent); background: var(--accent-tint); border: 1px solid transparent;
+        }
+        .jq-stf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 22px 2px; }
+        .jq-stf .lb { font-size: 12.5px; font-weight: 650; color: var(--ink-2); margin-right: 2px; }
+        .jq-stf button { height: 34px; padding: 0 13px; border: 1px solid var(--rule); border-radius: 999px; background: var(--sheet); color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+        .jq-stf button b { margin-left: 5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+        .jq-stf button:hover { background: var(--hover); }
+        .jq-stf button[aria-pressed="true"] { background: #0B5CC4; border-color: #0B5CC4; color: #fff; } .jq-stf button[aria-pressed="true"] b { color: #fff; }
+        .jq-stf button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .jq-stf .sep { width: 1px; height: 18px; background: var(--rule); }
+        .jq-stf .hint { font-size: 12.5px; color: var(--ink-2); }
+        .jq-scroll { overflow-x: auto; margin-top: 12px; }
+        .jq-table { width: 100%; min-width: 1320px; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+        .jq-table th { padding: 0; text-align: left; font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; background: var(--wash); border-top: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule); }
+        .jq-table th button { width: 100%; padding: 10px 12px; border: none; background: transparent; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+        .jq-table th button:hover { color: var(--ink); }
+        .jq-table th[aria-sort="ascending"] button::after { content: " ↑"; } .jq-table th[aria-sort="descending"] button::after { content: " ↓"; }
+        .jq-table th[aria-sort="ascending"], .jq-table th[aria-sort="descending"] { color: var(--ink); }
+        .jq-table td { padding: 11px 12px; border-bottom: 1px solid var(--rule-soft); vertical-align: top; line-height: 1.45; }
+        .jq-table th:first-child button, .jq-table td:first-child { padding-left: 20px; }
+        .jq-table th:last-child button, .jq-table td:last-child { padding-right: 20px; }
+        .jq-table .r { text-align: right; white-space: nowrap; }
+        .jq-table tbody tr { cursor: pointer; } .jq-table tbody tr:hover td { background: var(--hover); }
+        .jq-table .open { padding: 0; border: none; background: none; font: inherit; font-weight: 650; color: var(--ink); text-align: left; cursor: pointer; }
+        .jq-table .open:hover { text-decoration: underline; }
+        .jq-table .dim { color: var(--ink-3); font-size: 12px; margin-top: 2px; }
+        .jq-table .nw { white-space: nowrap; }
+        .jq-table .tm { display: flex; align-items: center; gap: 7px; } .jq-table .tm .jq-dot { width: 8px; height: 8px; }
+        .jq-table .strong { font-weight: 720; }
+        .jq-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700; white-space: nowrap; color: var(--s-end); background: var(--t-end); }
+        .jq-pill.done { color: var(--s-on); background: var(--t-on); }
+        .jq-pill.none { color: var(--s-off); background: var(--t-off); }
+        .jq-pill.main { color: var(--accent); background: var(--accent-tint); }
+        .jq-table td b { font-weight: 650; } .jq-table .no { font-family: var(--mono); font-size: 12.5px; }
+        .jq-stf button:disabled { opacity: .45; cursor: default; background: transparent; }
+
+        /* ── 진행 단계 ── */
+        .jq-steps { display: inline-flex; align-items: center; }
+        .jq-steps i, .jq-key i { box-sizing: border-box; border: 2px solid var(--rule); border-radius: 50%; background: var(--sheet); }
+        .jq-steps i { position: relative; display: grid; place-items: center; width: 22px; height: 22px; font-size: 11px; font-weight: 700; font-style: normal; line-height: 1; color: var(--ink-3); }
+        .jq-steps i + i { margin-left: 8px; } .jq-steps i + i::before { content: ""; position: absolute; right: 100%; width: 8px; height: 2px; margin-right: 2px; background: var(--rule); }
+        .jq-steps .done, .jq-key .done { border-color: #17703F; background: #17703F; color: #fff; } .jq-steps i + .done::before { background: #17703F; }
+        .jq-steps .now, .jq-key .now { border-color: var(--accent); color: var(--accent); } .jq-steps .now { box-shadow: 0 0 0 3px var(--accent-tint); }
+        .jq-steps .skip, .jq-key .skip { border-style: dashed; border-color: var(--ink-3); }
+        .jq-stg { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; }
+        .jq-key { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 12px 22px 0; font-size: 12.5px; color: var(--ink-2); }
+        .jq-key span { display: inline-flex; align-items: center; gap: 5px; } .jq-key i { width: 12px; height: 12px; }
+        .jq-days { white-space: nowrap; } .jq-days.slow { font-weight: 700; color: var(--s-end); } .jq-days.late { font-weight: 700; color: var(--danger); }
+
+        .jq-pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; font-size: 13px; color: var(--ink-2); }
+        .jq-pager div { display: flex; align-items: center; gap: 6px; }
+        .jq-pager .pg { min-width: 36px; height: 36px; padding: 0 8px; justify-content: center; font-size: 13.5px; border-color: transparent; background: transparent; }
+        .jq-pager .pg[aria-current="page"] { background: #0B5CC4; color: #fff; }
+        .jq-pager .gap { width: 20px; text-align: center; }
+
+        /* ── 상태 / 상세 ── */
+        .jq-state { padding: 90px 20px; margin-top: 16px; text-align: center; }
+        .jq-state b { font-size: 16px; } .jq-state p { margin-top: 8px; font-size: 13.5px; color: var(--ink-2); }
+        .jq-state button { margin-top: 16px; }
+        .jq-spin { display: inline-block; width: 26px; height: 26px; margin-bottom: 14px; border: 3px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: jqSpin .8s linear infinite; }
+        @keyframes jqSpin { to { transform: rotate(360deg); } }
+        .jq-none { padding: 40px 20px !important; text-align: center; font-size: 13.5px; color: var(--ink-3); }
+
+        dialog.jq-dlg {
+            width: min(620px, 100vw); height: 100dvh; max-height: none; max-width: none; margin: 0 0 0 auto; padding: 0; border: none;
+            background: var(--paper); color: var(--ink); box-shadow: -16px 0 50px rgba(0,0,0,.22);
+        }
+        dialog.jq-dlg[open] { animation: jqIn .22s ease-out; }
+        @keyframes jqIn { from { transform: translateX(40px); opacity: 0; } }
+        dialog.jq-dlg::backdrop { background: rgba(0,0,0,.42); }
+        .jq-dhead { position: sticky; top: 0; z-index: 2; display: flex; gap: 12px; justify-content: space-between; padding: 20px 24px 16px; background: var(--sheet); border-bottom: 1px solid var(--rule); }
+        .jq-dhead h2 { font-size: 18px; font-weight: 740; line-height: 1.45; letter-spacing: -.015em; margin-top: 8px; }
+        .jq-dhead p { font-size: 13px; color: var(--ink-2); margin: 4px 0 0; line-height: 1.5; }
+        .jq-dbody { display: grid; gap: 14px; padding: 16px 20px 32px; }
+        .jq-dbody section { min-width: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; overflow: hidden; }
+        .jq-dbody h3 { display: flex; align-items: center; gap: 10px; padding: 11px 16px; font-size: 15.5px; font-weight: 750; letter-spacing: -.01em; color: var(--ink); background: var(--accent-tint); border-bottom: 1px solid var(--rule); }
+        .jq-dbody h3 svg { flex-shrink: 0; box-sizing: border-box; width: 28px; height: 28px; padding: 6px; border-radius: 8px; color: #fff; background: #0B5CC4; }
+        .jq-dbody .bd { padding: 14px 16px 16px; }
+        .jq-dbody .txt { margin: 0; font-size: 14px; line-height: 1.65; white-space: pre-line; }
+        .jq-kv { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin: 0; }
+        .jq-kv dt { font-size: 12px; font-weight: 600; color: var(--ink-3); } .jq-kv dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+        .jq-calc { width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; border-collapse: collapse; }
+        .jq-calc td { padding: 6px 0; } .jq-calc td:last-child { text-align: right; font-weight: 650; }
+        .jq-calc tr.tot td { border-top: 1px solid var(--rule); font-weight: 750; padding-top: 9px; }
+        /* 진행 이력 / 대책 이력 */
+        .jq-now { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 14px; padding: 12px 14px; border-radius: 10px; background: var(--wash); font-size: 13.5px; }
+        .jq-now p { margin: 0; } .jq-now b { font-weight: 700; }
+        .jq-tl { list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.5; }
+        .jq-tl li { position: relative; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 0 30px; padding-bottom: 14px; }
+        .jq-tl li:last-child { padding-bottom: 0; }
+        .jq-tl li::before { content: ""; position: absolute; left: 94px; top: 6px; z-index: 1; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; background: var(--s-on); }
+        .jq-tl li:not(:last-child)::after { content: ""; position: absolute; left: 98px; top: 11px; bottom: -11px; width: 2px; background: var(--rule); }
+        .jq-tl .now::before { border: 2px solid var(--accent); background: var(--sheet); } .jq-tl .now time { font-weight: 700; color: var(--accent); }
+        .jq-tl time { font-size: 13px; line-height: 21px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+        .jq-tl b { font-weight: 650; } .jq-tl span { margin-left: 8px; font-size: 13px; color: var(--ink-2); }
+        .jq-dbody h3 .cnt { margin-left: auto; font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+        /* 긴 글은 5줄까지만 보이고 "전체 보기"로 편다 */
+        .jq-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+        .jq-more { margin-top: 4px; padding: 4px 0; border: none; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
+        .jq-more:hover { text-decoration: underline; }
+        /* 대책 이력 : 건마다 누가 / 한 줄 원인 / 기간 / 원인, 조치, 재발방지 순 */
+        .jq-acts { list-style: none; margin: 0; padding: 0; font-size: 14px; line-height: 1.5; }
+        .jq-acts li { position: relative; padding: 0 0 20px 38px; } .jq-acts li:last-child { padding-bottom: 0; }
+        .jq-acts li:not(:last-child)::before { content: ""; position: absolute; left: 12px; top: 26px; bottom: 0; width: 2px; background: var(--rule); }
+        .jq-acts .no { position: absolute; left: 0; top: 0; width: 26px; line-height: 26px; border-radius: 50%; font-size: 13px; font-weight: 700; text-align: center; color: var(--accent); background: var(--accent-tint); }
+        .jq-acts .hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 26px; } .jq-acts .hd b { font-weight: 700; }
+        .jq-acts .hd .jq-pill:last-child { margin-left: auto; }
+        .jq-acts .hd .ty { font-size: 12px; color: var(--ink-3); }
+        .jq-acts .sm { margin: 6px 0 0; font-size: 15.5px; font-weight: 700; line-height: 1.45; }
+        .jq-acts .mt { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+        .jq-acts dl { display: grid; grid-template-columns: 62px minmax(0, 1fr); margin: 10px 0 0; border-top: 1px solid var(--rule-soft); }
+        .jq-acts dt, .jq-acts dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--rule-soft); font-size: 13.5px; line-height: 1.6; }
+        .jq-acts dt { font-weight: 650; color: var(--ink-2); } .jq-acts dd p { margin: 0; white-space: pre-line; }
+        .jq-acts dt:last-of-type, .jq-acts dd:last-of-type { border-bottom: none; padding-bottom: 0; }
+        .jq-sub { margin: 16px 0 6px; padding-top: 14px; border-top: 1px solid var(--rule-soft); font-size: 13px; font-weight: 700; color: var(--ink-2); }
+        /* 부담 주체 : 설계 5개 팀은 팀 색, 그 외는 회색 단계 */
+        .jq-split { display: flex; gap: 2px; height: 14px; margin: 12px 0 6px; border-radius: 4px; overflow: hidden; }
+        .jq-split i { min-width: 3px; }
+        .jq-shares { list-style: none; margin: 0; padding: 0; }
+        .jq-shares li { display: grid; grid-template-columns: 10px minmax(0, 1fr) 62px 118px; gap: 0 10px; align-items: center; padding: 9px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+        .jq-shares li + li { border-top: 1px solid var(--rule-soft); }
+        .jq-shares .nm { word-break: keep-all; overflow-wrap: anywhere; font-weight: 650; line-height: 1.4; }
+        .jq-shares .cd { margin-left: 6px; font-family: var(--mono); font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+        .jq-shares .ty { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
+        .jq-shares .rt { text-align: right; color: var(--ink-2); } .jq-shares .vl { text-align: right; font-weight: 700; white-space: nowrap; }
+        .jq-shares li.tot { border-top: 1px solid var(--rule); font-weight: 750; } .jq-shares li.tot .nm { grid-column: 1 / 3; font-weight: 750; } .jq-shares li.tot .rt { color: var(--ink); }
+
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+        @media (max-width: 1535px) {
+            .jq-facts > div { padding: 0 14px; } .jq-facts dd { font-size: 21px; letter-spacing: -.035em; }
+            .jq-table th button, .jq-table td { padding-left: 8px; padding-right: 8px; }
+        }
+        @media (max-width: 1279px) {
+            .jq-wrap { padding: 20px 20px 0; }
+            .jq-row.a, .jq-row.b, .jq-sum { grid-template-columns: minmax(0, 1fr); }
+        }
+        @media (max-width: 639px) {
+            .jq-wrap { padding: 14px 12px 0; } .jq-live { margin-right: 4px; font-size: 12px; } .jq-live .tm2, #themeLabel, header.sticky p { display: none; }
+            .jq-facts { grid-template-columns: 1fr 1fr; padding: 20px 0 16px; } .jq-facts > div:nth-child(3) { border-left: none; } .jq-hero { padding: 22px 20px; }
+            .jq-fld { flex-wrap: wrap; } .jq-seg button, .jq-seg.main button { padding: 0 11px; } .jq-dbody { padding: 12px 12px 24px; } .jq-shares li { grid-template-columns: 10px minmax(0, 1fr) 50px 100px; gap: 0 8px; }
+            .jq-hero .amt { font-size: 38px; } .jq-push { margin-left: 0; }
+            .jq-find { width: 100%; } .jq-find .jq-ctl { flex: 1; min-width: 0; }
+        }
+        @media print {
+            #sidebar, #sbOverlay, header.sticky, .jq-tools, .jq-pager div { display: none !important; }
+            #appContent { padding-left: 0 !important; } .jq-box { break-inside: avoid; }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+<!-- ═══════════ Left Sidebar (fragments/newSideBar.html) ═══════════ -->
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+
+<div id="appContent">
+
+<!-- ═══════════ Top Bar ═══════════ -->
+<header class="sticky top-0 z-40 backdrop-blur-xl bg-white/70 dark:bg-black/60 border-b border-black/5 dark:border-white/10">
+    <div class="w-full px-5 xl:px-8 h-[58px] flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <button type="button" id="sbToggle" class="icon-btn -ml-2" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="w-8 h-8 rounded-[9px] bg-gradient-to-br from-apple-blue to-indigo-500 flex items-center justify-center shadow-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 20V10M12 20V4M19 20v-7"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-[16px] font-bold tracking-tight leading-none">설계부서 JQPR 상세 현황</h1>
+                <p class="text-[11px] text-apple-gray1 leading-none mt-[3px]">Logic Design Intelligence Platform</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <span class="jq-live" id="live" title="화면을 열거나 새로고침할 때 DB에서 바로 조회한 데이터입니다" hidden><i aria-hidden="true"></i><span id="liveText"></span></span>
+            <label for="darkModeToggle" class="text-[12.5px] font-medium text-apple-gray1 cursor-pointer" id="themeLabel" style="margin:0; white-space:nowrap;">🌙 다크모드</label>
+            <label class="ios-switch">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="track"></span><span class="knob"></span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main class="jq-wrap">
+
+    <!-- ═══════════ 조회 조건 ═══════════ -->
+    <div class="jq-box jq-tools jq-bar-top">
+        <div class="jq-fld"><label class="lb" for="fYear">작성일</label><select id="fYear" class="jq-ctl"></select>
+            <label class="jq-sr" for="fMonth">작성 월</label><select id="fMonth" class="jq-ctl"></select></div>
+        <div class="jq-fld"><span class="lb" id="lbState">상태</span><div class="jq-seg main" id="fState" role="group" aria-labelledby="lbState"></div></div>
+        <div class="jq-fld"><span class="lb" id="lbTeam">부담 부서</span><div class="jq-seg" id="fTeam" role="group" aria-labelledby="lbTeam"></div></div>
+        <a class="jq-ctl jq-push" id="toSummary" href="/jqpr/design">요약 보기</a>
+        <button type="button" class="jq-ctl" id="btnCsv" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5l5 5 5-5M4 20h16"/></svg>
+            목록 다운로드(CSV)
+        </button>
+    </div>
+
+    <section class="jq-box jq-state" id="stateBox" aria-live="polite"></section>
+
+    <div id="dash" hidden>
+        <!-- ═══════════ 요약 ═══════════ -->
+        <section class="jq-box jq-sum" aria-label="요약">
+            <div class="jq-hero">
+                <p class="cap" id="heroCap"></p>
+                <p class="amt" id="heroAmt"></p>
+                <p class="cmp" id="heroCmp"></p>
+            </div>
+            <div class="jq-side">
+                <dl class="jq-facts" id="facts"></dl>
+            </div>
+        </section>
+
+        <!-- ═══════════ 월별 추이 / 팀별 ═══════════ -->
+        <div class="jq-row a">
+            <section class="jq-box" aria-labelledby="hMonth">
+                <div class="jq-head">
+                    <div><h2 id="hMonth">월별 추이</h2><p class="sub">막대를 누르면 해당 월만 볼 수 있습니다 (금액 단위: 만원)</p></div>
+                    <div class="jq-seg" id="fMetric" role="group" aria-label="표시 값">
+                        <button type="button" data-metric="cost" aria-pressed="true">부담금액</button>
+                        <button type="button" data-metric="count" aria-pressed="false">건수</button>
+                    </div>
+                </div>
+                <div class="jq-legend" id="legend"></div>
+                <div class="jq-chart" id="chart"></div>
+            </section>
+            <section class="jq-box" aria-labelledby="hTeam">
+                <div class="jq-head"><div><h2 id="hTeam">팀별 부담금액</h2><p class="sub">여러 팀이 나눠 부담한 건은 팀마다 1건으로 셉니다</p></div></div>
+                <div class="jq-bars" id="teamBars"></div>
+            </section>
+        </div>
+
+        <!-- ═══════════ 원인 / 고액 ═══════════ -->
+        <div class="jq-row b">
+            <section class="jq-box" aria-labelledby="hCause">
+                <div class="jq-head"><div><h2 id="hCause">고장원인별 부담금액</h2><p class="sub">누르면 아래 목록을 해당 원인으로 좁힙니다</p></div></div>
+                <div class="jq-bars" id="causeBars"></div>
+            </section>
+            <section class="jq-box" aria-labelledby="hTop">
+                <div class="jq-head"><div><h2 id="hTop">부담금액 상위 5건</h2><p class="sub" id="topSub"></p></div></div>
+                <ol class="jq-top" id="topList"></ol>
+            </section>
+        </div>
+
+        <!-- ═══════════ 목록 ═══════════ -->
+        <section class="jq-box" style="margin-top:16px;" aria-labelledby="hList">
+            <div class="jq-head">
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <h2 id="hList">JQPR 목록</h2><span class="sub" style="margin:0;" id="listCount" aria-live="polite"></span>
+                    <button type="button" class="jq-chip" id="causeChip" hidden></button>
+                </div>
+                <div class="jq-tools jq-find">
+                    <label class="jq-sr" for="fWord">목록 검색</label>
+                    <input type="search" id="fWord" class="jq-ctl" style="width:270px;" placeholder="프로젝트, 호기, 문제점, 자재, 담당자 검색">
+                </div>
+            </div>
+            <div class="jq-stf" id="listState" role="group" aria-label="목록 상태 필터"></div>
+            <div class="jq-stf" id="listStage" role="group" aria-label="목록 진행 단계 필터"></div>
+            <div class="jq-key" aria-hidden="true">
+                <span><i class="done"></i>완료</span><span><i class="now"></i>진행 중</span><span><i class="wait"></i>미착수</span><span><i class="skip"></i>해당 없음</span>
+                <span>작성 → 접수 → BOM 반영 → 대책서 → 종결 · 대책 진행 = 완료 / 전체 건수</span>
+            </div>
+            <div class="jq-scroll" tabindex="0" aria-labelledby="hList">
+                <table class="jq-table"><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table>
+            </div>
+            <div class="jq-pager"><span id="pageInfo"></span><div id="pages" role="navigation" aria-label="목록 페이지">                </div></div>
+        </section>
+    </div>
+
+    <footer class="pt-6 pb-8 text-center">
+        <p class="text-[12px]" style="color:var(--ink-3); line-height:1.7;">일반 JQPR(보수자재 청구 제외), 반려 제외, 작성일 기준. 부담금액 = 총비용(자재비+노무비+기타) × 팀 부담율. 원화 비용만 합산합니다. 부담 부서가 아직 없고 설계팀에 대책이 요청된 건은 "부담 미정"으로 건수에만 포함합니다.<br>종결완료 여부는 조회 시점 기준이며, 전년 비교에도 같은 상태 조건을 적용합니다. 진행 단계와 처리 담당자는 상태, BOM 상태, 진행현황, 대책 이력으로 판단한 값입니다.<br>
+            Copyright © 2026 <b>수배로직설계팀 김영환 M</b>. All rights reserved.</p>
+    </footer>
+</main>
+
+</div><!-- /#appContent -->
+
+<dialog class="jq-dlg" id="dlg" aria-labelledby="dTitle"></dialog>
+
+<script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
+<script src="/resources/dist/plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="/resources/dist/js/highcharts.js"></script>
+<script src="/resources/dist/js/accessibility.js"></script>
+
+<script src="/resources/javascript/jqpr/jqprDashboardDetail.js?v=20261228h"></script>
+
+</body>
+</html>
