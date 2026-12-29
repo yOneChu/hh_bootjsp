@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>설계 현황 대시보드</title>
+    <link rel="icon" type="image/png" href="/resources/favicon.ico"/>
+    <!--
+        설계 현황 대시보드
+          화면 : GET /design/dashboard   ?year=2026&team=all|mech|elec|gate&from=20260701&to=20260930
+          데이터 : GET /design/dashboard/data?year=   (서버가 10분 동안 보관, '새로 고침' 은 refresh=true)
+          엑셀 : POST /design/dashboard/excel   (화면이 집계한 시트를 보내 xlsx 로 받는다)
+        설계 한 건(기계 또는 전기)을 한 번 센다. 기준은 기계(전기)설계완료일이다. 설계완료 전인 호기도 세므로 설계리스트(설계완료일 기준)와 건수가 다르다.
+        Gate 3(team=gate)은 기계와 전기를 모두 마친 호기를 늦은 완료일에 1대로 센다. 자동설계와 빠진 완료일은 서버가 PLM 이력으로 판단한다 (DesignService.isAuto, fillDates).
+        막대나 이름을 누르면 그 값으로 화면 전체를 걸러 본다.
+    -->
+
+    <script>
+        // 페이지 렌더 전 다크모드/사이드바 상태 적용 (깜빡임 방지) — 기본값: 다크
+        if (localStorage.getItem('theme') !== 'light') document.documentElement.classList.add('dark');
+        if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
+    </script>
+
+    <link rel="stylesheet" href="/resources/dist/plugins/fontawesome-free/css/all.min.css">
+    <link rel="stylesheet" href="/resources/dist/css/adminlte.min.css">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/resources/dist/googleFont.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
+
+    <script>
+        tailwind.config = {
+            // Bootstrap(adminlte) 기반 사이드바 마크업을 쓰므로 preflight 는 끈다
+            corePlugins: { preflight: false },
+            important: true,
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { apple: { blue: '#0071E3', gray1: '#8E8E93' } },
+                    fontFamily: {
+                        sans: ['Pretendard Variable', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'Helvetica Neue', 'Arial', 'sans-serif']
+                    },
+                    boxShadow: { btn: '0 2px 10px rgba(0,113,227,.35)' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* ════════════ 토큰 (자재 단가 조회 화면과 같은 색) ════════════ */
+        :root {
+            --paper:     #F4F5F3;
+            --sheet:     #FFFFFF;
+            --ink:       #1D1F22;
+            --ink-2:     #565B61;
+            --ink-3:     #686E75;
+            --rule:      #D9DCD8;
+            --rule-soft: #ECEEEB;
+            --frame:     #1D1F22;
+            --wash:      #F8F9F7;
+            --hover:     #EDF3FB;
+            --focus:     #0071E3;
+
+            /* 미완료 표시 / 오류 */
+            --s-end:  #8A5000;  --t-end:  rgba(168,98,0,.11);
+            --danger: #C42B25;
+            --accent: #0066CC;  --accent-bg: rgba(0,102,204,.08);
+
+            /* 그래프 색 (색각 이상 구분 검증을 마친 순서라 바꾸지 말 것) */
+            --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2;
+            --c-mid: #A9AFB5; --c-off: #D5DCE4; --c-warn: #E09400; --c-crit: #dc3c3d; --heat: 37,125,224;
+            --st-done: #17703F;  --st-done-bg: rgba(23,128,74,.12);
+            --st-run:  #0062C4;  --st-run-bg:  rgba(0,113,227,.10);
+            --st-idle: #5C6268;  --st-idle-bg: rgba(110,118,126,.13);
+            --st-stop-bg: rgba(196,43,37,.09);
+        }
+        html.dark {
+            --paper:     #000000;
+            --sheet:     #1C1C1E;
+            --ink:       #F2F2F0;
+            --ink-2:     #B0B4B8;
+            --ink-3:     #969BA0;
+            --rule:      #3A3A3C;
+            --rule-soft: #2A2A2C;
+            --frame:     #4A4A4E;
+            --wash:      #232325;
+            --hover:     #1E2833;
+            --focus:     #0A84FF;
+
+            --s-end:  #F0A33A;  --t-end:  rgba(240,163,58,.14);
+            --danger: #FF7B72;
+            --accent: #6CB0FF;  --accent-bg: rgba(77,163,255,.13);
+
+            --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef;
+            --c-mid: #7A8087; --c-off: #3A4048; --c-warn: #fbb315; --c-crit: #eb6263; --heat: 51,140,237;
+            --st-done: #4CD98A;  --st-done-bg: rgba(61,208,127,.15);
+            --st-run:  #6CB0FF;  --st-run-bg:  rgba(10,132,255,.17);
+            --st-idle: #A7ACB1;  --st-idle-bg: rgba(150,155,160,.16);
+            --st-stop-bg: rgba(255,107,97,.14);
+        }
+
+        html { -webkit-font-smoothing: antialiased; }
+        body {
+            font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+            background: var(--paper); color: var(--ink);
+            word-break: keep-all; overflow-wrap: anywhere;
+        }
+        h1, h2, h3 { margin: 0; }
+        main p, header p, footer p, main dl, main dd { margin: 0; }
+        main [hidden] { display: none !important; }
+        :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+        /* ── 상단 바 (다른 화면과 공통) ── */
+        .icon-btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 34px; height: 34px; border-radius: 9px; border: none; cursor: pointer;
+            background: transparent; color: var(--ink); transition: background .15s;
+        }
+        .icon-btn:hover { background: rgba(127,127,127,.12); }
+        .ios-switch { position: relative; width: 46px; height: 27px; cursor: pointer; margin: 0; }
+        .ios-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+        .ios-switch .track { position: absolute; inset: 0; border-radius: 999px; background: #D2D2D7; transition: background .2s; }
+        .dark .ios-switch .track { background: #38383A; }
+        .ios-switch input:checked + .track { background: #34C759; }
+        .ios-switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+        .ios-switch .knob {
+            position: absolute; top: 2.5px; left: 2.5px; width: 22px; height: 22px;
+            border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .2s;
+        }
+        .ios-switch input:checked ~ .knob { transform: translateX(19px); }
+
+        /* ════════════ 틀 ════════════ */
+        .dg-wrap { padding: 20px 24px 0; }
+        .dg-wrap > * + *, #dgBody > * + * { margin-top: 16px; }
+        .dg-card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; min-width: 0; }
+        .dg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 33px; padding: 15px 18px 4px; box-sizing: content-box; }
+        .dg-head h3 { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+        .dg-head p { font-size: 12.5px; color: var(--ink-3); line-height: 1.5; }
+        .dg-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+        .dg-chart { width: 100%; padding: 4px 8px 8px; box-sizing: border-box; }
+        .dd-trend { display: grid; grid-template-columns: minmax(0, 2fr) minmax(370px, 1.1fr) minmax(220px, .7fr); gap: 16px; }
+
+        .dg-btn {
+            display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border: 1px solid var(--rule); border-radius: 8px; cursor: pointer;
+            font-family: inherit; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--sheet); white-space: nowrap; text-decoration: none !important; transition: background .15s;
+        }
+        .dg-btn:hover { background: var(--wash); color: var(--ink); }
+        .dg-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--wash); border: 1px solid var(--rule); }
+        .dg-seg label { position: relative; margin: 0; cursor: pointer; }
+        .dg-seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+        .dg-seg span { display: flex; align-items: center; height: 27px; padding: 0 11px; border-radius: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+        .dg-seg input:checked + span { background: var(--ink); color: var(--sheet); }
+        .dg-seg input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+        .dg-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+        .dg-ctx h2 { font-size: 21px; font-weight: 750; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+        .dg-ctx p { font-size: 13px; color: var(--ink-2); }
+        .dg-filter {
+            position: sticky; top: 66px; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 14px;
+            border-radius: 10px; background: var(--sheet); border: 1.5px solid var(--accent); box-shadow: 0 8px 20px rgba(0,0,0,.10); font-size: 13px;
+        }
+        .dg-filter b { font-variant-numeric: tabular-nums; }
+        .dg-chip {
+            display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border: none; border-radius: 999px; cursor: pointer;
+            font-family: inherit; font-size: 12.5px; font-weight: 700; color: var(--accent); background: var(--accent-bg);
+        }
+        .dg-chip:hover { text-decoration: line-through; }
+        .dg-filter .dg-btn { margin-left: auto; height: 30px; }
+
+        /* ── 순위 막대 (버튼) ── */
+        .dg-rank { padding: 6px 10px 12px; }
+        .dg-bar {
+            display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; width: 100%; padding: 6px 8px; border: none; border-radius: 7px;
+            background: transparent; cursor: pointer; text-align: left; font-family: inherit; font-size: 13px; color: var(--ink); transition: background .12s, opacity .12s;
+        }
+        .dg-bar:hover:not(:disabled) { background: var(--hover); }
+        .dg-bar:disabled { cursor: default; color: var(--ink-3); }
+        .dg-bar .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+        .dg-bar .vl { font-weight: 700; font-variant-numeric: tabular-nums; }
+        .dg-bar .vl small { margin-left: 5px; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+        .dg-bar .tr { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--rule-soft); overflow: hidden; }
+        .dg-bar .tr i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--c1); }
+        .dg-bar:disabled .tr i { background: var(--c-mid); }
+        .dg-bar[aria-pressed="true"] { background: var(--accent-bg); }
+        .dg-rank.picked .dg-bar[aria-pressed="false"] .tr i { background: var(--c-off); }
+
+        /* ── 표 ── */
+        .dg-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .dg-table th, .dg-table td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--rule-soft); }
+        .dg-table th { position: sticky; top: 0; z-index: 1; font-size: 12px; font-weight: 650; color: var(--ink-2); background: var(--sheet); border-bottom-color: var(--rule); }
+        .dg-table td.r, .dg-table th.r { text-align: right; }
+        .dg-table td.site { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+        .dg-table a { font-weight: 700; color: var(--accent); }
+        .dg-table tbody tr:hover td { background: var(--hover); }
+        .dg-none { padding: 26px 18px 30px; text-align: center; font-size: 13.5px; color: var(--ink-2); }
+
+        /* ── 불러오는 중 / 오류 ── */
+        .dg-state { padding: 72px 20px; text-align: center; }
+        .dg-state b { display: block; font-size: 16px; font-weight: 700; }
+        .dg-state p { margin: 6px 0 18px; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+        .dg-spin { display: block; width: 26px; height: 26px; margin: 0 auto 16px; border: 3px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: dgSpin .8s linear infinite; }
+        @keyframes dgSpin { to { transform: rotate(360deg); } }
+
+        .dg-btn:disabled { opacity: .5; cursor: progress; }
+        .dd-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+        .dd-field { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; font-weight: 600 !important; color: var(--ink-2); white-space: nowrap; }
+        .dd-field .dd-select { max-width: 122px; }
+        .dd-warn { padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--s-end); background: var(--t-end); }
+        .dd-err { font-size: 13px; font-weight: 600; color: var(--danger); }
+        .dd-err:empty { display: none; }
+        .dd-icon {
+            display: inline-flex; align-items: center; justify-content: center; width: 33px; height: 33px; padding: 0; border: 1px solid var(--rule); border-radius: 8px; cursor: pointer;
+            color: var(--ink-2); background: var(--sheet); transition: background .15s, color .15s;
+        }
+        .dd-icon:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+        .dd-icon:disabled { opacity: .4; cursor: default; }
+        .dd-nav { display: inline-flex; align-items: center; gap: 4px; }
+        .dd-nav b { min-width: 92px; text-align: center; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+        .dd-teams { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0 0 -9px; font-size: 13px; color: var(--ink-2); }
+        .dd-teams > span { margin-left: 4px; color: var(--ink-3); }
+        .dd-teambtn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border: none; border-radius: 8px; cursor: pointer; background: transparent; font-family: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+        .dd-teambtn b { font-weight: 750; color: var(--ink); font-variant-numeric: tabular-nums; }
+        .dd-teambtn:hover { background: var(--hover); }
+        .dd-teambtn[aria-pressed="true"] { background: var(--accent-bg); }
+
+        /* ── 크게 보기 ── */
+        .dd-zoom {
+            width: calc(100vw - 48px); max-width: none; height: calc(100vh - 48px); max-height: none; margin: auto; padding: 0; border: none; border-radius: 14px;
+            color: var(--ink); background: var(--sheet); overflow: hidden;
+        }
+        .dd-zoom[open] { display: flex; flex-direction: column; animation: ddZoom .18s ease-out; }
+        .dd-zoom::backdrop { background: rgba(0,0,0,.55); }
+        @keyframes ddZoom { from { opacity: 0; transform: scale(.98); } }
+        .dd-zoom .dg-filter { position: static; margin: 14px 18px 0; box-shadow: none; }
+        .dd-zoom .dg-card { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; border: none; }
+        .dd-zoom .dg-card > :last-child { flex: 1; min-height: 0; max-height: none; height: auto !important; }
+        .dd-zoom .dg-rank { align-content: start; }
+        .dd-select {
+            height: 34px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 8px; cursor: pointer;
+            font-family: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: var(--sheet);
+        }
+        html.dark .dd-select { color-scheme: dark; }
+        .dd-team span { height: 33px; padding: 0 18px; font-size: 14px; font-weight: 700; }
+
+        /* ── 설계 대수 + 지표 ── */
+        .dd-hero { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(0, 1.5fr); }
+        .dd-total { padding: 20px 22px 20px; min-width: 0; }
+        .dd-total h3 { font-size: 14px; font-weight: 700; color: var(--ink-2); }
+        .dd-total .big { margin-top: 2px; font-size: 54px; font-weight: 800; line-height: 1.15; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+        .dd-total .big small { margin-left: 5px; font-size: 20px; font-weight: 700; letter-spacing: 0; color: var(--ink-2); }
+        .dd-split { display: flex; gap: 2px; height: 12px; margin-top: 14px; }
+        .dd-split i { display: block; min-width: 3px; border-radius: 3px; }
+        .dd-groups { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px -9px -8px; }
+        .dd-group {
+            display: grid; grid-template-columns: auto auto; align-items: center; gap: 1px 8px; padding: 7px 10px; border: none; border-radius: 8px; cursor: pointer;
+            background: transparent; text-align: left; font-family: inherit; color: var(--ink); transition: background .12s;
+        }
+        .dd-group:hover { background: var(--hover); }
+        .dd-group[aria-pressed="true"] { background: var(--accent-bg); }
+        .dd-group .dot, .dd-dot { width: 10px; height: 10px; border-radius: 3px; }
+        .dd-group .nm { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+        .dd-group .vl { grid-column: 2; font-size: 17px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+        .dd-group .vl small { margin-left: 6px; font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--ink-3); }
+        .dd-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-left: 1px solid var(--rule); }
+        .dd-kpi { padding: 17px 20px; min-width: 0; }
+        .dd-kpi:not(:nth-child(3n+1)) { border-left: 1px solid var(--rule-soft); }
+        .dd-kpi:nth-child(n+4) { border-top: 1px solid var(--rule-soft); }
+        .dd-kpi dt { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+        .dd-kpi dd { margin-top: 4px !important; font-size: 26px; font-weight: 760; line-height: 1.2; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+        .dd-kpi dd small { margin-left: 2px; font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--ink-3); }
+        .dd-kpi dd.sub { margin-top: 3px !important; font-size: 12.5px; font-weight: 500; letter-spacing: 0; line-height: 1.5; color: var(--ink-3); }
+        .dd-kpi dd.sub b { font-weight: 700; color: var(--ink-2); }
+        .dd-note { padding: 0 2px; font-size: 12.5px; line-height: 1.6; color: var(--ink-3); }
+
+        /* ── 설계자 순위 ── */
+        .dd-scrollrank { max-height: 350px; box-sizing: border-box; overflow-y: auto; }
+        html.dark .dg-rank { color-scheme: dark; }
+        .dd-people th, .dd-people td { padding: 5px 8px; }
+        .dd-people th:first-child, .dd-people td:first-child { padding-left: 4px; }
+        .dd-people th { z-index: 2; height: 30px; box-sizing: border-box; }
+        .dd-people th button { padding: 2px 0; border: none; background: none; cursor: pointer; font: inherit; color: inherit; white-space: nowrap; }
+        .dd-people th button:hover, .dd-people th[aria-sort] { color: var(--accent); }
+        .dd-people td.r { color: var(--ink-2); }
+        .dd-people td b { font-weight: 700; color: var(--ink); }
+        .dd-people .tr { display: block; height: 4px; min-width: 56px; margin-top: 3px; border-radius: 2px; background: var(--rule-soft); overflow: hidden; }
+        .dd-people .tr i { display: block; height: 100%; }
+        .dd-people tr.on td { background: var(--accent-bg); }
+        .dd-people .dd-name { display: inline-flex; align-items: center; gap: 7px; }
+        .dd-people .dd-name em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+
+        /* ── 기간 고르기 ── */
+        .dd-period { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+        .dd-range { display: inline-flex; flex-wrap: wrap; padding: 2px; border-radius: 8px; background: var(--wash); border: 1px solid var(--rule); }
+        .dd-range button {
+            height: 28px; padding: 0 11px; border: none; border-radius: 6px; cursor: pointer; background: transparent;
+            font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums;
+        }
+        .dd-range button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+        .dd-range button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+        .dd-range button:disabled { opacity: .4; cursor: default; }
+        .dd-custom { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+        .dd-input {
+            height: 34px; padding: 0 10px; box-sizing: border-box; border: 1px solid var(--rule); border-radius: 8px;
+            font-family: inherit; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--sheet); font-variant-numeric: tabular-nums;
+        }
+        .dd-input::placeholder { font-weight: 500; color: var(--ink-3); opacity: 1; }
+        .dd-custom.on .dd-input { border-color: var(--accent); }
+        html.dark .dd-input { color-scheme: dark; }
+        .dd-tag { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--st-idle); background: var(--st-idle-bg); }
+        .dd-tag.auto { font-weight: 700; color: var(--st-done); background: var(--st-done-bg); }
+        .dd-none { color: var(--ink-3); }
+
+        /* ── 설계자 × 주 ── */
+        .dd-scroll { overflow: auto; margin: 8px 18px 18px; max-height: 600px; }
+        html.dark .dd-scroll { color-scheme: dark; }
+        .dd-heat { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .dd-heat th { font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--sheet); text-align: center; }
+        .dd-heat thead th { position: sticky; z-index: 2; height: 26px; padding: 0 6px; }
+        .dd-heat thead tr:nth-child(1) th { top: 0; }
+        .dd-heat thead tr:nth-child(2) th { top: 26px; font-weight: 500; border-bottom: 1px solid var(--rule); }
+        .dd-heat thead tr:only-child th { border-bottom: 1px solid var(--rule); }
+        .dd-heat thead th.mon { font-weight: 700; color: var(--ink); }
+        .dd-heat .edge { border-left: 1px solid var(--rule); }
+        .dd-heat.day thead th { height: 40px; line-height: 1.3; font-weight: 700; color: var(--ink); }
+        .dd-heat.day thead th small { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
+        .dd-heat.day td span { min-width: 28px; }
+        .dd-heat .off { background: var(--wash); }
+        .dd-heat thead th.now { box-shadow: inset 0 -3px 0 var(--accent); }
+        .dd-heat s { text-decoration: none; font-weight: 400; color: var(--ink-3); }
+        .dd-mon { padding: 2px 7px; border: none; border-radius: 6px; background: none; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 700; color: var(--ink); }
+        .dd-mon:hover { color: var(--accent); background: var(--accent-bg); }
+        .dd-fold { display: inline-flex; align-items: center; gap: 7px; padding: 5px 4px; border: none; border-radius: 5px; background: none; font-family: inherit; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+        .dd-fold small { font-size: 12px; font-weight: 500; color: var(--ink-3); }
+        button.dd-fold { cursor: pointer; }
+        button.dd-fold:hover { color: var(--accent); }
+        .dd-fold svg { transition: transform .15s; }
+        .dd-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+        .dd-yet { font-weight: 600; color: var(--s-end); }
+        .dd-heat th:first-child { position: sticky; left: 0; z-index: 1; min-width: 118px; padding: 0 8px 0 4px; text-align: left; }
+        .dd-heat th:last-child, .dd-heat td.total { position: sticky; right: 0; z-index: 1; min-width: 62px; padding: 0 6px 0 10px; text-align: right; font-weight: 700; color: var(--ink); background: var(--sheet); border-left: 1px solid var(--rule); }
+        .dd-heat thead th:first-child, .dd-heat thead th:last-child { z-index: 3; }
+        .dd-heat td { padding: 1px; text-align: center; }
+        .dd-heat td span { display: block; min-width: 38px; padding: 6px 4px; border-radius: 4px; font-weight: 600; }
+        .dd-heat tr.grp th, .dd-heat tr.grp td { height: 32px; font-weight: 700; color: var(--ink); background: var(--wash); }
+        .dd-heat tfoot th, .dd-heat tfoot td { position: sticky; bottom: 0; z-index: 2; height: 34px; font-weight: 700; color: var(--ink); background: var(--sheet); border-top: 1px solid var(--rule); }
+        .dd-heat tfoot th:first-child, .dd-heat tfoot td.total { z-index: 3; }
+        .dd-name { padding: 5px 4px; border: none; border-radius: 5px; background: none; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; color: var(--ink); }
+        .dd-name:hover { color: var(--accent); text-decoration: underline; }
+        .dd-wait { display: inline-block; min-width: 54px; padding: 3px 8px; border-radius: 999px; text-align: center; font-weight: 700; color: var(--s-end); background: var(--t-end); }
+        .dd-tablewrap { overflow: auto; margin: 8px 18px 18px; max-height: 460px; }
+        html.dark .dd-tablewrap { color-scheme: dark; }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+        }
+        @media (max-width: 1439px) {
+            .dd-trend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .dd-trend > :first-child { grid-column: 1 / -1; }
+            .dd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .dd-kpi { border-left: none !important; }
+            .dd-kpi:nth-child(even) { border-left: 1px solid var(--rule-soft) !important; }
+            .dd-kpi:nth-child(n+3) { border-top: 1px solid var(--rule-soft); }
+            .dd-field .dd-select { max-width: 112px; }
+            .dd-team span { padding: 0 12px; }
+        }
+        @media (max-width: 1279px) {
+            .dd-hero { grid-template-columns: minmax(0, 1fr); }
+            .dd-kpis { border-left: none; border-top: 1px solid var(--rule); }
+        }
+        @media (max-width: 767px) {
+            .dg-wrap { padding: 14px 12px 0; }
+            .dd-trend { grid-template-columns: minmax(0, 1fr); }
+            .dd-zoom { width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; }
+            .dd-field .dd-select { max-width: 132px; }
+            .dd-team span { padding: 0 13px; }
+            .dd-total { padding: 16px; }
+            .dd-total .big { font-size: 44px; }
+            .dd-kpi { padding: 13px 14px; }
+            .dd-kpi dd { font-size: 22px; }
+            .dg-tools { margin-left: 0; }
+            .dd-range { width: 100%; box-sizing: border-box; }
+            .dd-range button { flex: 1 0 auto; height: 32px; }
+            #months button { min-width: 15%; }
+            .dd-custom { width: 100%; }
+            .dd-custom .dd-input { flex: 1; min-width: 0; }
+            .dd-people th:nth-child(3), .dd-people td:nth-child(3) { display: none; }
+            .dd-scroll, .dd-tablewrap { margin: 8px 12px 14px; }
+            .dd-heat th:first-child { min-width: 82px; }
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+<!-- ═══════════ Left Sidebar (fragments/newSideBar.html) ═══════════ -->
+<div th:replace="thymeleaf/fragments/newSideBar :: newSideBarFragment"></div>
+
+<div id="appContent">
+
+<!-- ═══════════ Top Bar ═══════════ -->
+<header class="sticky top-0 z-40 backdrop-blur-xl bg-white/70 dark:bg-black/60 border-b border-black/5 dark:border-white/10">
+    <div class="w-full px-5 xl:px-8 h-[58px] flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <button type="button" id="sbToggle" class="icon-btn -ml-2" title="사이드바 열기/닫기" aria-label="사이드바 열기/닫기">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="w-8 h-8 rounded-[9px] bg-gradient-to-br from-apple-blue to-indigo-500 flex items-center justify-center shadow-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 3v18h18"/><path d="M8 16v-5M13 16V7M18 16v-3"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-[16px] font-bold tracking-tight leading-none">설계 현황 대시보드</h1>
+                <p class="text-[11px] text-apple-gray1 leading-none mt-[3px]">Logic Design Intelligence Platform</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+            <span class="hidden md:inline-flex items-center gap-1.5 h-[26px] px-2.5 mr-2 rounded-full text-[12px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true"></span> Live
+            </span>
+            <label for="darkModeToggle" class="text-[12.5px] font-medium text-apple-gray1 cursor-pointer" id="themeLabel" style="margin:0; white-space:nowrap;">🌙 다크모드</label>
+            <label class="ios-switch">
+                <input type="checkbox" id="darkModeToggle" aria-label="다크모드">
+                <span class="track"></span><span class="knob"></span>
+            </label>
+        </div>
+    </div>
+</header>
+
+<main class="dg-wrap">
+
+    <!-- ═══════════ 조회 조건 ═══════════ -->
+    <div class="dg-ctx">
+        <div class="dg-seg dd-team" role="radiogroup" aria-label="분야">
+            <label><input type="radio" name="team" value="all" checked><span>기계+전기</span></label>
+            <label><input type="radio" name="team" value="mech"><span>기계설계</span></label>
+            <label><input type="radio" name="team" value="elec"><span>전기설계</span></label>
+            <label title="기계와 전기를 모두 마친 호기를 늦은 완료일에 1대로 셉니다"><input type="radio" name="team" value="gate"><span>Gate 3</span></label>
+        </div>
+        <div class="dd-fields">
+            <label class="dd-field">구분<select class="dd-select" id="fGroup"><option value="">전체</option></select></label>
+            <label class="dd-field">설계자<select class="dd-select" id="fPerson"><option value="">전체</option></select></label>
+            <label class="dd-field">기종<select class="dd-select" id="fModel"><option value="">전체</option></select></label>
+            <label class="dd-field">NI/RM<select class="dd-select" id="fRmni"><option value="">전체</option></select></label>
+        </div>
+        <div class="dg-tools">
+            <p id="loadedAt" aria-live="polite"></p>
+            <button type="button" class="dg-btn" id="refreshBtn" title="DB에서 다시 읽어 옵니다">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>
+                새로 고침
+            </button>
+            <button type="button" class="dg-btn" id="excelBtn" title="지금 보이는 조건 그대로 내려받습니다" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+                <span id="excelLabel">엑셀 다운로드</span>
+            </button>
+            <span class="dd-err" id="excelError" role="alert"></span>
+        </div>
+    </div>
+
+    <div class="dd-period" role="group" aria-label="기간">
+        <label class="dd-field">연도<select class="dd-select" id="year"></select></label>
+        <div class="dd-range" id="ranges" role="group" aria-label="반기와 분기"></div>
+        <div class="dd-range" id="months" role="group" aria-label="월"></div>
+        <div class="dd-custom" id="custom" role="group" aria-label="직접 고르기">
+            <input type="date" class="dd-input" id="from" aria-label="시작일"><span aria-hidden="true">~</span><input type="date" class="dd-input" id="to" aria-label="종료일">
+        </div>
+    </div>
+
+    <div class="dg-filter" id="filterBar" role="region" aria-label="걸러 보는 조건" hidden>
+        <span id="filterCount" aria-live="polite"></span><span id="filterChips" style="display:contents;"></span>
+        <button type="button" class="dg-btn" id="clearBtn">모두 해제</button>
+    </div>
+
+    <p class="dd-warn" id="plmWarn" role="status" hidden>PLM을 읽지 못해 자동설계가 직영·외주에 섞여 있고, 외주 설계자가 사번으로 나오며, 완료일이 빠진 호기가 제외되었습니다. '새로 고침'을 눌러 다시 읽어 보세요.</p>
+
+    <section class="dg-card" id="stateBox" aria-live="polite"></section>
+
+    <!-- ═══════════ 현황 ═══════════ -->
+    <div id="dgBody" hidden>
+        <section class="dg-card dd-hero" aria-label="설계 대수와 핵심 지표">
+            <div class="dd-total">
+                <h3 id="totalT"></h3>
+                <p class="big" id="total"></p>
+                <div class="dd-teams" id="teams" hidden></div>
+                <div class="dd-split" id="split" aria-hidden="true"></div>
+                <div class="dd-groups" id="groups"></div>
+            </div>
+            <dl class="dd-kpis" id="kpis"></dl>
+        </section>
+
+        <div class="dd-trend">
+            <section class="dg-card" aria-labelledby="trendT">
+                <div class="dg-head">
+                    <h3 id="trendT">기간별 설계 대수</h3><p id="trendSub"></p>
+                    <div class="dg-tools"><div class="dg-seg" id="trendBy" role="radiogroup" aria-label="막대를 나누는 기준" hidden>
+                        <label><input type="radio" name="by" value="group" checked><span>설계 구분</span></label>
+                        <label><input type="radio" name="by" value="team"><span>기계·전기</span></label>
+                    </div><div class="dg-seg" role="radiogroup" aria-label="추이 단위">
+                        <label><input type="radio" name="gran" value="month" checked><span>월</span></label>
+                        <label><input type="radio" name="gran" value="week"><span>주</span></label>
+                        <label><input type="radio" name="gran" value="day"><span>일</span></label>
+                    </div><button type="button" class="dd-icon" data-zoom="trendChart"></button></div>
+                </div>
+                <div class="dg-chart" id="trendChart" style="height:340px;"></div>
+            </section>
+            <section class="dg-card" aria-labelledby="personT">
+                <div class="dg-head"><h3 id="personT">설계자별 실적</h3><p id="personSub" aria-live="polite"></p><div class="dg-tools"><input type="search" class="dd-input" id="personQ" placeholder="이름 찾기" aria-label="설계자 이름 찾기" style="width:104px;"><button type="button" class="dd-icon" data-zoom="rkPerson"></button></div></div>
+                <div class="dg-rank dd-scrollrank" id="rkPerson" tabindex="0" role="region" aria-labelledby="personT"></div>
+            </section>
+            <section class="dg-card" aria-labelledby="modelT">
+                <div class="dg-head"><h3 id="modelT">구성</h3><div class="dg-tools"><div class="dg-seg" role="radiogroup" aria-label="구성 기준">
+                    <label><input type="radio" name="mix" value="model" checked><span>기종</span></label>
+                    <label><input type="radio" name="mix" value="rmni"><span>NI/RM</span></label>
+                </div></div></div>
+                <div class="dg-rank" id="rkMix"></div>
+            </section>
+        </div>
+
+            <section class="dg-card" aria-labelledby="heatT">
+                <div class="dg-head">
+                    <h3 id="heatT">설계자별 진행 현황</h3><p id="heatSub"></p>
+                    <div class="dg-tools"><div class="dd-nav" id="dayNav" role="group" aria-label="달 이동" hidden>
+                        <button type="button" class="dd-icon" id="dayPrev" aria-label="이전 달"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+                        <b id="dayLabel" aria-live="polite"></b>
+                        <button type="button" class="dd-icon" id="dayNext" aria-label="다음 달"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+                    </div><div class="dg-seg" role="radiogroup" aria-label="표 단위">
+                        <label><input type="radio" name="heat" value="day"><span>일</span></label>
+                        <label><input type="radio" name="heat" value="week" checked><span>주</span></label>
+                        <label><input type="radio" name="heat" value="month"><span>월</span></label>
+                    </div><button type="button" class="dd-icon" data-zoom="heatBox"></button></div>
+                </div>
+                <div class="dd-scroll" id="heatBox" tabindex="0" role="region" aria-labelledby="heatT"></div>
+            </section>
+
+        <section class="dg-card" aria-labelledby="listT">
+            <div class="dg-head">
+                <h3 id="listT">호기 목록</h3><p id="listSub"></p>
+                <div class="dg-tools">
+                    <input type="search" class="dd-input" id="listQ" placeholder="호기, 현장, 기종, 담당자" aria-label="호기 목록에서 찾기" style="width:190px;">
+                    <div class="dg-seg" role="radiogroup" aria-label="목록 종류">
+                        <label><input type="radio" name="list" value="wait" checked><span>설계완료일 없음&nbsp;<b id="listWaitN"></b></span></label>
+                        <label><input type="radio" name="list" value="all"><span>전체&nbsp;<b id="listAllN"></b></span></label>
+                    </div>
+                    <div class="dd-nav" role="group" aria-label="쪽 이동">
+                        <button type="button" class="dd-icon" id="pagePrev" aria-label="이전 쪽"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+                        <b id="pageInfo" aria-live="polite"></b>
+                        <button type="button" class="dd-icon" id="pageNext" aria-label="다음 쪽"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+                    </div>
+                    <button type="button" class="dd-icon" data-zoom="listBox"></button>
+                </div>
+            </div>
+            <div class="dd-tablewrap" id="listBox" tabindex="0" role="region" aria-labelledby="listT"></div>
+        </section>
+
+        <p class="dd-note" id="note"></p>
+    </div>
+
+    <!-- 크게 보기 : 카드를 이 안으로 옮겨 보여 준다 -->
+    <dialog class="dd-zoom" id="zoom"></dialog>
+
+    <footer class="pt-6 pb-8 text-center">
+        <p class="text-[12px]" style="color:var(--ink-3);">Copyright © 2026 <b>수배로직설계팀 김영환 M</b>. All rights reserved. Version 1.0.0</p>
+    </footer>
+</main>
+
+</div><!-- /#appContent -->
+
+<script src="/resources/dist/js/jquery-3.7.1.min.js"></script>
+<script src="/resources/dist/plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
+
+<script src="/resources/dist/js/highcharts.js"></script>
+<script src="/resources/javascript/design/designDashboard.js?v=20261229i"></script>
+
+</body>
+</html>

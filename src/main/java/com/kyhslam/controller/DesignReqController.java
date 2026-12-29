@@ -8,14 +8,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Description;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.util.ArrayList;
 
 @Controller
 @RequiredArgsConstructor
-public class DesignController {
+public class DesignReqController {
 
     //(신)전산요청
 
