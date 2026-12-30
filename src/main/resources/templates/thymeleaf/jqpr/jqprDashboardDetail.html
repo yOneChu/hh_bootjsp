@@ -18,7 +18,7 @@
         if (localStorage.getItem('sbCollapsed') === '1') document.documentElement.classList.add('sb-collapsed');
     </script>
 
-    <link rel="stylesheet" h ref="/resources/dist/plugins/fontawesome-free/css/all.min.css">
+    <link rel="stylesheet" href="/resources/dist/plugins/fontawesome-free/css/all.min.css">
     <link rel="stylesheet" href="/resources/dist/css/adminlte.min.css">
 
     <script src="https://cdn.tailwindcss.com"></script>
@@ -255,7 +255,7 @@
         .jq-stf .sep { width: 1px; height: 18px; background: var(--rule); }
         .jq-stf .hint { font-size: 12.5px; color: var(--ink-2); }
         .jq-scroll { overflow-x: auto; margin-top: 12px; }
-        .jq-table { width: 100%; min-width: 1320px; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+        .jq-table { width: 100%; min-width: 1400px; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
         .jq-table th { padding: 0; text-align: left; font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; background: var(--wash); border-top: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule); }
         .jq-table th button { width: 100%; padding: 10px 12px; border: none; background: transparent; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
         .jq-table th button:hover { color: var(--ink); }
@@ -280,16 +280,20 @@
         .jq-stf button:disabled { opacity: .45; cursor: default; background: transparent; }
 
         /* ── 진행 단계 ── */
-        .jq-steps { display: inline-flex; align-items: center; }
-        .jq-steps i, .jq-key i { box-sizing: border-box; border: 2px solid var(--rule); border-radius: 50%; background: var(--sheet); }
-        .jq-steps i { position: relative; display: grid; place-items: center; width: 22px; height: 22px; font-size: 11px; font-weight: 700; font-style: normal; line-height: 1; color: var(--ink-3); }
-        .jq-steps i + i { margin-left: 8px; } .jq-steps i + i::before { content: ""; position: absolute; right: 100%; width: 8px; height: 2px; margin-right: 2px; background: var(--rule); }
-        .jq-steps .done, .jq-key .done { border-color: #17703F; background: #17703F; color: #fff; } .jq-steps i + .done::before { background: #17703F; }
-        .jq-steps .now, .jq-key .now { border-color: var(--accent); color: var(--accent); } .jq-steps .now { box-shadow: 0 0 0 3px var(--accent-tint); }
-        .jq-steps .skip, .jq-key .skip { border-style: dashed; border-color: var(--ink-3); }
-        .jq-stg { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; }
+        /* 현재 단계 문구 + 이름 붙은 5칸 막대. 완료: 초록 / 진행 중: 파랑, 굵은 글씨 / 미착수: 회색 / 해당 없음: 점선, 취소선 */
+        .jq-stg { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .jq-stg b { font-size: 14px; font-weight: 700; color: var(--accent); }
+        .jq-steps { display: grid; grid-template-columns: repeat(5, minmax(42px, 1fr)); gap: 3px; min-width: 222px; margin-top: 8px; }
+        .jq-steps i { font-size: 12px; font-style: normal; font-weight: 500; line-height: 1.3; text-align: center; white-space: nowrap; color: var(--ink-3); }
+        .jq-steps i::before { content: ""; display: block; margin-bottom: 4px; }
+        .jq-steps i::before, .jq-key i { box-sizing: border-box; height: 6px; border-radius: 3px; background: var(--rule); }
+        .jq-steps .done { color: var(--ink-2); } .jq-steps .done::before, .jq-key .done { background: var(--s-on); }
+        .jq-steps .now { font-weight: 700; color: var(--accent); } .jq-steps .now::before, .jq-key .now { background: var(--accent); }
+        .jq-steps .skip { text-decoration: line-through; } .jq-steps .skip::before, .jq-key .skip { border: 1px dashed var(--ink-3); background: transparent; }
         .jq-key { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 12px 22px 0; font-size: 12.5px; color: var(--ink-2); }
-        .jq-key span { display: inline-flex; align-items: center; gap: 5px; } .jq-key i { width: 12px; height: 12px; }
+        .jq-key span { display: inline-flex; align-items: center; gap: 6px; } .jq-key i { width: 20px; }
+        .jq-steps + .dim { margin-top: 5px; }
+        .jq-now .jq-steps { flex: 1 1 100%; margin: 0 0 4px; }
         .jq-days { white-space: nowrap; } .jq-days.slow { font-weight: 700; color: var(--s-end); } .jq-days.late { font-weight: 700; color: var(--danger); }
 
         .jq-pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; font-size: 13px; color: var(--ink-2); }
@@ -506,7 +510,7 @@
             <div class="jq-stf" id="listStage" role="group" aria-label="목록 진행 단계 필터"></div>
             <div class="jq-key" aria-hidden="true">
                 <span><i class="done"></i>완료</span><span><i class="now"></i>진행 중</span><span><i class="wait"></i>미착수</span><span><i class="skip"></i>해당 없음</span>
-                <span>작성 → 접수 → BOM 반영 → 대책서 → 종결 · 대책 진행 = 완료 / 전체 건수</span>
+                <span>대책 진행 = 완료 / 전체 건수</span>
             </div>
             <div class="jq-scroll" tabindex="0" aria-labelledby="hList">
                 <table class="jq-table"><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table>
@@ -530,7 +534,7 @@
 <script src="/resources/dist/js/highcharts.js"></script>
 <script src="/resources/dist/js/accessibility.js"></script>
 
-<script src="/resources/javascript/jqpr/jqprDashboardDetail.js?v=20261228h"></script>
+<script src="/resources/javascript/jqpr/jqprDashboardDetail.js?v=20261230a"></script>
 
 </body>
 </html>

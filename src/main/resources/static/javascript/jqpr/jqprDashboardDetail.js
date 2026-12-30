@@ -30,13 +30,13 @@
         { k: "share",       t: "부담금액", num: true, v: function (r) { return share(r); } }
     ];
 
-    /* 진행 단계 : 작성 → 접수 → BOM 반영 → 재발방지 대책서 → 종결 */
+    /* 진행 단계 : 작성 → 접수 → BOM 반영 → 재발방지 대책서 → 종결. s: 막대 아래 이름, say: 현재 단계 문구 */
     var STAGE = {
-        write: { nm: "JQPR 작성", s: "작" },
-        recv:  { nm: "접수", s: "접" },
-        bom:   { nm: "BOM 반영", s: "B" },
-        act:   { nm: "재발방지 대책서", s: "대" },
-        end:   { nm: "종결", s: "종" }
+        write: { nm: "JQPR 작성", s: "작성", say: "JQPR 작성 중" },
+        recv:  { nm: "접수", s: "접수", say: "접수 단계" },
+        bom:   { nm: "BOM 반영", s: "BOM", say: "BOM 반영 중" },
+        act:   { nm: "재발방지 대책서", s: "대책서", say: "대책서 작성 중" },
+        end:   { nm: "종결", s: "종결", say: "종결 대기" }
     };
     var STAGES = Object.keys(STAGE);
     var DOT = { done: "완료", now: "진행 중", wait: "미착수", skip: "해당 없음" };
@@ -127,7 +127,23 @@
         return (r.flow = f);
     }
     function toTime(d) { return Date.UTC(d.slice(0, 4), d.slice(4, 6) - 1, d.slice(6)); }
-    function stageNote(f) { return [f.sub, f.both ? "대책서 병행" : ""].filter(Boolean).join(" · "); }
+    /** 현재 단계를 한 문구로 */
+    function stageSay(r) {
+        var f = flow(r);
+        return isDone(r) ? "종결 완료" : f.both ? "BOM 반영, 대책서 작성 중" : STAGE[f.stage].say;
+    }
+    /** 현재 단계 문구에 이미 있는 말은 빼고 덧붙일 내용만 */
+    function stageNote(f) { return f.closing ? "" : f.sub; }
+    /** 목록의 진행 단계 칸. 종결 건은 막대 없이 상태만 두고, 거치지 않은 단계가 있으면 적는다 */
+    function stageCell(r) {
+        var f = flow(r), note = stageNote(f);
+        if (isDone(r)) {
+            return pill(r) + STAGES.filter(function (k) { return f.dots[k] !== "done"; }).map(function (k) {
+                return "<div class='dim'>" + STAGE[k].nm + " " + DOT[f.dots[k]] + "</div>";
+            }).join("");
+        }
+        return "<div class='jq-stg'><b>" + stageSay(r) + "</b>" + pill(r) + "</div>" + steps(r) + (note ? "<div class='dim'>" + esc(note) + "</div>" : "");
+    }
     function steps(r) {
         var f = flow(r);
         return "<div class='jq-steps' role='img' aria-label='" + STAGES.map(function (k) { return STAGE[k].nm + " " + DOT[f.dots[k]]; }).join(", ") + "'>"
@@ -353,8 +369,8 @@
             return "<th scope='col'" + (c.num && !c.left ? " class='r'" : "") + " aria-sort='" + (st.sort !== c.k ? "none" : st.desc ? "descending" : "ascending") + "'><button type='button' data-sort='" + c.k + "'>" + c.t + "</button></th>";
         }).join("");
         el("tbody").innerHTML = viewRows.slice(st.page * PAGE_SIZE, (st.page + 1) * PAGE_SIZE).map(function (r) {
-            var f = flow(r), note = stageNote(f);
-            return "<tr data-no='" + esc(r.manageNo) + "'><td class='nw'>" + steps(r) + "<div class='jq-stg'>" + pill(r) + (isDone(r) ? "" : "<b>" + STAGE[f.stage].nm + "</b>") + "</div>" + (note ? "<div class='dim'>" + esc(note) + "</div>" : "") + "</td>"
+            var f = flow(r);
+            return "<tr data-no='" + esc(r.manageNo) + "'><td class='nw'>" + stageCell(r) + "</td>"
                  + "<td class='nw'><span class='no'>" + esc(r.jqprNo) + "</span><div class='dim no'>" + esc(r.manageNo) + "</div></td><td class='nw'>" + fmtDate(r.creDate) + "</td>"
                  + "<td style='min-width:140px;'>" + esc(r.projectName) + "<div class='dim'>" + esc(r.hogi) + (r.elvType ? " · " + esc(r.elvType) : "") + "</div></td>"
                  + "<td style='min-width:190px;'><button type='button' class='open'>" + esc(r.problemName || "(제목 없음)") + "</button><div class='dim'>" + esc(r.problemCause || "원인 미입력") + "</div></td>"
@@ -456,7 +472,7 @@
         });
         add(r.finishDate, "종결", r.closer);
         ev.sort(function (a, b) { return a.d.localeCompare(b.d); });       // 같은 날은 넣은 순서 유지
-        return "<div class='jq-now'>" + steps(r) + "<p><b>" + STAGE[f.stage].nm + (isDone(r) ? " 완료" : "") + "</b>" + (note ? " · " + esc(note) : "") + "</p><p>" + daysText(r) + (isDone(r) ? " (접수부터 종결까지)" : " (접수 후 경과)") + "</p></div>"
+        return "<div class='jq-now'>" + steps(r) + "<p><b>" + stageSay(r) + "</b>" + (note ? " · " + esc(note) : "") + "</p><p>" + daysText(r) + (isDone(r) ? " (접수부터 종결까지)" : " (접수 후 경과)") + "</p></div>"
              + "<ol class='jq-tl'>" + ev.map(function (e) {
                    return "<li><time>" + fmtDate(e.d) + "</time><div><b>" + e.t + "</b>" + (e.s ? "<span>" + esc(e.s) + "</span>" : "") + "</div></li>";
                }).join("")
